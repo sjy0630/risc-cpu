@@ -2,7 +2,7 @@
 
 一个面向数字逻辑课程项目的 32 位 RISC-V 五级流水线处理器，由三人协作开发，目标是在 FPGA 上运行裸机程序，并通过自动化测试及微架构性能实验验证设计。
 
-> 当前状态：架构与接口审阅阶段（v2.2 草案）。以下为项目目标和拟建目录，不代表 RTL、测试或 FPGA 已完成。待 M0 接口与存储时序验收后冻结。
+> 当前状态：架构与接口审阅、RTL 空壳初始化阶段（v2.2 草案）。以下为项目目标和拟建目录，不代表 RTL 功能、测试或 FPGA 已完成。待 M0 接口与存储时序验收后冻结。
 
 ## Features / 项目目标
 
@@ -41,7 +41,7 @@ IF/ID、ID/EX、EX/MEM、MEM/WB 传递数据、控制和有效位。控制与数
 │   ├── Architecture.md     # 架构、功能边界、设计取舍
 │   ├── Interface.md        # 公共编码、完整端口与时序契约
 │   └── Development.md      # 分工、里程碑、测试与验收
-├── rtl/                    # 待创建
+├── rtl/                    # 已创建接口空壳
 │   ├── include/riscv_defines.vh
 │   ├── frontend/           # PC/BPU、Decoder、ImmGen、RegFile、Hazard、Forwarding
 │   ├── backend/            # ALU、Branch、MulDiv、LSU、CSR
@@ -53,7 +53,7 @@ IF/ID、ID/EX、EX/MEM、MEM/WB 传递数据、控制和有效位。控制与数
 └── fpga/                   # 约束、综合/实现脚本
 ```
 
-本草案交付包只包含 README 与 `docs/`；其余目录将在实现阶段创建。
+当前仓库包含 README、`docs/` 与 `rtl/` 接口骨架；其余目录将在实现阶段创建。空壳不具备 CPU 功能，详见 [RTL 说明](rtl/README.md)。
 
 ## Development roadmap / 进度
 
@@ -75,7 +75,7 @@ IF/ID、ID/EX、EX/MEM、MEM/WB 传递数据、控制和有效位。控制与数
 
 ## Build & verification / 构建和验证
 
-计划采用 Verilog RTL、RISC-V 裸机工具链、RTL 模拟器和 FPGA 综合工具。M0 将确定实际版本、板卡、链接地址、镜像格式及脚本。当前尚无可执行构建命令；脚本建立后在此补充最小仿真、整核回归、性能测试和 FPGA 构建步骤。测试目标包括定向用例、适配后的 `riscv-tests` 以及参考模型比较，不预先承诺所有上游测试可直接通过。
+计划采用 Verilog RTL、RISC-V 裸机工具链、RTL 模拟器和 FPGA 综合工具。M0 将确定实际版本、板卡、链接地址、镜像格式及脚本。当前仅提供 [RTL 空壳编译检查建议](rtl/README.md)，尚无功能仿真或 FPGA 构建脚本；脚本建立后在此补充最小仿真、整核回归、性能测试和 FPGA 构建步骤。测试目标包括定向用例、适配后的 `riscv-tests` 以及参考模型比较，不预先承诺所有上游测试可直接通过。
 
 ## Documentation / 工程文档
 
