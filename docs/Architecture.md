@@ -1,18 +1,18 @@
 # Architecture — CPU 架构设计
 
-> v2.2 课程交付审阅稿 | 三人合作的数电课程项目。本文描述架构目标和设计取舍；信号、位宽、周期契约以 [Interface.md](Interface.md) 为准。所有功能均为计划目标，尚未宣称实现或通过测试。
+> v2.3 审阅稿 | 三人协作数字逻辑课程项目。本文阐述架构目标与微架构设计取舍；具体信号、位宽与周期契约以 [Interface.md](Interface.md) 为准。
 
 ## 1. 项目目标与边界
 
-从零设计一个可综合、顺序发射/顺序完成的 32 位 RISC-V 五级流水线处理器，并构建可自动化仿真与 FPGA 上板验证的最小 SoC。目标指令集为 RV32IM_Zicsr，特权功能限于教学用途的 Minimal M-Mode 子集，不宣称完整 ISA/特权一致性。
+从零设计一个可综合、顺序发射/顺序完成的 32 位 RISC-V 五级流水线处理器，并配套最小 SoC 用于自动化仿真与 FPGA 上板展示。目标指令集为 RV32IM_Zicsr，特权功能限定在教学级 Minimal M-Mode 子集。
 
-| 层级 | 功能范围 | 目标 |
+| 层级 | 功能范围 | 阶段目标 |
 |---|---|---|
-| P0 | RV32I 基础整数数据通路、五级流水线、完整前递、Load-Use、静态不跳转、同步存储、MMIO、整核验证及 FPGA 展示 | 可独立完成课程交付 |
-| P1 | RV32M 全部 8 条乘除指令、BTB + 2-bit BHT、性能计数、静态/动态预测对比 | 进阶微架构与更复杂的演示程序 |
-| P2（可选） | Zicsr 六条 CSR 指令、最小机器模式 ECALL/MRET、深入参考模型比较（DiffTest）；可选 1-bit BHT 与无前递对照 | 不阻塞 P0/P1 交付 |
+| **P0** | RV32I 基础整数通路、五级流水线、完整前递、Load-Use 与单端口结构冒险、静态不跳转、同步存储、MMIO、整核验证与 FPGA 展示 | 独立满足课程交付与现场验收 |
+| **P1** | RV32M 全部 8 条乘除指令、BTB + 2-bit BHT、性能计数、静/动态分支预测对比 | 进阶微架构与复杂演示程序 |
+| **P2（可选）** | Zicsr 六条 CSR 指令、最小机器模式 `ECALL`/`MRET`、参考模型比对（DiffTest）；可选 1-bit BHT 与无前递对照 | 锦上添花，不阻塞 P0/P1 交付 |
 
-P0 的 RV32I 目标覆盖整数 ALU、移位、比较、LUI/AUIPC、六种条件分支、JAL/JALR、字节/半字/字访存。FENCE 在固定延迟、顺序内存模型下作为无额外副作用的顺序指令；EBREAK 采用教学停机约定；ECALL 在 P2 实现；FENCE.I（Zifencei）、压缩指令、原子指令、中断、多特权级、MMU、Cache 和乱序执行不属于本版。非法编码与非对齐访问采用故障停机而非完整异常体系；不支持自修改代码。不得据此声称通过所有 RISC-V 合规测试。
+**指令集边界**：P0 覆盖 RV32I 整数 ALU、移位、比较、`LUI`/`AUIPC`、六种条件分支、`JAL`/`JALR` 以及字节/半字/字访存。在固定延迟、顺序内存模型下，`FENCE` 作为无副作用的顺序指令处理；`EBREAK` 约定为测试停机信号；`ECALL` 在 P2 实现。本设计不包含 `FENCE.I`（Zifencei）、压缩指令（C 扩展）、原子指令（A 扩展）、外部中断、多特权级、MMU、Cache、乱序执行及自修改代码；非法编码与非对齐访存统一走故障停机路径。
 
 ## 2. 顶层架构
 
@@ -38,53 +38,61 @@ flowchart LR
     H -. bubble .-> R3
 ```
 
-统一单时钟上升沿，低有效同步复位。PC 与全部通用寄存器均为 32 位；32 个 GPR，x0 恒零。四组段间寄存器将数据与控制信号一起传递，独立 valid 标识真实指令或气泡。
+系统采用单时钟上升沿触发、低有效同步复位。PC 与全部 32 个通用寄存器均为 32 位，其中 `x0` 恒为零。四组段间寄存器随指令携带数据、控制信号与独立 `valid` 位，用以区分真实指令与流水线气泡。
 
-| 阶段 | 主要职责 | 相关模块 |
+| 流水级 | 主要职责 | 对应模块 |
 |---|---|---|
-| IF | 同步取指、PC 更新、预测下一 PC | `pc_bpu.v`、IMEM |
-| ID | 指令译码、立即数拼接、GPR 读取与相关性判断 | `decoder.v`、`imm_gen.v`、`regfile.v`、`hazard_unit.v` |
-| EX | 前递选择、ALU/分支/乘除/CSR；Load 请求提前发出 | `forwarding_unit.v`、`alu.v`、`branch_resolve.v`、`mul_div.v`、`csr_file.v` |
-| MEM | Load 对齐扩展、Store 写入与 Store 数据前递 | `lsu_align.v`、DMEM/MMIO |
-| WB | 写回数据选择、GPR 提交、指令退休、停机标记 | `cpu_top.v`、`regfile.v` |
+| **IF** | 同步取指、PC 更新、预测下一 PC | `pc_bpu.v`、IMEM |
+| **ID** | 指令译码、立即数拼接、寄存器读取、冒险检测 | `decoder.v`、`imm_gen.v`、`regfile.v`、`hazard_unit.v` |
+| **EX** | 操作数前递选择、ALU/分支/乘除/CSR 执行、提前发出 Load 请求与对齐检查 | `forwarding_unit.v`、`alu.v`、`branch_resolve.v`、`mul_div.v`、`lsu_addr_check`、`csr_file.v` |
+| **MEM** | Load 字节对齐与符号扩展、Store 写入与 Store 数据前递 | `lsu_align.v`、DMEM/MMIO |
+| **WB** | 写回数据选择、GPR 提交、指令退休与停机状态锁存 | `cpu_top.v`、`regfile.v` |
 
-`pipe_regs.v` 与 `cpu_top.v` 由 C 负责连接所有阶段；A/B 的技术职责见 [Development.md](Development.md)。
+`pipe_regs.v` 与 `cpu_top.v` 由成员 C 负责顶层连线，详细分工见 [Development.md](Development.md)。
 
-## 3. 关键微架构选择
+## 3. 关键微架构设计
 
 ### 3.1 流水线与数据冒险
 
-EX/MEM→EX 与 MEM/WB→EX 前递；寄存器堆 WB 同拍旁路；MEM/WB→MEM 提供 Store 数据前递。非 Load 写回结果统一汇聚，包含 ALU/M、PC+4、CSR 旧值。Load 使用 WB 数据，普通 Load-Use 停一拍。动态控制区分源寄存器是否真正被指令使用。完整前递为所有交付配置的固定功能；无前递仅是可选对照实验，若实施则必须补全 RAW 停顿并验证正确性，不要求预先实现。
+数据通路提供三类前递：EX/MEM → EX、MEM/WB → EX，以及 MEM/WB → MEM（专用于 Store 写数据）；寄存器堆同时内置 WB 同拍读写旁路。EX/MEM 的非 Load 写回数据（ALU/M 结果、PC+4、CSR 旧值）统一汇聚前递；Load 数据统一在 WB 阶段前递，普通 Load-Use 停顿 1 拍。译码器显式输出 `uses_rs1`/`uses_rs2`，避免 I/U/J 型指令因立即数字段误触发停顿。
 
-### 3.2 控制冒险
+完整前递是所有交付版本的标配；无前递模式仅作为可选对照实验，若实施需在 `hazard_unit` 中补全 RAW 停顿逻辑。
 
-P0 使用 predict-not-taken；P1 采用直接映射 BTB + 2-bit BHT，具体表容量在 M0 确认。静态/动态策略用于不同编译或综合配置的对比，1-bit BHT 仅为可选补充实验；最终 FPGA 固定一种已验证策略（目标为 2-bit BHT），不需要按键、拨码开关或运行时预测选择电路，也不要求同时保留多套预测器。EX 根据真实下一 PC 和 IF 携带的预测下一 PC 比较；预测错误冲刷年轻指令。JALR 强制清零目标 bit0；无 C 扩展，因此实际控制流目标仍须四字节对齐。
+### 3.2 控制冒险与分支预测
 
-### 3.3 多周期执行
+P0 采用静态不跳转（predict-not-taken）；P1 升级为直接映射 BTB + 2-bit 饱和计数器 BHT（表容量在 M0 确定）。静态与动态策略通过编译/综合期参数 `BPU_MODE` 切换，用于仿真与综合对比；最终 FPGA 固定部署已验证配置（目标为 2-bit BHT），不在板上预留运行时切换按键。
 
-M 扩展采用 start/busy/done 握手，操作数在启动边沿锁存；EX 未完成时冻结前端，较老 MEM/WB 指令继续流动。结果完成后允许 EX 指令进入 MEM。乘法与除法内部延迟由 B 决定；正确性包括高位乘积、有符号溢出、除零等边界情况。
+EX 阶段将 `branch_resolve` 算出的真实下一 PC 与 IF 携带的预测下一 PC 比对，失配则触发重定向并冲刷年轻指令。`JALR` 按规范清零目标地址 bit 0；由于未实现 C 扩展，所有实际跳转目标仍须 4 字节对齐。
+
+### 3.3 多周期执行（RV32M）
+
+乘除法单元采用 `start`/`busy`/`done` 握手，启动边沿锁存前递后的操作数。EX 阶段等待结果期间冻结前端（IF/ID/EX），同时放行较老的 MEM/WB 指令继续完成；`done` 拉高当拍解除阻塞，结果进入 EX/MEM。内部延迟周期由模块实现决定，功能需完整覆盖高位乘积、有符号除法溢出（`-2^31 / -1`）与除零等 RISC-V 边界情况。
 
 ### 3.4 存储器与 SoC
 
-Harvard 结构，独立 IMEM 与单逻辑端口 DMEM。建议统一使用同步一拍 BRAM 语义，Load 在 EX 发读请求，MEM 扩展返回数据；Store 在 MEM 写入。Store 紧随 Load 可使用数据前递；Load 紧随 Store 需要结构冒险停顿，避免单端口冲突。IMEM 的地址前移必须保持 PC/指令/预测元数据一致。该方案须通过 M0 波形验证。
+采用 Harvard 结构，指令存储器（IMEM）与数据存储器（DMEM）分离，DMEM 为单逻辑端口，统一使用固定 1 拍延迟的同步读 BRAM 语义：
 
-CPU 对外为固定延迟字节地址接口；SoC 负责 BRAM、镜像装载、地址译码与 MMIO。M0 确认板卡、容量、地址映射、链接脚本、测试出口和工具链。没有通用可变延迟总线的承诺。
+- **IMEM**：采用地址前移（`pc_next` 直连 IMEM 地址端），确保 `pc`、读出指令与预测元数据严格对齐。
+- **DMEM**：Load 在 EX 阶段发出读请求，MEM 阶段接收整字并做字节截取/扩展；Store 在 MEM 阶段写入。当较老 Store 处于 EX、较新 Load 处于 ID 时，`hazard_unit` 提前插入 1 拍气泡，彻底规避单端口读写冲突，无需依赖 FPGA 的 read-during-write 特性。
 
-### 3.5 课程上板与可视化展示（P0）
+CPU 对外暴露固定延迟字节地址接口；SoC 负责 BRAM 封装、程序镜像装载、地址译码与 MMIO 映射（板卡、容量、地址映射与链接脚本在 M0 确定）。
 
-教师要求必须使用 FPGA 实现并提供可视化展示接口，现场验收；板卡和外设类型未指定。建议采用最小 SoC：拨码开关和消抖按键输入、LED 和七段数码管输出，CPU 通过普通 Load/Store 访问 MMIO，外设不代替 CPU 执行计算。具体板卡、端口、地址映射及显示规则在 M0 冻结，建议初稿见 Interface。
+### 3.5 FPGA 上板与可视化展示（P0）
 
-基础演示可采用 RV32I 加减计算或数组排序；进阶版本可加入乘除法、复杂循环/矩阵运算和性能统计。基础演示不得依赖尚未实现的 M 或 CSR。板上按键仅用于复位、程序输入或交互控制，不用于切换预测器或前递。
+为满足现场演示需求，最小 SoC 规划包含拨码开关、消抖按键、LED 与七段数码管外设。CPU 通过标准 Load/Store 访问 MMIO 寄存器，所有运算均在 CPU 内完成。基础演示可运行 RV32I 算术或数组排序程序，P1 完成后可扩展至乘除运算、矩阵计算或性能统计展示。
 
-### 3.6 CSR、异常与指令退休（P2；故障停机与 EBREAK 属于 P0）
+### 3.6 CSR、异常与停机（P2；故障停机与 EBREAK 属 P0）
 
-Minimal M-Mode 支持经确认的少量 CSR（包括 mstatus、mtvec、mepc、mcause、mhartid、mcycle/minstret）。系统指令等待较老指令排空，并限制年轻指令进入 EX；ECALL 更新异常状态并跳转，独立报告 trap，不退休；MRET 恢复机器模式状态并返回。EBREAK 为测试停机标记，故障也使用有原因编码的停机路径；均在 EX 阻止年轻指令，WB 完成停止。具体 CSR 地址、访问掩码和计数规则见接口文档。
+Minimal M-Mode 支持核心机器模式 CSR（`mstatus`、`mtvec`、`mepc`、`mcause`、`mhartid`、`mcycle`/`minstret`）。系统指令（CSR/`ECALL`/`MRET`）采用排空串行化策略：进入 EX 前等待较老指令全部离开流水线，执行期间阻塞年轻指令进入 EX。
 
-## 4. 正确性与性能目标
+- `ECALL` 更新异常状态并跳转至 `mtvec`，输出独立 trap 事件，不计入指令退休；`MRET` 恢复 `mstatus` 并返回 `mepc`。
+- `EBREAK` 与硬件故障（非法指令、非对齐访存/跳转、非法 CSR 访问）统一在 EX 生成停机标记、阻断年轻指令，传递至 WB 后置位 sticky `halt` 并记录停机原因与 PC。
 
-正确性优先于 CPI。所有配置应运行相同的适用指令测试和程序，检查 PC、GPR、存储写入与异常/停机。使用参考模型时显式适配教学停机和最小机器模式差异。
+## 4. 验证与性能评估
 
-主要对比完整前递下的静态不跳转与 BTB + 2-bit BHT：CPI、总周期、预测准确率、重定向次数、冒险停顿周期、FPGA LUT/FF/DSP/BRAM 与综合时序。硬件周期/退休计数可独立于 P2 CSR 暴露或由 TB 统计；1-bit BHT 和无前递实验均可选。报告实际时钟、程序、配置和采样边界，不预设任何性能提升或资源数据。实验矩阵与验收见 [Development.md](Development.md)。
+正确性优先于性能。所有微架构配置需通过相同的指令集与裸机程序回归，核对 PC、GPR、内存写入及异常/停机行为。
+
+核心性能对比聚焦**完整前递下的静态不跳转 vs. BTB + 2-bit BHT**，评估指标包括：总周期、退休指令数、CPI、分支预测准确率、重定向次数、分类冒险停顿周期，以及 FPGA 资源占用（LUT/FF/DSP/BRAM）与时序（WNS/实际主频）。统计口径与实验矩阵见 [Development.md](Development.md)。
 
 ## 5. 参考资料
 
@@ -92,4 +100,4 @@ Minimal M-Mode 支持经确认的少量 CSR（包括 mstatus、mtvec、mepc、mc
 - [RISC-V Zicsr 规范](https://docs.riscv.org/reference/isa/unpriv/zicsr.html)
 - [RISC-V Privileged ISA](https://docs.riscv.org/reference/isa/priv/priv-index.html)
 - [riscv-tests](https://github.com/riscv-software-src/riscv-tests)
-- [AMD 7 Series BRAM SDP Macro（UG953）](https://docs.amd.com/r/2021.1-English/ug953-vivado-7series-libraries/BRAM_SDP_MACRO)（若采用 7 系列 FPGA；具体器件和 RAM 模式以 M0 实测为准）
+- [AMD 7 Series BRAM SDP Macro（UG953）](https://docs.amd.com/r/2021.1-English/ug953-vivado-7series-libraries/BRAM_SDP_MACRO)

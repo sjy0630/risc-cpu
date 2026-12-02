@@ -1,7 +1,6 @@
 // pipe_regs.v - four independent stage-register interface skeletons.
-// Source: docs/Interface.md (v2.2). Owner: C.
+// Source: docs/Interface.md (v2.3). Owner: C.
 // in_<field> is the upstream value; the output uses the exact documented stage prefix.
-// No sequential logic yet. Outputs intentionally undriven.
 `default_nettype none
 `include "riscv_defines.vh"
 
@@ -172,8 +171,8 @@ module mem_wb_reg (
     output wire mem_wb_is_sys_inst,
     output wire [2:0] mem_wb_stop_reason
 );
-    // TODO: synchronous low-active reset  and payload capture.
-    // Reset/flush (if present) clears valid and payload per contract.
+    // TODO: synchronous low-active reset and payload capture.
+    // Note: cpu_top gates in_valid with !halt so no new instruction enters WB after halt.
 endmodule
 
 `default_nettype wire

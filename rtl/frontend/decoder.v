@@ -1,5 +1,5 @@
 // decoder.v - interface skeleton; NOT implemented.
-// Source: docs/Interface.md (v2.2).
+// Source: docs/Interface.md (v2.3).
 // Owner: A.
 `default_nettype none
 `include "riscv_defines.vh"
@@ -40,7 +40,6 @@ module decoder #(
 );
 
     // TODO: implement RV32I decoding, illegal encodings and optional M/CSR decode.
-    // Outputs are intentionally undriven until implementation; this is not a functional model.
 
 endmodule
 

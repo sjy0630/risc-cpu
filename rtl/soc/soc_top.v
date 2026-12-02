@@ -1,6 +1,6 @@
 // soc_top.v - interface skeleton; NOT implemented.
-// Source: docs/Interface.md (v2.2).
-// Owner: C. PROVISIONAL board-facing interface; width defaults are illustrative (Basys3-style), not frozen board selection.
+// Source: docs/Interface.md (v2.3).
+// Owner: C. 板级顶层空壳，默认位宽按 Basys3 风格预留，具体板卡与映射待 M0 确认。
 `default_nettype none
 `include "riscv_defines.vh"
 
@@ -25,7 +25,6 @@ module soc_top #(
 );
 
     // TODO: confirm M0 board/clock/reset polarity, memory sizes and map, then instantiate core, BRAM and MMIO.
-    // Outputs are intentionally undriven until implementation; this is not a functional model.
 
 endmodule
 

@@ -1,5 +1,5 @@
 // cpu_top.v - interface skeleton; NOT implemented.
-// Source: docs/Interface.md (v2.2).
+// Source: docs/Interface.md (v2.3).
 // Owner: C.
 `default_nettype none
 `include "riscv_defines.vh"
@@ -36,7 +36,6 @@ module cpu_top #(
 );
 
     // TODO: declare internal stage nets, instantiate all modules, wire forwarding/memory/stop/retire logic. No instances yet.
-    // Outputs are intentionally undriven until implementation; this is not a functional model.
 
 endmodule
 

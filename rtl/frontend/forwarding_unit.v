@@ -1,5 +1,5 @@
 // forwarding_unit.v - interface skeleton; NOT implemented.
-// Source: docs/Interface.md (v2.2).
+// Source: docs/Interface.md (v2.3).
 // Owner: A.
 `default_nettype none
 `include "riscv_defines.vh"
@@ -27,7 +27,6 @@ module forwarding_unit #(
 );
 
     // TODO: implement newest-writer priority, unavailable Load handling and Store-data forwarding.
-    // Outputs are intentionally undriven until implementation; this is not a functional model.
 
 endmodule
 

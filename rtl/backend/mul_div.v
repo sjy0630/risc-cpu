@@ -1,5 +1,5 @@
 // mul_div.v - interface skeleton; NOT implemented.
-// Source: docs/Interface.md (v2.2).
+// Source: docs/Interface.md (v2.3).
 // Owner: B.
 `default_nettype none
 `include "riscv_defines.vh"
@@ -17,7 +17,6 @@ module mul_div (
 );
 
     // TODO: implement start/busy/done handshake and all M operations.
-    // Outputs are intentionally undriven until implementation; this is not a functional model.
 
 endmodule
 
