@@ -552,7 +552,7 @@ Load                EX(req)     MEM(data)   WB          -
 
 ### 6.3 SoC 与板级展示接口（`soc_top.v`，P0）
 
-以下 MMIO 地址与外设位宽为 M0 初稿，实际板卡引脚与地址范围在 M0 冻结：
+板级目标为 Basys3，约束见 [`fpga/constraints/basys3.xdc`](../fpga/constraints/basys3.xdc)，综合顶层为 `soc_top`。100 MHz 输入时钟，BTNC 接高有效 `rst`，同步后转换为 CPU 内部低有效 `rst_n`；四个方向键依次为 `btn[0]`（上）、`btn[1]`（下）、`btn[2]`（左）、`btn[3]`（右）。保留 16 位 SW、16 位 LED、7 位段选及 4 位位选；`dp` 固定高电平关闭小数点。BUTTON 低 4 位有效，高位补零。以下 MMIO 地址仍为 M0 初稿：
 
 | 字节地址（初稿） | 寄存器 | 访问 | 说明 |
 |---|---|---|---|
