@@ -1,0 +1,65 @@
+# Create a local Vivado project from the Git checkout.
+# Run in an empty Vivado session: source <repo>/fpga/scripts/create_project.tcl
+# No source copying, no synthesis, no overwrite of existing projects.
+set repo_root [file normalize [file join [file dirname [info script]] ../..]]
+set project_dir [file join $repo_root build vivado]
+set project_file [file join $project_dir risc_cpu.xpr]
+set include_dir [file join $repo_root rtl include]
+set xdc_file [file join $repo_root fpga constraints basys3.xdc]
+
+proc risc_cpu_collect {dir patterns} {
+    set result {}
+    if {![file isdirectory $dir]} { return $result }
+    foreach pattern $patterns {
+        foreach f [glob -nocomplain -types f -directory $dir $pattern] {
+            lappend result [file normalize $f]
+        }
+    }
+    foreach sub [glob -nocomplain -types d -directory $dir *] {
+        if {[file type $sub] ne "link"} {
+            set result [concat $result [risc_cpu_collect $sub $patterns]]
+        }
+    }
+    return [lsort -unique $result]
+}
+
+if {[llength [get_projects -quiet]] != 0} {
+    error "Close the current Vivado project before running this script."
+}
+if {[file exists $project_file]} {
+    error "Project already exists: $project_file. Open it, or close Vivado and move the generated build/vivado directory before rebuilding."
+}
+if {[file exists $project_dir] && [llength [glob -nocomplain -directory $project_dir *]] != 0} {
+    error "Build directory is not empty: $project_dir. Move it before rebuilding."
+}
+if {![file isfile $xdc_file] || ![file isfile [file join $include_dir riscv_defines.vh]] || ![file isfile [file join $repo_root rtl soc soc_top.v]]} {
+    error "Required RTL/header/XDC missing. Check the Git checkout."
+}
+set rtl_files [risc_cpu_collect [file join $repo_root rtl] {*.v *.sv *.vh *.svh}]
+set tb_files [risc_cpu_collect [file join $repo_root tb] {*.v *.sv *.vh *.svh}]
+if {[llength $rtl_files] == 0} { error "No RTL source files found." }
+
+set vivado_version [version -short]
+if {$vivado_version ne "2019.1"} {
+    puts "INFO: Vivado $vivado_version; team reference version is 2019.1 (confirm with teammates)."
+}
+file mkdir $project_dir
+create_project risc_cpu $project_dir -part xc7a35tcpg236-1
+set_property target_language Verilog [current_project]
+add_files -fileset sources_1 -norecurse $rtl_files
+set_property include_dirs [list $include_dir] [get_filesets sources_1]
+add_files -fileset constrs_1 -norecurse [list $xdc_file]
+set_property top soc_top [get_filesets sources_1]
+update_compile_order -fileset sources_1
+
+if {[llength $tb_files] > 0} {
+    add_files -fileset sim_1 -norecurse $tb_files
+}
+set_property include_dirs [list $include_dir [file join $repo_root tb]] [get_filesets sim_1]
+if {[llength $tb_files] > 0} {
+    update_compile_order -fileset sim_1
+    puts "INFO: Select the desired testbench as simulation top before running XSim."
+}
+puts "Created: $project_file"
+puts "RTL files: [llength $rtl_files]; TB files: [llength $tb_files]"
+puts "Sources are referenced from the checkout; generated files stay under build/."

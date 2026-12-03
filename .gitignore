@@ -1,0 +1,28 @@
+# Local generated project and build outputs
+/build/
+.Xil/
+*.xpr
+*.jou
+*.log
+*.str
+*.cache/
+*.runs/
+*.sim/
+*.hw/
+*.ip_user_files/
+*.gen/
+*.srcs/
+*.sdk/
+*.bit
+*.dcp
+*.wdb
+*.vcd
+*.vvp
+*.fst
+xsim.dir/
+.webtalk/
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.swp
+# Keep source RTL, XDC, Tcl, test programs and memory initialization files tracked.

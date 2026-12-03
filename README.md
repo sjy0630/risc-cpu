@@ -33,10 +33,12 @@
 ```text
 .
 ├── README.md
+├── .gitignore
 ├── docs/
 │   ├── Architecture.md     # 架构、功能边界与设计取舍
 │   ├── Interface.md        # 公共编码、模块端口与时序契约
-│   └── Development.md      # 三人分工、里程碑、测试与验收计划
+│   ├── Development.md      # 三人分工、里程碑、测试与验收计划
+│   └── Workflow.md         # Git 与 Vivado 工程协作
 ├── rtl/                    # RTL 源码（当前为接口空壳）
 │   ├── include/riscv_defines.vh
 │   ├── frontend/           # PC/BPU、Decoder、ImmGen、RegFile、Hazard、Forwarding
@@ -46,7 +48,10 @@
 ├── tb/                     # 模块级与整核 Testbench（待建）
 ├── tests/                  # 定向汇编、测试环境与参考模型适配（待建）
 ├── scripts/                # 构建、镜像转换、仿真、回归与性能统计脚本（待建）
-└── fpga/                   # 引脚约束与综合/实现脚本（待建）
+├── fpga/
+│   ├── constraints/basys3.xdc
+│   └── scripts/create_project.tcl
+└── build/vivado/           # 本地生成，不进入 Git
 ```
 
 RTL 空壳说明与语法检查命令见 [rtl/README.md](rtl/README.md)。
@@ -67,11 +72,21 @@ RTL 空壳说明与语法检查命令见 [rtl/README.md](rtl/README.md)。
 
 依据《荣誉课实验要求-5.pdf》，本项目需完成自主设计的 RISC CPU、FPGA 上板验证与可视化展示，并参加现场验收；压缩工程与实验报告于 **2026 年 12 月 27 日 24:00** 前提交至 elearning（无需视频）。报告大纲、目录格式与 AI 使用声明要求见 [Development.md](docs/Development.md)。
 
-板级展示计划采用拨码开关/按键输入与 LED/七段数码管输出，CPU 通过 MMIO 运行计算或排序等裸机程序；具体板卡型号、地址映射及演示程序将在 M0 阶段确定。
+板级展示计划采用拨码开关/按键输入与 LED/七段数码管输出，CPU 通过 MMIO 运行计算或排序等裸机程序；目标板卡为 Basys3；地址映射及演示程序将在 M0 阶段确认。
 
 ## 构建与验证
 
-项目计划采用 Verilog-2001 RTL、RISC-V 裸机 GCC 工具链、RTL 仿真器及 FPGA 综合工具（具体版本与构建脚本将在 M0 确定后补充）。验证包含定向汇编用例、适配后的 `riscv-tests` 以及可选的参考模型比对。当前阶段的空壳语法检查见 [rtl/README.md](rtl/README.md)。
+推荐团队使用 Vivado 2019.1（待全员确认）。关闭已有 Vivado 工程，在 Tcl Console 中进入本地仓库根目录并执行：
+
+```tcl
+cd {D:/Projects/risc-cpu}
+source fpga/scripts/create_project.tcl
+```
+
+生成 `build/vivado/risc_cpu.xpr`，RTL/XDC 直接引用 Git 工作区，不复制源码。已有工程不会被覆盖；新增或删除源文件后按 [Workflow.md](docs/Workflow.md) 更新或重建工程。当前仍为 RTL 骨架，不代表整核已通过综合或运行测试。
+
+
+项目计划采用 Verilog-2001 RTL、RISC-V 裸机 GCC 工具链、RTL 仿真器及 FPGA 综合工具（软件工具链、仿真器版本将在 M0 确定后补充）。验证包含定向汇编用例、适配后的 `riscv-tests` 以及可选的参考模型比对。当前阶段的空壳语法检查见 [rtl/README.md](rtl/README.md)。
 
 ## 工程文档
 
@@ -80,6 +95,7 @@ RTL 空壳说明与语法检查命令见 [rtl/README.md](rtl/README.md)。
 | [Architecture.md](docs/Architecture.md) | 功能范围、五级数据通路、微架构设计取舍 |
 | [Interface.md](docs/Interface.md) | 公共宏、模块端口、段间寄存器、流水线与 BRAM 时序 |
 | [Development.md](docs/Development.md) | 三人分工、开发里程碑、测试方案与性能评估口径 |
+| [Workflow.md](docs/Workflow.md) | 本地 Vivado 工程生成、Git 协作、交付归档 |
 
 ## 参考资料
 
