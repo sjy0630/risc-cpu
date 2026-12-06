@@ -1,0 +1,6 @@
+{
+    "verilog.linting.linter": "xvlog",
+    "verilog.linting.xvlog.includePath": [
+        "rtl/include"
+    ]
+}
