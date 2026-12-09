@@ -1,4 +1,4 @@
-// regfile.v - interface skeleton; NOT implemented.
+// regfile.v - 32 GPRs with same-cycle write bypass.
 // Source: docs/Interface.md (v2.3).
 // Owner: A.
 `default_nettype none
@@ -16,7 +16,22 @@ module regfile (
     input wire [31:0] wdata // 写数据 (wb_write_data)
 );
 
-    // TODO: implement 32 GPRs, x0, synchronous write and same-cycle bypass.
+    reg [31:0] regs [0:31];
+    integer i;
+
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            for (i = 0; i < 32; i = i + 1)
+                regs[i] <= 32'b0;
+        end else if (we && waddr != 5'd0) begin
+            regs[waddr] <= wdata;
+        end
+    end
+
+    assign rdata1 = (raddr1 == 5'd0) ? 32'b0 :
+                    (we && waddr == raddr1) ? wdata : regs[raddr1];
+    assign rdata2 = (raddr2 == 5'd0) ? 32'b0 :
+                    (we && waddr == raddr2) ? wdata : regs[raddr2];
 
 endmodule
 
