@@ -1,5 +1,5 @@
 // tb_hazard_fwd.v - unit testbench for hazard_unit + forwarding_unit (combinational).
-// Source: docs/Interface.md (v2.3) §2.2/§3.5/§3.6. Owner: C.
+// Source: docs/Interface.md (v2.3) §2.2/§3.5/§3.6.
 `default_nettype none
 `include "riscv_defines.vh"
 

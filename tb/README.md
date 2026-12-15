@@ -10,8 +10,9 @@
 | [system](system) | [tb_csr_file](system/tb_csr_file.v) | CSR 读写、异常、计数器 |
 | [core](core) | [tb_pipe_regs](core/tb_pipe_regs.v)、[tb_top](core/tb_top.v) | 段间寄存器和四种整核配置 |
 | [soc](soc) | [tb_bram](soc/tb_bram.v)、[tb_mmio](soc/tb_mmio.v)、[tb_seg_scan](soc/tb_seg_scan.v)、[tb_soc](soc/tb_soc.v) | 存储器、外设和板级演示程序 |
+| [control](control) | [tb_hazard_fwd](control/tb_hazard_fwd.v) | 前递源选择、Load-Use 停顿、单端口冲突、flush/stall 优先级 |
 
-ID、WB 和全局控制目前主要通过 `core/tb_top.v` 联合验证。后续新增独立测试时可以直接建立与 RTL 同名的子目录。
+IF、EX、MEM、system、core、soc 各目录见上表；全局控制由 `control/tb_hazard_fwd.v` 单独验证。ID、WB 目前主要通过 `core/tb_top.v` 联合验证。
 
 ## 在仓库根目录运行
 

@@ -27,7 +27,7 @@
 
 ## 构建与验证
 
-从配置好 Vivado 的终端进入仓库根目录。可按[测试目录](tb/README.md)或模块名选择，省略参数时会运行全部 12 个测试台。
+从配置好 Vivado 的终端进入仓库根目录。可按[测试目录](tb/README.md)或模块名选择，省略参数时会运行全部 13 个测试台。
 
 ```sh
 python scripts/run_sim.py --list

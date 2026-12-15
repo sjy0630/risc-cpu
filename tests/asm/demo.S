@@ -1,14 +1,15 @@
-# demo.S - 板级演示：SWITCH -> LED & SEG，并把 SWITCH+1 写进签名
+# demo.S - 板级演示：SWITCH -> LED；高字节+低字节 -> 经 DMEM 往返 -> SEG(常驻循环)
     .section .text, "ax"
     .globl main
-    .type  main, @function
 main:
-    li     t0, 0x40000000               # MMIO base
-    lw     t1, 0(t0)                    # SWITCH
-    sw     t1, 8(t0)                    # LED  = SWITCH
-    sw     t1, 12(t0)                   # SEG  = SWITCH（四位十六进制）
-    addi   t2, t1, 1
-    li     t3, 0x00003000
-    sw     t2, 0(t3)                    # 签名：SWITCH+1
-    ret
-    .size  main, .-main
+    li   x1, 0x40000000
+loop:
+    lw   x2, 0(x1)            # SWITCH
+    sw   x2, 8(x1)            # LED = SWITCH
+    andi x3, x2, 0xff         # 低字节
+    srli x4, x2, 8            # 高字节
+    add  x5, x3, x4           # 高字节 + 低字节
+    sw   x5, 0(x0)            # 写 DMEM[0]
+    lw   x6, 0(x0)            # 读回（验证 DMEM 通路）
+    sw   x6, 12(x1)           # SEG = 结果
+    jal  x0, loop             # 常驻循环，保持 halt = 0
