@@ -94,6 +94,35 @@ Minimal M-Mode 支持核心机器模式 CSR（`mstatus`、`mtvec`、`mepc`、`mc
 
 核心性能对比聚焦**完整前递下的静态不跳转 vs. BTB + 2-bit BHT**，评估指标包括：总周期、退休指令数、CPI、分支预测准确率、重定向次数、分类冒险停顿周期，以及 FPGA 资源占用（LUT/FF/DSP/BRAM）与时序（WNS/实际主频）。统计口径与实验矩阵见 [Development.md](Development.md)。
 
+<a id="timing"></a>
+
+### 4.1 为什么 100 MHz 会超时
+
+以下是 [bf93ef9](https://github.com/sjy0630/risc-cpu/commit/bf93ef9f7001dfced323643daa59586eb1764345) 的 Basys3 布线后结果。使用 Vivado 2019.1，开启前递、静态不跳转、关闭 M 和 CSR。两种顶层使用同一份板级输入时钟约束。50 MHz 版本在芯片内部用 MMCM 分频。
+
+| 顶层 | 周期 | 建立时间违例端点 / 总端点 | WNS | TNS | 保持时间违例端点 | WHS |
+|---|---:|---:|---:|---:|---:|---:|
+| `soc_top` | 10 ns | 792 / 4,964 | −4.535 ns | −2,317.570 ns | 0 | +0.088 ns |
+| `basys3_top` | 20 ns | 0 / 4,964 | +2.032 ns | 0 ns | 0 | +0.135 ns |
+
+100 MHz 的最慢路径从 `u_cpu/u_ex/u_ex_mem/ex_mem_stop_reason_reg[2]` 出发，终点是 `u_imem/mem_reg_2/ADDRBWRADDR[6]`。读 RTL 时可按以下顺序追踪同一周期内的组合逻辑。
+
+1. [MEM](../rtl/mem_stage/mem_stage.v) 判断前一条指令的结果是否可前递，停机标记参与判断。
+2. [前递单元](../rtl/control/forwarding_unit.v) 给出选择信号，[EX](../rtl/ex_stage/ex_stage.v) 选出分支比较的操作数。
+3. [分支单元](../rtl/ex_stage/branch_resolve.v) 判断是否跳转，比较真实下一 PC 与预测地址，产生重定向。
+4. [取指单元](../rtl/if_stage/pc_bpu.v) 选择下一 PC，同步 IMEM 必须在下一个上升沿前收到稳定的地址。
+
+这条路径有 19 级逻辑，数据路径延迟 13.955 ns，其中逻辑 3.911 ns，布线 10.044 ns。再计入 BRAM 建立时间 0.566 ns、时钟不确定度 0.035 ns 和时钟偏斜 +0.021 ns，余量为 `10 + 0.021 − 0.035 − 0.566 − 13.955 = −4.535 ns`。
+
+违例端点按接收端统计，多条路径可以共享前段逻辑。TNS 累加各违例端点的最差负余量，不能当作一条指令的延迟。两次实现分别布局布线，不能直接给原来的 WNS 加上 10 ns 来预测新结果。
+
+复核时在 Vivado 中打开已布线的设计，在 Tcl Console 执行以下命令。第一条汇总所有端点，第二条列出最慢的 20 条建立时间路径。
+
+```tcl
+report_timing_summary
+report_timing -delay_type max -max_paths 20 -nworst 1
+```
+
 ## 5. 参考资料
 
 - [RISC-V Unprivileged ISA](https://docs.riscv.org/reference/isa/unpriv/unpriv-index.html)

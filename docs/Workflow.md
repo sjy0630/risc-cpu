@@ -32,14 +32,14 @@ source fpga/scripts/create_project.tcl
 vivado -mode batch -source fpga/scripts/create_project.tcl
 ```
 
-工程生成于 `build/vivado/risc_cpu.xpr`。GUI 模式可直接继续使用；batch 模式结束后打开该 xpr。脚本会递归导入 rtl/ 中 Verilog/SystemVerilog 源文件及头文件、设置 include 路径，导入 Basys3 XDC，默认将 soc_top 设为设计顶层，并将存在的 tb/ 源文件加入 sim_1；仿真前选择具体 testbench 为仿真顶层。脚本不执行综合或实现，不覆盖已有工程。板上演示建议选择 50 MHz 版本。输入引脚仍接 Basys3 的 100 MHz 振荡器，`basys3_top` 用 MMCM 生成系统时钟。创建工程前在 Tcl Console 中执行下列两行。
+工程生成于 `build/vivado/risc_cpu.xpr`。GUI 模式可直接继续使用；batch 模式结束后打开该 xpr。脚本会递归导入 rtl/ 中 Verilog/SystemVerilog 源文件及头文件、设置 include 路径，导入 Basys3 XDC，默认将 soc_top 设为设计顶层，并将 `tb/` 各级子目录的测试台递归加入 `sim_1`。默认仿真顶层为 `tb_top`，可在 Simulation Sources 中右键选择其他测试台并设为顶层。脚本不执行综合或实现，不覆盖已有工程。板上演示建议选择 50 MHz 版本。输入引脚仍接 Basys3 的 100 MHz 振荡器，`basys3_top` 用 MMCM 生成系统时钟。创建工程前在 Tcl Console 中执行下列两行。
 
 ```tcl
 set use_basys3_50mhz 1
 source fpga/scripts/create_project.tcl
 ```
 
-原 `soc_top` 仍然可以直接仿真。若当前会话设置过上面的变量，用 `set use_basys3_50mhz 0` 恢复直连时钟选项。确认具体综合顶层后再看时序报告。迁移到按流水级分目录的版本时需刷新文件清单，切勿同时保留旧的 frontend、backend 路径。
+原 `soc_top` 仍然可以直接仿真。若当前会话设置过上面的变量，用 `set use_basys3_50mhz 0` 恢复直连时钟选项。确认具体综合顶层后再看时序报告。迁移到按流水级分目录的版本时需刷新文件清单，移除原先平铺的测试台引用和旧的 frontend、backend 路径，避免重复定义。测试分组及命令见[测试台索引](../tb/README.md)。
 
 ## 3. 日常同步与新增文件
 
@@ -65,7 +65,7 @@ git switch -c feat/alu
 
 ```bash
 git status
-git add rtl/ex_stage/alu.v tb/tb_alu.v
+git add rtl/ex_stage/alu.v tb/ex_stage/tb_alu.v
 git commit -m "feat: implement RV32I ALU"
 git push -u origin feat/alu
 ```

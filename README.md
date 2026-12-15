@@ -27,17 +27,19 @@
 
 ## 构建与验证
 
-从配置好 Vivado 的终端进入仓库根目录。先跑集成测试，省略测试名会运行全部 12 个测试台。
+从配置好 Vivado 的终端进入仓库根目录。可按[测试目录](tb/README.md)或模块名选择，省略参数时会运行全部 12 个测试台。
 
 ```sh
+python scripts/run_sim.py --list
 python scripts/run_sim.py tb_if tb_top tb_soc
+python scripts/run_sim.py ex_stage
 ```
 
-[整核测试](tb/tb_top.v) 同时对照四种配置，覆盖前递与停顿、分支恢复、访存、M 扩展和基本 CSR/异常处理。[SoC 测试](tb/tb_soc.v) 运行默认镜像，开关原值送 LED，高低字节之和送数码管。完整测试范围和程序见 [RTL 阅读指南](rtl/README.md)。
+[整核测试](tb/core/tb_top.v) 同时对照四种配置，覆盖前递与停顿、分支恢复、访存、M 扩展和基本 CSR/异常处理。[SoC 测试](tb/soc/tb_soc.v) 运行默认镜像，开关原值送 LED，高低字节之和送数码管。完整测试范围和程序见 [RTL 阅读指南](rtl/README.md)。
 
 ### Basys3 工程
 
-旧工程仍引用 `rtl/frontend`、`rtl/backend` 时，先按 [Workflow.md](docs/Workflow.md) 保留旧工程并重新建工程。在仓库根目录的 Vivado Tcl Console 执行以下命令。
+旧工程仍引用 `rtl/frontend`、`rtl/backend` 或原先平铺的测试文件时，先按 [Workflow.md](docs/Workflow.md) 保留旧工程并重新建工程。在仓库根目录的 Vivado Tcl Console 执行以下命令。
 
 ```tcl
 set use_basys3_50mhz 1
@@ -55,7 +57,7 @@ Vivado 2019.1，器件 `xc7a35tcpg236-1`，使用现有 Basys3 XDC、默认演�
 | `basys3_top` | 50 MHz | +2.032 ns | +0.135 ns | 0 |
 | `soc_top` | 100 MHz | −4.535 ns | +0.088 ns | 0 |
 
-这些数据只适用于上述实现和已约束路径。50 MHz 配置使用 1,913 个 LUT、1,770 个寄存器。变更程序、预测器或扩展后请重新实现。实物板演示、完整 `riscv-tests`、性能对比和最终验收仍待完成。
+100 MHz 直连时有 792 / 4,964 个建立时间端点违例。最慢路径经过前递、分支判断和取指地址选择，详见[时序分析](docs/Architecture.md#timing)。这些数据只适用于上述实现和已约束路径。50 MHz 配置使用 1,913 个 LUT、1,770 个寄存器。变更程序、预测器或扩展后请重新实现。实物板演示、完整 `riscv-tests`、性能对比和最终验收仍待完成。
 
 ## 课程交付
 

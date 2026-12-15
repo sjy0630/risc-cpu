@@ -24,15 +24,44 @@ def run(tool, args, log_name):
     return log.read_text(encoding="utf-8", errors="replace")
 
 
-def main():
-    tests = sorted((ROOT / "tb").glob("tb_*.v"))
-    names = [path.stem for path in tests]
+def select_tests(tests):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tests", nargs="*", help="Default: all tb_*.v")
-    selected = parser.parse_args().tests or names
-    for name in selected:
-        if name not in names:
-            parser.error(f"Unknown test {name}. Choose from {', '.join(names)}")
+    parser.add_argument("tests", nargs="*", help="Test or group names (default: all)")
+    parser.add_argument("--list", action="store_true", help="List selected tests without running")
+    args = parser.parse_args()
+
+    if not tests:
+        parser.error("No tb_*.v files found under tb/")
+    by_name = {}
+    groups = {}
+    for path in tests:
+        name = path.stem
+        if name in by_name:
+            parser.error(f"Duplicate test name: {by_name[name]} and {path}")
+        by_name[name] = path
+        group = path.parent.relative_to(ROOT / "tb").as_posix()
+        groups.setdefault(group, []).append(name)
+
+    # 同一测试台可能同时被目录名和模块名选中，只运行一次。
+    selected = []
+    for key in args.tests or by_name:
+        if key in by_name:
+            selected.append(key)
+        elif key in groups:
+            selected.extend(groups[key])
+        else:
+            parser.error(f"Unknown test or group: {key}. Use --list to see available tests.")
+    selected = list(dict.fromkeys(selected))
+    if args.list:
+        for name in selected:
+            print(by_name[name].relative_to(ROOT).as_posix())
+        sys.exit(0)
+    return selected
+
+
+def main():
+    tests = sorted((ROOT / "tb").rglob("tb_*.v"))
+    selected = select_tests(tests)
 
     BUILD.mkdir(parents=True, exist_ok=True)
     sources = sorted((ROOT / "rtl").rglob("*.v")) + tests

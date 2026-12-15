@@ -44,7 +44,7 @@
 
 ## 第一次看波形，跟这两条指令
 
-[整核测试](../tb/tb_top.v) 的第一个程序里，PC 为 0x0C 的 `lw x3,0(x0)` 紧跟着 PC 为 0x10 的 `sw x3,4(x0)`。选择 `tb_top.baseline.dut`，从 Load 进入 EX 开始看。
+[整核测试](../tb/core/tb_top.v) 的第一个程序里，PC 为 0x0C 的 `lw x3,0(x0)` 紧跟着 PC 为 0x10 的 `sw x3,4(x0)`。选择 `tb_top.baseline.dut`，从 Load 进入 EX 开始看。
 
 | 周期 | EX | MEM | WB | 要看的信号 |
 |---|---|---|---|---|
@@ -56,16 +56,16 @@
 
 ## 仿真
 
-在已配置 Vivado 2019.1 的命令行进入仓库根目录，用 Python 3 执行。第一条命令只跑三个集成测试，第二条跑全部测试。日志保存在 `build/sim/`。
+在已配置 Vivado 2019.1 的命令行进入仓库根目录，用 Python 3 执行。第一条命令只跑三个集成测试，第二条跑全部测试。日志保存在 `build/sim/`。按目录运行和测试台位置见[测试台索引](../tb/README.md)。
 
 ```sh
 python scripts/run_sim.py tb_if tb_top tb_soc
 python scripts/run_sim.py
 ```
 
-- [tb_if](../tb/tb_if.v) 验证同步 BRAM 的首拍、暂停、重定向、停取、2-bit 饱和和 BTB 同索引替换。
-- [tb_top](../tb/tb_top.v) 同时跑静态预测、无前递、1-bit、2-bit 加 M/CSR 四种配置。检查退休次数、访存互斥、控制流与故障停机。M、CSR、ECALL/MRET 只在最后一种配置下启用。
-- [tb_soc](../tb/tb_soc.v) 依赖默认镜像。切换自定义程序后，按该程序修改预期或单独跑其他测试。
+- [tb_if](../tb/if_stage/tb_if.v) 验证同步 BRAM 的首拍、暂停、重定向、停取、2-bit 饱和和 BTB 同索引替换。
+- [tb_top](../tb/core/tb_top.v) 同时跑静态预测、无前递、1-bit、2-bit 加 M/CSR 四种配置。检查退休次数、访存互斥、控制流与故障停机。M、CSR、ECALL/MRET 只在最后一种配置下启用。
+- [tb_soc](../tb/soc/tb_soc.v) 依赖默认镜像。切换自定义程序后，按该程序修改预期或单独跑其他测试。
 
 ## 默认演示程序
 

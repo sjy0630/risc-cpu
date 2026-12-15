@@ -8,11 +8,11 @@
 
 | 文件 | 模块 | 阶段 | 单元测试 |
 |---|---|---|---|
-| `rtl/ex_stage/alu.v` | `alu` | P0 | `tb/tb_alu.v` |
-| `rtl/ex_stage/branch_resolve.v` | `branch_resolve` | P0 | `tb/tb_branch_resolve.v` |
-| `rtl/ex_stage/mul_div.v` | `mul_div` | P1 | `tb/tb_mul_div.v` |
-| `rtl/mem_stage/lsu_align.v` | `lsu_addr_check` + `lsu_align` | P0 | `tb/tb_lsu_align.v` |
-| `rtl/system/csr_file.v` | `csr_file` | P2 | `tb/tb_csr_file.v` |
+| `rtl/ex_stage/alu.v` | `alu` | P0 | `tb/ex_stage/tb_alu.v` |
+| `rtl/ex_stage/branch_resolve.v` | `branch_resolve` | P0 | `tb/ex_stage/tb_branch_resolve.v` |
+| `rtl/ex_stage/mul_div.v` | `mul_div` | P1 | `tb/ex_stage/tb_mul_div.v` |
+| `rtl/mem_stage/lsu_align.v` | `lsu_addr_check` + `lsu_align` | P0 | `tb/mem_stage/tb_lsu_align.v` |
+| `rtl/system/csr_file.v` | `csr_file` | P2 | `tb/system/tb_csr_file.v` |
 
 ## 2. 设计要点
 
@@ -119,7 +119,7 @@
 ```bash
 xvlog -i rtl/include rtl/ex_stage/alu.v rtl/ex_stage/branch_resolve.v \
       rtl/mem_stage/lsu_align.v rtl/ex_stage/mul_div.v rtl/system/csr_file.v \
-      tb/tb_alu.v tb/tb_branch_resolve.v tb/tb_lsu_align.v tb/tb_mul_div.v tb/tb_csr_file.v
+      tb/ex_stage/tb_alu.v tb/ex_stage/tb_branch_resolve.v tb/mem_stage/tb_lsu_align.v tb/ex_stage/tb_mul_div.v tb/system/tb_csr_file.v
 
 xelab tb_alu -debug typical -s sim_tb_alu && xsim sim_tb_alu -R
 xelab tb_branch_resolve -debug typical -s sim_tb_branch_resolve && xsim sim_tb_branch_resolve -R

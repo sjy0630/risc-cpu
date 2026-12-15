@@ -1,0 +1,42 @@
+# 测试台索引
+
+目录与 [rtl](../rtl/README.md) 的模块归属对应。先看 [tb_top](core/tb_top.v) 里的指令和预期结果，再按故障所在的流水级找模块测试。测试文件与顶层模块同名，代码和镜像分开存放。
+
+| 目录 | 测试台 | 主要检查 |
+|---|---|---|
+| [if_stage](if_stage) | [tb_if](if_stage/tb_if.v) | PC 和同步 BRAM 对齐、停顿、重定向、BTB 冲突与 BHT 饱和 |
+| [ex_stage](ex_stage) | [tb_alu](ex_stage/tb_alu.v)、[tb_branch_resolve](ex_stage/tb_branch_resolve.v)、[tb_mul_div](ex_stage/tb_mul_div.v) | 运算、分支结算和乘除握手 |
+| [mem_stage](mem_stage) | [tb_lsu_align](mem_stage/tb_lsu_align.v) | 对齐、写掩码、读数据扩展 |
+| [system](system) | [tb_csr_file](system/tb_csr_file.v) | CSR 读写、异常、计数器 |
+| [core](core) | [tb_pipe_regs](core/tb_pipe_regs.v)、[tb_top](core/tb_top.v) | 段间寄存器和四种整核配置 |
+| [soc](soc) | [tb_bram](soc/tb_bram.v)、[tb_mmio](soc/tb_mmio.v)、[tb_seg_scan](soc/tb_seg_scan.v)、[tb_soc](soc/tb_soc.v) | 存储器、外设和板级演示程序 |
+
+ID、WB 和全局控制目前主要通过 `core/tb_top.v` 联合验证。后续新增独立测试时可以直接建立与 RTL 同名的子目录。
+
+## 在仓库根目录运行
+
+打开已配置 Vivado 的命令行，执行以下任意命令。测试名与组名可以混用，重复选择只运行一次。
+
+```sh
+# 查看全部测试路径，无需启动 Vivado
+python scripts/run_sim.py --list
+
+# 按目录运行
+python scripts/run_sim.py ex_stage mem_stage
+
+# 单独运行整核，或同时运行一组和一个测试台
+python scripts/run_sim.py tb_top
+python scripts/run_sim.py core tb_soc
+
+# 全量回归
+python scripts/run_sim.py
+```
+
+脚本在 `build/sim/` 编译所有 RTL 和测试台，只对选中的顶层执行展开和仿真。失败时依次查看 `compile.log`、`<测试名>.elab.log` 和 `<测试名>.run.log`。在 Vivado GUI 中，建工程脚本将仿真顶层设为 `tb_top`，可在 Simulation Sources 中切换。
+
+## 新增测试台
+
+1. 在对应子目录新建 `tb_<名称>.v`，顶层模块名与文件名一致。所有子目录中的测试台共用一个工作库，名称应唯一。
+2. 成功时打印 `TB PASS`。失败时打印 `TB FAIL` 或 `TB TIMEOUT` 并结束仿真。
+3. 镜像放在 [tests/mem](../tests/mem)，路径约定见 [mem_init_path.vh](../rtl/include/mem_init_path.vh)。移动测试台不改变仿真工作目录。
+4. 运行 `python scripts/run_sim.py --list` 核对发现结果。已有 Vivado 工程要按[协作指南](../docs/Workflow.md)更新源文件清单。

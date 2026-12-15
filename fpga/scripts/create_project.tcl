@@ -63,8 +63,12 @@ if {[llength $tb_files] > 0} {
 }
 set_property include_dirs [list $include_dir [file join $repo_root tb]] [get_filesets sim_1]
 if {[llength $tb_files] > 0} {
+    # 以整核验证为默认入口，仍可在 Simulation Sources 切换到任一单测。
+    if {[file isfile [file join $repo_root tb core tb_top.v]]} {
+        set_property top tb_top [get_filesets sim_1]
+    }
     update_compile_order -fileset sim_1
-    puts "INFO: Select the desired testbench as simulation top before running XSim."
+    puts "Simulation top: [get_property top [get_filesets sim_1]]"
 }
 puts "Created: $project_file"
 puts "RTL files: [llength $rtl_files]; TB files: [llength $tb_files]"
