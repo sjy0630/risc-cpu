@@ -49,7 +49,13 @@ set_property target_language Verilog [current_project]
 add_files -fileset sources_1 -norecurse $rtl_files
 set_property include_dirs [list $include_dir] [get_filesets sources_1]
 add_files -fileset constrs_1 -norecurse [list $xdc_file]
-set_property top soc_top [get_filesets sources_1]
+# 保留原来的默认顶层。需要 50 MHz 时，source 前设置 use_basys3_50mhz 为 1。
+if {[info exists use_basys3_50mhz] && $use_basys3_50mhz} {
+    add_files -fileset sources_1 -norecurse [file join $repo_root fpga basys3_top.v]
+    set_property top basys3_top [get_filesets sources_1]
+} else {
+    set_property top soc_top [get_filesets sources_1]
+}
 update_compile_order -fileset sources_1
 
 if {[llength $tb_files] > 0} {

@@ -43,10 +43,10 @@ flowchart LR
 | 流水级 | 主要职责 | 对应模块 |
 |---|---|---|
 | **IF** | 同步取指、PC 更新、预测下一 PC | `pc_bpu.v`、IMEM |
-| **ID** | 指令译码、立即数拼接、寄存器读取、冒险检测 | `decoder.v`、`imm_gen.v`、`regfile.v`、`hazard_unit.v` |
-| **EX** | 操作数前递选择、ALU/分支/乘除/CSR 执行、提前发出 Load 请求与对齐检查 | `forwarding_unit.v`、`alu.v`、`branch_resolve.v`、`mul_div.v`、`lsu_addr_check`、`csr_file.v` |
-| **MEM** | Load 字节对齐与符号扩展、Store 写入与 Store 数据前递 | `lsu_align.v`、DMEM/MMIO |
-| **WB** | 写回数据选择、GPR 提交、指令退休与停机状态锁存 | `cpu_top.v`、`regfile.v` |
+| **ID** | 指令译码、立即数拼接、寄存器读取、冒险检测 | `id_stage.v`、`decoder.v`、`imm_gen.v`、`regfile.v`、`hazard_unit.v` |
+| **EX** | 操作数前递选择、ALU/分支/乘除/CSR 执行、提前发出 Load 请求与对齐检查 | `ex_stage.v`、`forwarding_unit.v`、`alu.v`、`branch_resolve.v`、`mul_div.v`、`lsu_addr_check`、`csr_file.v` |
+| **MEM** | Load 字节对齐与符号扩展、Store 写入与 Store 数据前递 | `mem_stage.v`、`lsu_align.v`、DMEM/MMIO |
+| **WB** | 写回数据选择、GPR 提交、指令退休与停机状态锁存 | `wb_stage.v`、`stop_control.v`、`regfile.v` |
 
 `pipe_regs.v` 与 `cpu_top.v` 由成员 C 负责顶层连线，详细分工见 [Development.md](Development.md)。
 
@@ -60,7 +60,7 @@ flowchart LR
 
 ### 3.2 控制冒险与分支预测
 
-P0 采用静态不跳转（predict-not-taken）；P1 升级为直接映射 BTB + 2-bit 饱和计数器 BHT（表容量在 M0 确定）。静态与动态策略通过编译/综合期参数 `BPU_MODE` 切换，用于仿真与综合对比；最终 FPGA 固定部署已验证配置（目标为 2-bit BHT），不在板上预留运行时切换按键。
+P0 采用静态不跳转（predict-not-taken）；P1 升级为直接映射 BTB + 2-bit 饱和计数器 BHT（64 项）。静态与动态策略通过编译/综合期参数 `BPU_MODE` 切换，用于仿真与综合对比；最终 FPGA 固定部署已验证配置（目标为 2-bit BHT），不在板上预留运行时切换按键。
 
 EX 阶段将 `branch_resolve` 算出的真实下一 PC 与 IF 携带的预测下一 PC 比对，失配则触发重定向并冲刷年轻指令。`JALR` 按规范清零目标地址 bit 0；由于未实现 C 扩展，所有实际跳转目标仍须 4 字节对齐。
 
@@ -75,7 +75,7 @@ EX 阶段将 `branch_resolve` 算出的真实下一 PC 与 IF 携带的预测下
 - **IMEM**：采用地址前移（`pc_next` 直连 IMEM 地址端），确保 `pc`、读出指令与预测元数据严格对齐。
 - **DMEM**：Load 在 EX 阶段发出读请求，MEM 阶段接收整字并做字节截取/扩展；Store 在 MEM 阶段写入。当较老 Store 处于 EX、较新 Load 处于 ID 时，`hazard_unit` 提前插入 1 拍气泡，彻底规避单端口读写冲突，无需依赖 FPGA 的 read-during-write 特性。
 
-CPU 对外暴露固定延迟字节地址接口；SoC 负责 BRAM 封装、程序镜像装载、地址译码与 MMIO 映射（板卡、容量、地址映射与链接脚本在 M0 确定）。
+CPU 对外暴露固定延迟字节地址接口；SoC 负责 BRAM 封装、程序镜像装载、地址译码与 MMIO 映射。当前结构、实例路径和示例程序见 [RTL 阅读指南](../rtl/README.md)。
 
 ### 3.5 FPGA 上板与可视化展示（P0）
 

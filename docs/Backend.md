@@ -8,11 +8,11 @@
 
 | 文件 | 模块 | 阶段 | 单元测试 |
 |---|---|---|---|
-| `rtl/backend/alu.v` | `alu` | P0 | `tb/tb_alu.v` |
-| `rtl/backend/branch_resolve.v` | `branch_resolve` | P0 | `tb/tb_branch_resolve.v` |
-| `rtl/backend/mul_div.v` | `mul_div` | P1 | `tb/tb_mul_div.v` |
-| `rtl/backend/lsu_align.v` | `lsu_addr_check` + `lsu_align` | P0 | `tb/tb_lsu_align.v` |
-| `rtl/backend/csr_file.v` | `csr_file` | P2 | `tb/tb_csr_file.v` |
+| `rtl/ex_stage/alu.v` | `alu` | P0 | `tb/tb_alu.v` |
+| `rtl/ex_stage/branch_resolve.v` | `branch_resolve` | P0 | `tb/tb_branch_resolve.v` |
+| `rtl/ex_stage/mul_div.v` | `mul_div` | P1 | `tb/tb_mul_div.v` |
+| `rtl/mem_stage/lsu_align.v` | `lsu_addr_check` + `lsu_align` | P0 | `tb/tb_lsu_align.v` |
+| `rtl/system/csr_file.v` | `csr_file` | P2 | `tb/tb_csr_file.v` |
 
 ## 2. 设计要点
 
@@ -59,7 +59,7 @@
   字要求 `addr[1:0]==00`；仅在 `mem_read | mem_write` 时输出错误。
 - `lsu_align`（MEM）：`SB/SH/SW` 生成 4 位字节写掩码并把写数据左移 `8*addr[1:0]`，非 Store 时掩码与数据均为 0；
   `LB/LH/LW/LBU/LHU` 从整字中截取对应字节车道并完成符号/零扩展，非法宽度输出 0。
-- 最终 `dmem_re`/`dmem_we` 的停机与有效性门控仍由 `cpu_top` 负责（Interface §6.1/§6.2）。
+- 最终 `dmem_re`/`dmem_we` 的停机与有效性门控分别由 `ex_stage` 与 `mem_stage` 完成（Interface §6.1/§6.2）。
 
 ### 2.5 `csr_file`
 
@@ -82,15 +82,14 @@
    `ex_md_wait = ex_valid && ex_is_md && !md_done`。`done` 拍顶层应把 `result` 锁入 EX/MEM 并解除阻塞。
 2. **防组合环**：`ex_actual_taken/target/misaligned` 与 `csr_access_err` 不得再与 `ex_stop`/`ex_fire` 组合；
    顶层只用 `ex_valid` 门控它们。
-3. **CSR 掩码由顶层计算**：`csr_re_mask = !(csr_op == CSR_RW && rd == 0)`；
+3. **CSR 掩码由 `ex_stage` 计算**：`csr_re_mask = !(csr_op == CSR_RW && rd == 0)`；
    `csr_we_mask = (csr_op == CSR_RW) || ((csr_op == CSR_RS || csr_op == CSR_RC) && csr_operand != 0)`，
-   其中 `csr_operand` 为 `rs1_fwd` 或 5 位零扩展 `uimm`（`csr_imm_en`）。
+   其中 `csr_operand` 表示 5 位 `rs1` 编号或 `uimm`。写入值另取 `rs1_fwd` 或零扩展的 `uimm`。
 4. **LSU**：EX 用 `lsu_addr_check` 的 `misaligned_err` 生成 `STOP_LALIGN/STOP_SALIGN`；
    MEM 的 `dmem_we` 必须再与 `mem_valid && !stop && !halt` 相与，Load 的 `dmem_re` 与 `ex_fire && mem_read` 相与。
 5. **系统指令串行化**：`hazard_unit` 负责在 EX/MEM/WB 中存在系统指令时冻结年轻指令；
    `csr_file` 只在 `ex_fire` 时单次更新，`ECALL` 的 EX/MEM 气泡由 `flush_mem` 产生。
-6. **参数**：`ENABLE_M` / `ENABLE_CSR` 只影响 `decoder` 的合法性判定；
-   两个模块本身常驻实现，综合时若关闭相应功能可由顶层常量裁剪。
+6. **参数**：`ENABLE_M` / `ENABLE_CSR` 控制 `decoder` 合法性判定和 `ex_stage` 的条件例化。
 
 ## 4. 单元测试与结果
 
@@ -118,8 +117,8 @@
 复现命令（仓库根目录）：
 
 ```bash
-xvlog -i rtl/include rtl/backend/alu.v rtl/backend/branch_resolve.v \
-      rtl/backend/lsu_align.v rtl/backend/mul_div.v rtl/backend/csr_file.v \
+xvlog -i rtl/include rtl/ex_stage/alu.v rtl/ex_stage/branch_resolve.v \
+      rtl/mem_stage/lsu_align.v rtl/ex_stage/mul_div.v rtl/system/csr_file.v \
       tb/tb_alu.v tb/tb_branch_resolve.v tb/tb_lsu_align.v tb/tb_mul_div.v tb/tb_csr_file.v
 
 xelab tb_alu -debug typical -s sim_tb_alu && xsim sim_tb_alu -R
@@ -135,7 +134,7 @@ xelab tb_csr_file -debug typical -s sim_tb_csr_file && xsim sim_tb_csr_file -R
 - [x] M1：ALU、Branch、LSU 实现并通过单元测试。
 - [x] M3（提前）：M 扩展实现，含高位乘积、除零、溢出与有符号边界。
 - [x] M4（提前）：CSR/Zicsr 最小机器模式、`ECALL`/`MRET` 与计数器。
-- [ ] 整核联调：`cpu_top` 例化、`ex_md_wait`/`flush_mem`/`dmem_we` 门控（C 负责）。
+- [x] `tb_top` 已覆盖整核 M 等待、ECALL 冲刷及错误路径 Store 屏蔽。
 - [ ] 综合资源与时序：待整核上板后由 C 统计 WNS/LUT/FF/DSP/BRAM。
 - [ ] `riscv-tests` 适配后的 `rv32ui-p`/`rv32um-p` 回归（整核阶段）。
 

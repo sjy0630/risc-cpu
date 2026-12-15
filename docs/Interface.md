@@ -395,9 +395,11 @@ ID 中的系统指令（CSR/`ECALL`/`MRET`）需等待 EX、MEM、WB 全部排�
 
 ### 4.6 控制流与 BPU 补充约定
 
-`branch_resolve` 直接使用前递后的 `ex_rs1_fwd` 与 `ex_rs2_fwd` 完成条件比较，与 ALU 输入选择解耦。普通指令真实下一 PC：实际跳转时为 `ex_actual_target`，否则为 `ex_pc_plus4`；`ECALL`/`MRET` 始终重定向。BTB/BHT 复位为 invalid / 弱不跳，采用直接映射、完整 tag、索引取 `PC[2 +: log2(entries)]`（表容量在 M0 确定）。BHT 对条件分支采用 2-bit 饱和计数，无条件跳转按 `taken = 1` 更新；P0 静态模式始终预测 `PC + 4`。
+`branch_resolve` 直接使用前递后的 `ex_rs1_fwd` 与 `ex_rs2_fwd` 完成条件比较，与 ALU 输入选择解耦。普通指令真实下一 PC：实际跳转时为 `ex_actual_target`，否则为 `ex_pc_plus4`；`ECALL`/`MRET` 始终重定向。BTB/BHT 复位为 invalid / 弱不跳，采用直接映射、完整 tag、索引取 `PC[2 +: log2(entries)]`（64 项）。BHT 对条件分支采用 2-bit 饱和计数，无条件跳转按 `taken = 1` 更新；P0 静态模式始终预测 `PC + 4`。
 
 ## 5. 成员 C：数据汇聚与段间寄存器
+
+本节保留原始寄存器端口名。顶层连线使用当前流水级前缀，例如 `id_ex_pc` 接 `ex_pc`，`ex_mem_mem_read` 接 `mem_load`，`mem_wb_wb_sel` 接 `wb_sel`。控制字段分组和层次路径见 [RTL 阅读指南](../rtl/README.md)。
 
 ### 5.1 数据汇聚
 
@@ -552,9 +554,9 @@ Load                EX(req)     MEM(data)   WB          -
 
 ### 6.3 SoC 与板级展示接口（`soc_top.v`，P0）
 
-板级目标为 Basys3，约束见 [`fpga/constraints/basys3.xdc`](../fpga/constraints/basys3.xdc)，综合顶层为 `soc_top`。100 MHz 输入时钟，BTNC 接高有效 `rst`，同步后转换为 CPU 内部低有效 `rst_n`；四个方向键依次为 `btn[0]`（上）、`btn[1]`（下）、`btn[2]`（左）、`btn[3]`（右）。保留 16 位 SW、16 位 LED、7 位段选及 4 位位选；`dp` 固定高电平关闭小数点。BUTTON 低 4 位有效，高位补零。以下 MMIO 地址仍为 M0 初稿：
+板级目标为 Basys3，约束见 [`fpga/constraints/basys3.xdc`](../fpga/constraints/basys3.xdc)，综合顶层为 `soc_top`。100 MHz 输入时钟，BTNC 接高有效 `rst`，同步后转换为 CPU 内部低有效 `rst_n`；四个方向键依次为 `btn[0]`（上）、`btn[1]`（下）、`btn[2]`（左）、`btn[3]`（右）。保留 16 位 SW、16 位 LED、7 位段选及 4 位位选；`dp` 固定高电平关闭小数点。BUTTON 低 4 位有效，高位补零。默认 IMEM、DMEM 各 16 KiB。地址译码见 `soc_top.v`，`IMEM_FILE` 指定取指镜像，`CLK_HZ` 用于保持按键消抖和数码管刷新时间。可选板级顶层 `basys3_top` 使用相同板级端口，由 100 MHz 生成 50 MHz。
 
-| 字节地址（初稿） | 寄存器 | 访问 | 说明 |
+| 字节地址 | 寄存器 | 访问 | 说明 |
 |---|---|---|---|
 | `0x4000_0000` | `SWITCH` | RO | 拨码开关状态，零扩展为 32 位 |
 | `0x4000_0004` | `BUTTON` | RO | 同步消抖后的按键电平，零扩展为 32 位 |

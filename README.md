@@ -2,7 +2,7 @@
 
 面向数字逻辑课程的 32 位 RISC-V 五级流水线处理器（三人协作），目标是在 FPGA 上运行裸机程序，并通过自动化测试与微架构性能实验验证设计。
 
-> 当前进度：M0 阶段（架构与接口审阅、RTL 空壳已建立，待同步存储时序验证后冻结接口）。
+> 已完成流水级集成和定向仿真。建议从 [RTL 阅读指南](rtl/README.md) 和 [cpu_top.v](rtl/core/cpu_top.v) 开始，跟一条 Load 和一条 Store 看波形。Basys3 演示请选下文的 50 MHz 配置。
 
 ## 项目目标与范围
 
@@ -12,81 +12,56 @@
 
 **功能边界**：本项目聚焦教学与板级验证，不实现 MMU、Cache、压缩指令（C 扩展）、原子指令、外部中断及乱序执行；`EBREAK` 约定为测试停机指令；分支预测与前递开关均为编译/综合期常量，FPGA 最终固定部署已验证配置。
 
-## 架构概览
+## 代码从哪里读起
 
-```text
- IMEM -> IF -> ID -> EX -> MEM -> WB
-          ^          |      ^     |
-          | redirect |      |     | writeback
-          +----------+      +-----+ store-data forwarding
-                     ^            |
-                     +------------+ forwarding
-                     |      |
-                 Load req  Store / Load response
-                     +-- DMEM / MMIO --+
-```
+[CPU 顶层](rtl/core/cpu_top.v) 按 IF、ID、EX、MEM、WB 排列实例。每个流水级负责数据选择，三个全局控制单元分别处理前递、停顿与冲刷、停机。四组段间寄存器仍在 [pipe_regs.v](rtl/core/pipe_regs.v) 中定义。
 
-四组段间寄存器（IF/ID、ID/EX、EX/MEM、MEM/WB）统一传递数据、控制信号与有效位。数据与控制冒险由 `hazard_unit` 与 `forwarding_unit` 协同处理；EX 负责算术、分支结算、多周期乘除及 CSR，MEM 负责访存对齐与写入，WB 负责结果写回与指令退休。完整设计见 [Architecture.md](docs/Architecture.md)。
-
-## 目录结构
-
-```text
-.
-├── README.md
-├── .gitignore
-├── docs/
-│   ├── Architecture.md     # 架构、功能边界与设计取舍
-│   ├── Interface.md        # 公共编码、模块端口与时序契约
-│   ├── Development.md      # 三人分工、里程碑、测试与验收计划
-│   └── Workflow.md         # Git 与 Vivado 工程协作
-├── rtl/                    # RTL 源码（当前为接口空壳）
-│   ├── include/riscv_defines.vh
-│   ├── frontend/           # PC/BPU、Decoder、ImmGen、RegFile、Hazard、Forwarding
-│   ├── backend/            # ALU、Branch、MulDiv、LSU、CSR
-│   ├── core/               # pipe_regs.v、cpu_top.v
-│   └── soc/                # soc_top.v、BRAM、MMIO
-├── tb/                     # 模块级与整核 Testbench（待建）
-├── tests/                  # 定向汇编、测试环境与参考模型适配（待建）
-├── scripts/                # 构建、镜像转换、仿真、回归与性能统计脚本（待建）
-├── fpga/
-│   ├── constraints/basys3.xdc
-│   └── scripts/create_project.tcl
-└── build/vivado/           # 本地生成，不进入 Git
-```
-
-RTL 空壳说明与语法检查命令见 [rtl/README.md](rtl/README.md)。
-
-## 开发进度
-
-| 阶段 | 核心目标 | 状态 |
-|---|---|---|
-| M0 | 接口冻结、同步 RAM 时序验证、工具链就绪 | 进行中 |
-| M1 | P0 基础模块实现与单元测试 | 待开始 |
-| M2 | RV32I 五级流水线整核、基础 SoC 上板与演示 | 待开始 |
-| M3 | M 扩展与 2-bit 动态预测、性能对比实验 | 待开始 |
-| M4 | 可选 CSR / DiffTest、最终回归、性能分析、现场验收与提交 | 待开始 |
-
-团队分工：A 负责前端与流水线控制，B 负责后端执行与特权状态，C 负责系统集成、整核验证与 FPGA 上板，详见 [Development.md](docs/Development.md)。
-
-## 课程交付与板级展示
-
-依据《荣誉课实验要求-5.pdf》，本项目需完成自主设计的 RISC CPU、FPGA 上板验证与可视化展示，并参加现场验收；压缩工程与实验报告于 **2026 年 12 月 27 日 24:00** 前提交至 elearning（无需视频）。报告大纲、目录格式与 AI 使用声明要求见 [Development.md](docs/Development.md)。
-
-板级展示计划采用拨码开关/按键输入与 LED/七段数码管输出，CPU 通过 MMIO 运行计算或排序等裸机程序；目标板卡为 Basys3；地址映射及演示程序将在 M0 阶段确认。
+| 目录 | 内容 |
+|---|---|
+| [rtl/if_stage](rtl/if_stage)、[rtl/id_stage](rtl/id_stage) | PC、预测、译码、立即数、寄存器堆 |
+| [rtl/ex_stage](rtl/ex_stage)、[rtl/system](rtl/system) | ALU、分支、乘除、CSR 与异常 |
+| [rtl/mem_stage](rtl/mem_stage)、[rtl/wb_stage](rtl/wb_stage) | 访存端口、字节对齐、写回和退休 |
+| [rtl/control](rtl/control)、[rtl/core](rtl/core) | 流水线控制、段间寄存器与整核连接 |
+| [rtl/soc](rtl/soc)、[fpga](fpga) | 同步 BRAM、MMIO、板级时钟、XDC 与建工程脚本 |
+| [tb](tb)、[tests/mem](tests/mem)、[scripts](scripts) | 测试台、镜像与仿真入口 |
 
 ## 构建与验证
 
-推荐团队使用 Vivado 2019.1（待全员确认）。关闭已有 Vivado 工程，在 Tcl Console 中进入本地仓库根目录并执行：
+从配置好 Vivado 的终端进入仓库根目录。先跑集成测试，省略测试名会运行全部 12 个测试台。
+
+```sh
+python scripts/run_sim.py tb_if tb_top tb_soc
+```
+
+[整核测试](tb/tb_top.v) 同时对照四种配置，覆盖前递与停顿、分支恢复、访存、M 扩展和基本 CSR/异常处理。[SoC 测试](tb/tb_soc.v) 运行默认镜像，开关原值送 LED，高低字节之和送数码管。完整测试范围和程序见 [RTL 阅读指南](rtl/README.md)。
+
+### Basys3 工程
+
+旧工程仍引用 `rtl/frontend`、`rtl/backend` 时，先按 [Workflow.md](docs/Workflow.md) 保留旧工程并重新建工程。在仓库根目录的 Vivado Tcl Console 执行以下命令。
 
 ```tcl
-cd {D:/Projects/risc-cpu}
+set use_basys3_50mhz 1
 source fpga/scripts/create_project.tcl
 ```
 
-生成 `build/vivado/risc_cpu.xpr`，RTL/XDC 直接引用 Git 工作区，不复制源码。已有工程不会被覆盖；新增或删除源文件后按 [Workflow.md](docs/Workflow.md) 更新或重建工程。当前仍为 RTL 骨架，不代表整核已通过综合或运行测试。
+板载输入仍为 100 MHz，`basys3_top` 内的 MMCM 生成 50 MHz 系统时钟。若不设置变量，脚本保留原来的 `soc_top` 直连 100 MHz 方式，**本次实现未满足该频率的时序约束**。
 
+### 实现记录
 
-项目计划采用 Verilog-2001 RTL、RISC-V 裸机 GCC 工具链、RTL 仿真器及 FPGA 综合工具（软件工具链、仿真器版本将在 M0 确定后补充）。验证包含定向汇编用例、适配后的 `riscv-tests` 以及可选的参考模型比对。当前阶段的空壳语法检查见 [rtl/README.md](rtl/README.md)。
+Vivado 2019.1，器件 `xc7a35tcpg236-1`，使用现有 Basys3 XDC、默认演示程序、前递开启、静态不跳转、M 和 CSR 关闭。下表取自 `synth_design → opt_design → place_design → route_design` 后的 `report_timing_summary` 和 `report_drc`。两组均使用 8 个 BRAM tile。
+
+| 顶层 | 系统时钟 | WNS | WHS | DRC 违规 |
+|---|---:|---:|---:|---:|
+| `basys3_top` | 50 MHz | +2.032 ns | +0.135 ns | 0 |
+| `soc_top` | 100 MHz | −4.535 ns | +0.088 ns | 0 |
+
+这些数据只适用于上述实现和已约束路径。50 MHz 配置使用 1,913 个 LUT、1,770 个寄存器。变更程序、预测器或扩展后请重新实现。实物板演示、完整 `riscv-tests`、性能对比和最终验收仍待完成。
+
+## 课程交付
+
+团队分工：A 负责前端与流水线控制，B 负责后端执行与特权状态，C 负责系统集成、整核验证与 FPGA 上板，详见 [Development.md](docs/Development.md)。
+
+依据《荣誉课实验要求-5.pdf》，本项目需完成自主设计的 RISC CPU、FPGA 上板验证与可视化展示，并参加现场验收；压缩工程与实验报告于 **2026 年 12 月 27 日 24:00** 前提交至 elearning（无需视频）。报告大纲、目录格式与 AI 使用声明要求见 [Development.md](docs/Development.md)。
 
 ## 工程文档
 

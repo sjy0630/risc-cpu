@@ -1,8 +1,9 @@
-// soc_top.v - interface skeleton; NOT implemented.
+// soc_top.v - Basys3 板级顶层。
 // Source: docs/Interface.md (v2.3).
-// Owner: C. 板级顶层空壳，默认位宽按 Basys3 风格预留，板级端口与 Basys3 XDC 对齐。
+// Owner: C. 默认位宽按 Basys3 风格预留，板级端口与 Basys3 XDC 对齐。
 `default_nettype none
 `include "riscv_defines.vh"
+`include "mem_init_path.vh"
 
 module soc_top #(
     parameter [31:0] RESET_PC = 32'h0000_0000,
@@ -13,7 +14,9 @@ module soc_top #(
     parameter integer SW_WIDTH = 16,
     parameter integer BTN_WIDTH = 4,
     parameter integer LED_WIDTH = 16,
-    parameter integer DIGIT_WIDTH = 4
+    parameter integer DIGIT_WIDTH = 4,
+    parameter IMEM_FILE = `INIT_PROG_HEX,
+    parameter integer CLK_HZ = 100_000_000
 ) (
     input wire clk,
     input wire rst, // BTNC, active high
@@ -32,10 +35,64 @@ module soc_top #(
     end
     wire rst_n = ~rst_sync[1];
 
-    assign dp = 1'b1; // Basys3 decimal point is active low.
+    wire [31:0] imem_addr, imem_rdata, dmem_addr, dmem_wdata, dmem_rdata;
+    wire imem_en, dmem_en, dmem_re;
+    wire [3:0] dmem_we;
 
-    // TODO: confirm memory sizes and map, then instantiate core, BRAM and MMIO.
+    cpu_top #(
+        .RESET_PC(RESET_PC), .ENABLE_FORWARDING(ENABLE_FORWARDING),
+        .BPU_MODE(BPU_MODE), .ENABLE_M(ENABLE_M), .ENABLE_CSR(ENABLE_CSR)
+    ) u_cpu (
+        .clk(clk), .rst_n(rst_n),
+        .imem_addr(imem_addr), .imem_en(imem_en), .imem_rdata(imem_rdata),
+        .dmem_addr(dmem_addr), .dmem_en(dmem_en), .dmem_re(dmem_re),
+        .dmem_we(dmem_we), .dmem_wdata(dmem_wdata), .dmem_rdata(dmem_rdata),
+        // 调试端口留给整核仿真，不占用板上引脚。
+        .halt(), .halt_pc(), .halt_reason(), .debug_wb_valid(), .debug_wb_pc(),
+        .debug_wb_rf_we(), .debug_wb_rf_wnum(), .debug_wb_rf_wdata(),
+        .debug_trap_valid(), .debug_trap_pc(), .debug_trap_cause()
+    );
 
+    // 各 4096 个字。IMEM 第一个字对应 RESET_PC，DMEM 从字节地址 0 开始。
+    localparam integer ADDR_W = 12;
+    bram_sp #(.ADDR_W(ADDR_W), .INIT_FILE(IMEM_FILE)) u_imem (
+        .clk(clk), .en(imem_en), .we(4'b0), .addr(imem_addr - RESET_PC),
+        .wdata(32'd0), .rdata(imem_rdata)
+    );
+
+    wire ram_hit = (dmem_addr[31:ADDR_W+2] == 0);
+    wire io_hit;
+    wire [31:0] ram_data, io_data;
+    wire [15:0] seg_val;
+
+    bram_sp #(.ADDR_W(ADDR_W)) u_dmem (
+        .clk(clk), .en(dmem_en && ram_hit), .we(dmem_we),
+        .addr(dmem_addr), .wdata(dmem_wdata), .rdata(ram_data)
+    );
+
+    mmio #(.DEBOUNCE_MAX(CLK_HZ / 100)) u_mmio (
+        .clk(clk), .rst_n(rst_n), .dmem_addr(dmem_addr),
+        .dmem_en(dmem_en && io_hit), .dmem_re(dmem_re),
+        .dmem_we(dmem_we), .dmem_wdata(dmem_wdata), .dmem_rdata(io_data),
+        .hit(io_hit), .sw(sw), .btn(btn), .led(led), .seg_val(seg_val)
+    );
+
+    // 响应晚一拍，选择信号必须与读数据一起保持。未映射地址读零、忽略写。
+    reg ram_read_q, io_read_q;
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            ram_read_q <= 1'b0;
+            io_read_q <= 1'b0;
+        end else if (dmem_re) begin
+            ram_read_q <= ram_hit;
+            io_read_q <= io_hit;
+        end
+    end
+    assign dmem_rdata = io_read_q ? io_data : ram_read_q ? ram_data : 32'd0;
+
+    seg_scan #(.CLK_HZ(CLK_HZ)) u_seg (
+        .clk(clk), .rst_n(rst_n), .val(seg_val), .an(an), .seg(seg), .dp(dp)
+    );
 endmodule
 
 `default_nettype wire
