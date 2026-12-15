@@ -25,4 +25,5 @@ xsim.dir/
 .DS_Store
 Thumbs.db
 *.swp
+/tests/out/
 # Keep source RTL, XDC, Tcl, test programs and memory initialization files tracked.
