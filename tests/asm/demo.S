@@ -13,3 +13,8 @@ loop:
     lw   x6, 0(x0)            # 读回（验证 DMEM 通路）
     sw   x6, 12(x1)           # SEG = 结果
     jal  x0, loop             # 常驻循环，保持 halt = 0
+
+    # 补齐到 IMEM 的 2048 字（8 KB），空地址填 NOP（addi x0,x0,0）。
+    .rept 2038
+    nop
+    .endr

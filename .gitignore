@@ -26,4 +26,6 @@ xsim.dir/
 Thumbs.db
 *.swp
 /tests/out/
+demo.bin
+demo.elf
 # Keep source RTL, XDC, Tcl, test programs and memory initialization files tracked.

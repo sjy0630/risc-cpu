@@ -53,11 +53,12 @@ module soc_top #(
         .debug_trap_valid(), .debug_trap_pc(), .debug_trap_cause()
     );
 
-    // 各 4096 个字。IMEM 第一个字对应 RESET_PC，DMEM 从字节地址 0 开始。
-    localparam integer ADDR_W = 12;
-    bram_sp #(.ADDR_W(ADDR_W), .INIT_FILE(IMEM_FILE)) u_imem (
-        .clk(clk), .en(imem_en), .we(4'b0), .addr(imem_addr - RESET_PC),
-        .wdata(32'd0), .rdata(imem_rdata)
+    // DMEM 4096 字；IMEM 为只读 ROM，第一个字对应 RESET_PC，DMEM 从字节地址 0 开始。
+    localparam integer ADDR_W = 12;      // DMEM 4096 字
+    localparam integer IMEM_AW = 11;     // IMEM 2048 字
+    rom_sp #(.ADDR_W(IMEM_AW), .INIT_FILE(IMEM_FILE)) u_imem (
+        .clk(clk), .en(imem_en), .addr(imem_addr - RESET_PC),
+        .rdata(imem_rdata)
     );
 
     wire ram_hit = (dmem_addr[31:ADDR_W+2] == 0);
