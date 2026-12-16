@@ -17,6 +17,7 @@ module cpu_top #(
     output wire imem_en, // 来自 pc_bpu 的实际读请求使能，非简单 !stall_if
     input wire [31:0] imem_rdata, // 从指令存储器读出的 32 位指令
     output wire [31:0] dmem_addr, // Load 时为 EX 字节地址，Store 时为 MEM 字节地址；RAM 包装器自行转换为字索引
+    output wire [31:0] dmem_st_addr, // Store 字节地址（EX/MEM 寄存器输出，供 SoC 写译码，不参与 Load 路径）
     output wire dmem_en, // 数据存储器/MMIO 总片选使能
     output wire dmem_re, // 数据存储器/MMIO 显式读使能
     output wire [3:0] dmem_we, // 4 位字节写掩码
@@ -221,6 +222,9 @@ module cpu_top #(
     );
 
     // 4. 调试接口。ECALL 在 EX 报告，普通指令在 WB 报告。
+    // Store 地址直接取自 EX/MEM 寄存器输出，SoC 的写译码与 EX 级地址加法器解耦。
+    assign dmem_st_addr = mem_alu_result;
+
     assign debug_wb_valid = wb_inst_retire;
     assign debug_wb_pc = wb_pc;
     assign debug_wb_rf_we = wb_we;

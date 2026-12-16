@@ -73,6 +73,10 @@ module ex_stage #(
         .alu_op(ex_alu_op), .alu_result(alu_result)
     );
 
+    // Load/Store 地址专用加法器 rs1_fwd + imm，与通用 ALU 并行。
+    // 地址不再经过 ALU 的源选择与操作码选择逻辑，缩短 EX -> DMEM/MMIO 的组合路径。
+    wire [31:0] lsu_addr_sum = rs1_fwd + ex_imm;
+
     // 启动当拍就冻结 EX。done 那一拍放行，不能重新发起同一条指令。
     wire [31:0] md_result;
     wire md_busy, md_done;
@@ -131,7 +135,7 @@ module ex_stage #(
     );
 
     lsu_addr_check u_addr_check (
-        .addr_low2(alu_result[1:0]), .mem_read(ex_mem_read), .mem_write(ex_mem_write),
+        .addr_low2(lsu_addr_sum[1:0]), .mem_read(ex_mem_read), .mem_write(ex_mem_write),
         .mem_width(ex_mem_width), .misaligned_err(addr_err)
     );
 
@@ -143,7 +147,7 @@ module ex_stage #(
                             addr_err       ? (ex_mem_read ? `STOP_LALIGN : `STOP_SALIGN) :
                                              `STOP_NONE;
     assign ex_load_en = ex_fire && ex_mem_read;
-    assign ex_load_addr = alu_result;
+    assign ex_load_addr = lsu_addr_sum;
 
     // 故障指令只传递停机标记和 PC。ECALL 经 flush_mem 插入气泡。
     wire [31:0] ex_result = ex_is_md ? md_result : alu_result;

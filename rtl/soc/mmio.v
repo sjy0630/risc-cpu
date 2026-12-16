@@ -21,7 +21,8 @@ module mmio #(
 ) (
     input  wire        clk,
     input  wire        rst_n,
-    input  wire [31:0] dmem_addr,
+    input  wire [31:0] dmem_addr,     // 读选择地址（EX 级 Load 地址）
+    input  wire [31:0] wr_addr,       // 写译码地址（EX/MEM 寄存的 Store 地址）
     input  wire        dmem_en,
     input  wire        dmem_re,
     input  wire [3:0]  dmem_we,
@@ -34,9 +35,11 @@ module mmio #(
     output wire [15:0] seg_val
 );
 
-    // 地址译码
-    wire hit_w = (dmem_addr[31:4] == BASE[31:4]);
-    wire [1:0] sel = dmem_addr[3:2];
+    // 写译码只用已寄存的 Store 地址（wr_addr），读数据选择用 EX 级地址（dmem_addr）。
+    // 这样 EX 地址不再进入 MMIO 写使能/CE 的组合路径。
+    wire hit_w = (wr_addr[31:4] == BASE[31:4]);
+    wire [1:0] sel_wr = wr_addr[3:2];
+    wire [1:0] sel_rd = dmem_addr[3:2];
     assign hit = hit_w;
 
     // 开关输入
@@ -77,7 +80,7 @@ module mmio #(
             led_q <= 32'b0;
             seg_q <= 32'b0;
         end else if (hit_w && dmem_en && (|dmem_we)) begin
-            case (sel)
+            case (sel_wr)
                 2'd2: begin     // LED
                     if (dmem_we[0])     led_q[7:0]   <= dmem_wdata[7:0];
                     if (dmem_we[1])     led_q[15:8]  <= dmem_wdata[15:8];
@@ -101,7 +104,7 @@ module mmio #(
     // 读数据
     reg [31:0] rdata_mux;
     always @(*) begin
-        case(sel)
+        case(sel_rd)
             2'd0: rdata_mux = {16'b0, sw_sync};     // SWITCH
             2'd1: rdata_mux = {28'b0, btn_stable};  // BUTTON
             2'd2: rdata_mux = led_q;                // LED

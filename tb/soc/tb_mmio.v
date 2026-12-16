@@ -61,6 +61,7 @@ module tb_mmio;
         .clk        (clk),
         .rst_n      (rst_n),
         .dmem_addr  (s_addr),
+        .wr_addr    (s_addr),
         .dmem_en    (s_en),
         .dmem_re    (s_re),
         .dmem_we    (s_we),
