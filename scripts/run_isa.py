@@ -5,11 +5,12 @@ from contextlib import redirect_stderr, redirect_stdout
 import json
 from pathlib import Path
 import random
+import shutil
 import subprocess
 import sys
 import traceback
 
-from build_program import ROOT, TESTS, build, write_hex, IMEM_SIZE, DMEM_SIZE
+from build_program import BOARD, ROOT, TESTS, build, write_hex, IMEM_SIZE, DMEM_SIZE
 
 REV = "61d7d4863db26c864aeeb84c8381b614b762085e"
 OUT = ROOT / "build/isa"
@@ -79,20 +80,27 @@ def random_program(seed, path):
     return trace
 
 
-def run_case(name, path, launch, isa, wave):
+def run_case(name, path, launch, isa, wave, program_expected):
     extra, expected, trace = [], 1, None
-    if name.startswith("random-"):
+    if name == "program":
+        for image in ("imem.hex", "dmem.hex"):
+            shutil.copyfile(BOARD / image, path / image)
+        expected = program_expected & 0xffffffff
+    elif name.startswith("random-"):
         trace = random_program(int(name.split("-")[1]), path)
         extra.append("+trace_wb")
     elif name in ("smoke", "data", "hazards"):
         src = "c/data.c" if name == "data" else "asm/" + name + ".S"
         build(TESTS / src, path)
         expected = {"smoke": 0x12345684, "data": 42, "hazards": 48}[name]
+        if name == "data":
+            extra.append("+check_io")
         if name == "smoke":
             extra.append("+smoke")
     else:
         group, test = name.split("-")
         build(isa / group / (test + ".S"), path, m=group == "rv32um", isa=isa)
+    (path / "trace.vcd").unlink(missing_ok=True)
     if wave:
         extra.append("+wave")
     proc = subprocess.run(launch + ["+expected=%08x" % expected] + extra,
@@ -101,7 +109,8 @@ def run_case(name, path, launch, isa, wave):
     print(proc.stdout)
     if "TB TIMEOUT" in proc.stdout:
         return "TIMEOUT"
-    if proc.returncode or "TB PASS" not in proc.stdout or "FAIL" in proc.stdout:
+    if proc.returncode or "TB PASS" not in proc.stdout or any(
+            marker in proc.stdout for marker in ("FAIL", "ERROR:", "FATAL:", "%Error")):
         return "FAIL"
     if trace is not None:
         actual = [tuple(int(x, 16) for x in line.split()[1:])
@@ -115,14 +124,19 @@ def run_case(name, path, launch, isa, wave):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--sim", choices=("iverilog", "verilator"), default="iverilog")
-    p.add_argument("--suite", choices=["all", "local", "random", *SUITES], default="all")
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--program-expected", type=lambda v: int(v, 0),
+                       help="run build/program and check a0 at EBREAK")
+    group.add_argument("--suite", choices=["all", "local", "random", *SUITES], default="all")
     p.add_argument("--upstream", type=Path, help="existing riscv-tests checkout")
     p.add_argument("--wave", action="store_true")
     args = p.parse_args()
+    if args.program_expected is not None:
+        args.suite = "program"
     OUT.mkdir(parents=True, exist_ok=True)
     report = OUT / "results.json"
     report.write_text("[]\n")
-    names = []
+    names = ["program"] if args.suite == "program" else []
     if args.suite in ("all", "local"):
         names.extend(["smoke", "data", "hazards"])
     if args.suite in ("all", "local", "random"):
@@ -146,11 +160,15 @@ def main():
                 sims[m] = simulator(args.sim, m)
             with (path / "run.log").open("w") as log, redirect_stdout(log), redirect_stderr(log):
                 try:
-                    status = run_case(name, path, sims[m], isa, args.wave)
+                    status = run_case(name, path, sims[m], isa, args.wave, args.program_expected)
                 except subprocess.TimeoutExpired:
                     traceback.print_exc()
                     status = "TIMEOUT"
-                except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError):
+                except subprocess.CalledProcessError as err:
+                    print(err.stderr)
+                    traceback.print_exc()
+                    status = "FAIL"
+                except (OSError, RuntimeError, ValueError):
                     traceback.print_exc()
                     status = "FAIL"
             if status != "PASS":

@@ -67,6 +67,9 @@ def compiler():
 
 def build(source, out, *, standalone=False, m=False, isa=None):
     out.mkdir(parents=True, exist_ok=True)
+    # Never leave a stale board image selectable after a failed rebuild.
+    for filename in ("imem.hex", "dmem.hex", "program.elf"):
+        (out / filename).unlink(missing_ok=True)
     elf = out / "program.elf"
     cmd = [compiler(), "-march=rv32im" if m else "-march=rv32i", "-mabi=ilp32",
            "-nostdlib", "-nostartfiles", "-ffreestanding", "-fno-pic", "-fno-pie",
@@ -76,7 +79,8 @@ def build(source, out, *, standalone=False, m=False, isa=None):
         cmd.extend(["-I", str(TESTS / "isa"), "-I", str(isa / "macros/scalar")])
     elif not standalone:
         cmd.append(str(TESTS / "asm/start.S"))
-    subprocess.run(cmd + [str(source)], check=True, timeout=60)
+    subprocess.run(cmd + [str(source)], check=True, timeout=60,
+                   stderr=subprocess.PIPE, text=True)
     rom, ram = images(elf.read_bytes())
     write_hex(out / "imem.hex", rom)
     write_hex(out / "dmem.hex", ram)
@@ -89,7 +93,10 @@ def main():
     args = p.parse_args()
     examples = {"demo": "asm/demo.S", "smoke": "asm/smoke.S", "data": "c/data.c"}
     src = TESTS / examples[args.source] if args.source in examples else Path(args.source)
-    build(src, BOARD, standalone=args.standalone or src.resolve() == TESTS / "asm/demo.S")
+    try:
+        build(src, BOARD, standalone=args.standalone or src.resolve() == TESTS / "asm/demo.S")
+    except subprocess.CalledProcessError as err:
+        p.error(err.stderr or str(err))
     print("Built", src, "->", BOARD)
 
 

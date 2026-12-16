@@ -66,6 +66,9 @@ module isa_soc;
                      (!wrote_signature || signature !== expected) :
                      (!wrote_a0 || a0 !== expected))
                 $display("TB FAIL expected=%h", expected);
+            else if ($test$plusargs("check_io") &&
+                     (dut.led !== expected[15:0] || dut.seg_val !== expected[15:0]))
+                $display("TB FAIL data MMIO");
             else $display("TB PASS");
             $finish;
         end else if (cycles >= 100000) begin

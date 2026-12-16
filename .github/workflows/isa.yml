@@ -22,6 +22,16 @@ jobs:
           python3 scripts/build_program.py demo
           diff -iw tests/mem/prog.hex build/program/imem.hex
           python3 scripts/build_program.py data
+          python3 scripts/run_isa.py --program-expected 42
+          if python3 scripts/run_isa.py --program-expected 43; then exit 1; fi
+          grep 'TB FAIL expected=' build/isa/program/run.log
+          python3 scripts/run_isa.py --program-expected 42
+          printf '.globl _start\n.text\n_start: .space 8196\n' > build/large.S
+          if python3 scripts/build_program.py --standalone build/large.S; then exit 1; fi
+          test ! -e build/program/imem.hex
+          printf '.globl _start\n.text\n_start: ebreak\n.data\n.space 8192\n' > build/large.S
+          if python3 scripts/build_program.py --standalone build/large.S; then exit 1; fi
+          test ! -e build/program/dmem.hex
       - name: RV32I, RV32M, bare metal and random dependencies
         run: python3 scripts/run_isa.py
       - uses: actions/upload-artifact@v4
