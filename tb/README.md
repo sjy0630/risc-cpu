@@ -14,6 +14,10 @@
 
 IF、EX、MEM、system、core、soc 各目录见上表；全局控制由 `control/tb_hazard_fwd.v` 单独验证。ID、WB 目前主要通过 `core/tb_top.v` 联合验证。
 
+## 程序级回归
+
+[isa_soc.v](../tests/isa/isa_soc.v) 单独放在 tests/isa，避免 Vivado 默认发现流程在没有镜像和预期值时启动它。用 `python3 scripts/run_isa.py` 运行，详细选项见 [Programs.md](../docs/Programs.md)。`tb_soc` 始终运行默认拨码开关程序。整核 `tb_top` 在每次写入时检查 `dmem_addr` 和 `dmem_st_addr` 一致。
+
 ## 在仓库根目录运行
 
 打开已配置 Vivado 的命令行，执行以下任意命令。测试名与组名可以混用，重复选择只运行一次。

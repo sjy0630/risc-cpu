@@ -2,13 +2,13 @@
 
 面向数字逻辑课程的 32 位 RISC-V 五级流水线处理器（三人协作），目标是在 FPGA 上运行裸机程序，并通过自动化测试与微架构性能实验验证设计。
 
-> 已完成流水级集成和定向仿真。建议从 [RTL 阅读指南](rtl/README.md) 和 [cpu_top.v](rtl/core/cpu_top.v) 开始，跟一条 Load 和一条 Store 看波形。Basys3 演示请选下文的 50 MHz 配置。
+> 默认配置为 RV32I、完整前递、静态不跳转。先读 [RTL 指南](rtl/README.md)，再按 [程序构建与回归](docs/Programs.md) 运行第一段 C 程序。板级时序见 [Timing.md](docs/Timing.md)。
 
 ## 项目目标与范围
 
 - **P0（基础交付）**：RV32I 整数数据通路、IF/ID/EX/MEM/WB 五级流水线、完整数据前递、Load-Use 与单端口结构冒险处理、静态不跳转预测、同步 BRAM、最小 SoC/MMIO 以及 FPGA 现场展示。
 - **P1（进阶微架构）**：RV32M 乘除法扩展（多周期握手）、BTB + 2-bit BHT 动态分支预测、性能计数及静/动态预测对比。
-- **P2（可选扩展）**：Zicsr 与教学级 Minimal M-Mode（`ECALL`/`MRET` 与基础 CSR）、参考模型比对（DiffTest），以及 1-bit BHT / 无前递对照实验。
+- **P2（可选扩展）**：Zicsr 与教学级 Minimal M-Mode（`ECALL`/`MRET` 与基础 CSR）、完整参考模型比对（DiffTest，待做），以及 1-bit BHT / 无前递对照实验。
 
 **功能边界**：本项目聚焦教学与板级验证，不实现 MMU、Cache、压缩指令（C 扩展）、原子指令、外部中断及乱序执行；`EBREAK` 约定为测试停机指令；分支预测与前递开关均为编译/综合期常量，FPGA 最终固定部署已验证配置。
 
@@ -25,39 +25,41 @@
 | [rtl/soc](rtl/soc)、[fpga](fpga) | 同步 BRAM、MMIO、板级时钟、XDC 与建工程脚本 |
 | [tb](tb)、[tests/mem](tests/mem)、[scripts](scripts) | 测试台、镜像与仿真入口 |
 
-## 构建与验证
+## 快速验证
 
-从配置好 Vivado 的终端进入仓库根目录。可按[测试目录](tb/README.md)或模块名选择，省略参数时会运行全部 13 个测试台。
+从仓库根目录运行。Ubuntu 24.04 需要 Python 3、Git、`gcc-riscv64-unknown-elf` 和 `iverilog`。Windows 可用 WSL 执行相同命令。原有 Vivado 仿真入口保留。
 
 ```sh
-python scripts/run_sim.py --list
-python scripts/run_sim.py tb_if tb_top tb_soc
-python scripts/run_sim.py ex_stage
+python3 scripts/build_program.py data
+python3 scripts/run_isa.py --program-expected 42
+python3 scripts/run_isa.py
 ```
 
-[整核测试](tb/core/tb_top.v) 同时对照四种配置，覆盖前递与停顿、分支恢复、访存、M 扩展和基本 CSR/异常处理。[SoC 测试](tb/soc/tb_soc.v) 运行默认镜像，开关原值送 LED，高低字节之和送数码管。完整测试范围和程序见 [RTL 阅读指南](rtl/README.md)。
+第一条生成 ELF 和两份镜像，第二条验证 C 程序退出值，第三条执行完整程序回归。首次全量回归需要获取固定版本的上游源码。没有交叉编译器时，可单独运行 `python3 scripts/run_isa.py --suite random --sim verilator`。
 
-### Basys3 工程
+| 测试层 | 覆盖 | 结果 |
+|---|---|---|
+| [模块、整核与默认 SoC](tb/README.md) | 13 个测试台，含四种整核配置 | Verilator 复测 13 项通过 |
+| [上游指令用例](docs/Programs.md) | RV32I 和 RV32M，适配本项目的停机协议 | 41 + 8 项通过，2 项跳过 |
+| [本地程序](docs/Programs.md) | 汇编签名、C 数据初始化、流水线冒险、8 组随机写回比对 | 11 项通过 |
 
-旧工程仍引用 `rtl/frontend`、`rtl/backend` 或原先平铺的测试文件时，先按 [Workflow.md](docs/Workflow.md) 保留旧工程并重新建工程。在仓库根目录的 Vivado Tcl Console 执行以下命令。
+[首次自动回归](https://github.com/sjy0630/risc-cpu/actions/runs/49749236539) 共 60 项通过，2 项跳过。跳过项为 `fence_i` 和 `ma_data`。13 个常规测试台单独计数。测试范围、失败排查和自定义程序见 [Programs.md](docs/Programs.md)。
+
+在 Vivado 命令行可执行 `python scripts/run_sim.py`，或用 `python scripts/run_sim.py tb_top tb_soc` 只跑整核与默认演示。
+
+## Basys3 演示
+
+在仓库根目录的 Vivado Tcl Console 执行以下命令，使用 100 MHz 直连顶层和仓库自带的拨码开关演示。
 
 ```tcl
-set use_basys3_50mhz 1
+set use_basys3_50mhz 0
+set use_custom_program 0
 source fpga/scripts/create_project.tcl
 ```
 
-板载输入仍为 100 MHz，`basys3_top` 内的 MMCM 生成 50 MHz 系统时钟。若不设置变量，脚本保留原来的 `soc_top` 直连 100 MHz 方式，**本次实现未满足该频率的时序约束**。
+把第一个变量设为 1 可选择 MMCM 分频的 50 MHz 顶层。把第二个变量设为 1 可选择 `build/program/` 中生成的双镜像。切换方法和工程重建要求见 [Workflow.md](docs/Workflow.md)。
 
-### 实现记录
-
-Vivado 2019.1，器件 `xc7a35tcpg236-1`，使用现有 Basys3 XDC、默认演示程序、前递开启、静态不跳转、M 和 CSR 关闭。下表取自 `synth_design → opt_design → place_design → route_design` 后的 `report_timing_summary` 和 `report_drc`。两组均使用 8 个 BRAM tile。
-
-| 顶层 | 系统时钟 | WNS | WHS | DRC 违规 |
-|---|---:|---:|---:|---:|
-| `basys3_top` | 50 MHz | +2.032 ns | +0.135 ns | 0 |
-| `soc_top` | 100 MHz | −4.535 ns | +0.088 ns | 0 |
-
-100 MHz 直连时有 792 / 4,964 个建立时间端点违例。最慢路径经过前递、分支判断和取指地址选择，详见[时序分析](docs/Architecture.md#timing)。这些数据只适用于上述实现和已约束路径。50 MHz 配置使用 1,913 个 LUT、1,770 个寄存器。变更程序、预测器或扩展后请重新实现。实物板演示、完整 `riscv-tests`、性能对比和最终验收仍待完成。
+[eb2abef 布线记录](docs/Timing.md) 显示，Vivado 2019.1 下默认演示的 `soc_top` 在 100 MHz 达到 WNS +0.406 ns、WHS +0.096 ns、TNS 0。该记录针对静态预测、前递开启、M 和 CSR 关闭的旧版默认镜像配置。双镜像接入后仍需重新实现，动态预测和扩展配置也需分别验证。实物演示与课程验收另行记录。
 
 ## 课程交付
 
@@ -69,6 +71,8 @@ Vivado 2019.1，器件 `xc7a35tcpg236-1`，使用现有 Basys3 XDC、默认演�
 
 | 文档 | 内容 |
 |---|---|
+| [Programs.md](docs/Programs.md) | 裸机工具链、镜像、程序回归与波形 |
+| [Timing.md](docs/Timing.md) | 100 MHz 访存通路优化和布线记录 |
 | [Architecture.md](docs/Architecture.md) | 功能范围、五级数据通路、微架构设计取舍 |
 | [Interface.md](docs/Interface.md) | 公共宏、模块端口、段间寄存器、流水线与 BRAM 时序 |
 | [Development.md](docs/Development.md) | 三人分工、开发里程碑、测试方案与性能评估口径 |

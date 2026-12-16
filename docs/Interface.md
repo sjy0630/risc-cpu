@@ -1,6 +1,6 @@
 # Interface — RTL 接口与时序契约
 
-> v2.3 审阅稿 | 本文是模块端口、公共宏编码与跨模块时序的唯一规范来源，待 A/B/C 在 M0 确认同步 BRAM 实测波形后冻结。
+> 本文记录模块端口、公共宏及跨模块时序。程序镜像与链接地址见 [Programs.md](Programs.md)。
 
 ## 1. 全局约定
 
@@ -403,7 +403,7 @@ ID 中的系统指令（CSR/`ECALL`/`MRET`）需等待 EX、MEM、WB 全部排�
 
 ### 5.1 数据汇聚
 
-- `mem_forward_valid = mem_valid && mem_reg_write && !mem_mem_read && (mem_stop_reason == STOP_NONE)`，按 `ex_mem_wb_sel` 选择 ALU/M、PC+4 或 CSR 旧值。Load 统一在 WB 阶段前递。
+- `mem_forward_valid = mem_valid && mem_reg_write && !mem_load`，按 `ex_mem_wb_sel` 选择 ALU/M、PC+4 或 CSR 旧值。Load 统一在 WB 阶段前递。停机标记在 EX/MEM 已清除写使能。
 - `wb_write_data` 按 `mem_wb_wb_sel` 选择 ALU/M、扩展后的 Load、PC+4 或 CSR 旧值，送往寄存器堆、EX 前递 MUX 与 MEM Store 数据前递 MUX。
 - EX 阶段先完成 `rs1`/`rs2` 前递，再进入 ALU `src_a`/`src_b` 选择；Store 原始写数据取前递后的 `rs2`（非 ALU `src_b`）。
 
@@ -519,9 +519,9 @@ Load                EX(req)     MEM(data)   WB          -
 仅 rs2 依赖的 Store ID          EX          MEM(fwd)    WB
 ```
 
-> `req`/`write` 发生在对应周期末尾的上升沿，`data` 在该周期内有效。EX Load 请求条件：`ex_fire && ex_mem_read`；MEM Store 请求条件：`rst_n && mem_valid && mem_mem_write && (mem_stop_reason == STOP_NONE) && !halt`。顶层满足互斥断言 `!(dmem_re && |dmem_we)`，`dmem_en = dmem_re || (|dmem_we)`。
+> `req`/`write` 发生在对应周期末尾的上升沿，`data` 在该周期内有效。EX Load 请求条件：`ex_fire && ex_mem_read`；MEM Store 请求条件：`rst_n && mem_valid && mem_store`（`mem_stage` 内部信号，顶层传入的 `mem_valid` 已门控 `!halt`）。顶层满足互斥断言 `!(dmem_re && |dmem_we)`，`dmem_en = dmem_re || (|dmem_we)`。
 
-存储器对外统一使用小端字节地址，内部按 `addr[31:2]` 索引（byte lane 0 对应最低字节），半字/字须自然对齐。MMIO 外设遵循与 BRAM 相同的固定 1 拍读、边沿写时序。
+存储器对外统一使用小端字节地址，IMEM 按相对 `RESET_PC` 的地址位 `[12:2]`、DMEM 按地址位 `[13:2]` 索引（byte lane 0 对应最低字节），半字/字须自然对齐。MMIO 外设遵循与 BRAM 相同的固定 1 拍读、边沿写时序。
 
 ### 6.2 CPU 核心顶层（`cpu_top.v`）
 
@@ -533,6 +533,7 @@ Load                EX(req)     MEM(data)   WB          -
 | `output` | `imem_en` | 1 | 来自 `pc_bpu` 的实际读使能 |
 | `input` | `imem_rdata` | 32 | IMEM 读出的 32 位指令 |
 | `output` | `dmem_addr` | 32 | Load 时为 EX 字节地址，Store 时为 MEM 字节地址 |
+| `output` | `dmem_st_addr` | 32 | EX/MEM 寄存的 `mem_alu_result`，只在写周期用于区域译码，此时须等于 `dmem_addr` |
 | `output` | `dmem_en` | 1 | DMEM / MMIO 总片选使能 |
 | `output` | `dmem_re` | 1 | DMEM / MMIO 读使能 |
 | `output` | `dmem_we` | 4 | 4 位字节写掩码 |
@@ -554,7 +555,9 @@ Load                EX(req)     MEM(data)   WB          -
 
 ### 6.3 SoC 与板级展示接口（`soc_top.v`，P0）
 
-板级目标为 Basys3，约束见 [`fpga/constraints/basys3.xdc`](../fpga/constraints/basys3.xdc)，综合顶层为 `soc_top`。100 MHz 输入时钟，BTNC 接高有效 `rst`，同步后转换为 CPU 内部低有效 `rst_n`；四个方向键依次为 `btn[0]`（上）、`btn[1]`（下）、`btn[2]`（左）、`btn[3]`（右）。保留 16 位 SW、16 位 LED、7 位段选及 4 位位选；`dp` 固定高电平关闭小数点。BUTTON 低 4 位有效，高位补零。默认 IMEM、DMEM 各 16 KiB。地址译码见 `soc_top.v`，`IMEM_FILE` 指定取指镜像，`CLK_HZ` 用于保持按键消抖和数码管刷新时间。可选板级顶层 `basys3_top` 使用相同板级端口，由 100 MHz 生成 50 MHz。
+板级目标为 Basys3，约束见 [`fpga/constraints/basys3.xdc`](../fpga/constraints/basys3.xdc)，综合顶层为 `soc_top`。100 MHz 输入时钟，BTNC 接高有效 `rst`，同步后转换为 CPU 内部低有效 `rst_n`；四个方向键依次为 `btn[0]`（上）、`btn[1]`（下）、`btn[2]`（左）、`btn[3]`（右）。保留 16 位 SW、16 位 LED、7 位段选及 4 位位选；`dp` 固定高电平关闭小数点。BUTTON 低 4 位有效，高位补零。IMEM 为 8 KiB，DMEM 为 16 KiB。`IMEM_FILE` 和 `DMEM_FILE` 分别指定 ROM 和 RAM 的初始化文件。默认演示只加载 ROM，RAM 参数为空串时不保证初值。`CLK_HZ` 用于保持按键消抖和数码管刷新时间。可选板级顶层 `basys3_top` 使用相同板级端口，由 100 MHz 生成 50 MHz。
+
+**写译码与读返回**。MMIO 的 `wr_addr[31:0]` 接 `dmem_st_addr`，输出 `hit` 表示写地址命中，在 SoC 顶层留空。RAM 写掩码由 `ram_hit_st` 门控。读选择使用 `dmem_addr`，在 `dmem_re` 时锁存 `ram_read_q` 与 `io_read_q`，下一拍选出数据。未映射地址读零、写忽略。
 
 | 字节地址 | 寄存器 | 访问 | 说明 |
 |---|---|---|---|
@@ -565,9 +568,9 @@ Load                EX(req)     MEM(data)   WB          -
 
 外设采用单系统时钟配合 clock enable 进行消抖与数码管扫描；外部输入须经同步器。MMIO 读响应与 BRAM 同为固定 1 拍延迟，读源选择信号需锁存 1 拍与数据对齐；LED/SEG 按字节写掩码更新，复位清零。
 
-## 7. v2.3 修订要点与 M0 冻结项
+## 7. 历史接口修订与验收项
 
-相较 v2.2，本版优化了四处模块接口边界：
+v2.3 相较 v2.2 有四处调整。
 - `hazard_unit` 新增 `ex_is_ecall`，统一接管 `flush_mem`，不再在 `cpu_top` 中拆分冲刷逻辑。
 - 条件分支比较由 `alu` 移至 `branch_resolve`，`alu` 仅保留纯算术逻辑功能，同时 `branch_resolve` 新增 `ex_target_misaligned` 并明确与 `ex_fire` 的防环隔离。
 - `lsu_align.v` 拆分为 `lsu_addr_check`（EX）与 `lsu_align`（MEM）两个独立模块，消除端口悬空。
