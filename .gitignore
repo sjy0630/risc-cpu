@@ -29,3 +29,5 @@ Thumbs.db
 demo.bin
 demo.elf
 # Keep source RTL, XDC, Tcl, test programs and memory initialization files tracked.
+
+__pycache__/

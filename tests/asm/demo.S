@@ -1,6 +1,7 @@
 # demo.S - 板级演示：SWITCH -> LED；高字节+低字节 -> 经 DMEM 往返 -> SEG(常驻循环)
     .section .text, "ax"
-    .globl main
+    .globl _start, main
+_start:
 main:
     li   x1, 0x40000000
 loop:
