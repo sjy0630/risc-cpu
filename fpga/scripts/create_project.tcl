@@ -43,11 +43,23 @@ set vivado_version [version -short]
 if {$vivado_version ne "2019.1"} {
     puts "INFO: Vivado $vivado_version; team reference version is 2019.1 (confirm with teammates)."
 }
+# 默认演示不依赖本地生成物。自选程序要求两个镜像都已生成。
+set custom_image [expr {[info exists use_custom_program] && $use_custom_program}]
+if {$custom_image} {
+    foreach image {imem.hex dmem.hex} {
+        if {![file isfile [file join $repo_root build program $image]]} {
+            error "Missing build/program/$image. Run python scripts/build_program.py first."
+        }
+    }
+}
 file mkdir $project_dir
 create_project risc_cpu $project_dir -part xc7a35tcpg236-1
 set_property target_language Verilog [current_project]
 add_files -fileset sources_1 -norecurse $rtl_files
 set_property include_dirs [list $include_dir] [get_filesets sources_1]
+if {$custom_image} {
+    set_property verilog_define CUSTOM_PROGRAM [get_filesets sources_1]
+}
 add_files -fileset constrs_1 -norecurse [list $xdc_file]
 # 保留原来的默认顶层。需要 50 MHz 时，source 前设置 use_basys3_50mhz 为 1。
 if {[info exists use_basys3_50mhz] && $use_basys3_50mhz} {

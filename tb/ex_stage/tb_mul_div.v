@@ -35,7 +35,7 @@ module tb_mul_div;
     );
 
     // 参考模型：按 RISC-V 规范计算期望值。
-    function [31:0] ref;
+    function [31:0] ref_model;
         input [2:0]  op;
         input [31:0] a;
         input [31:0] b;
@@ -44,49 +44,49 @@ module tb_mul_div;
             case (op)
                 `MD_MUL: begin
                     p = $signed(a) * $signed(b);
-                    ref = p[31:0];
+                    ref_model = p[31:0];
                 end
                 `MD_MULH: begin
                     p = $signed(a) * $signed(b);
-                    ref = p[63:32];
+                    ref_model = p[63:32];
                 end
                 `MD_MULHSU: begin
                     p = $signed(a) * $signed({1'b0, b});
-                    ref = p[63:32];
+                    ref_model = p[63:32];
                 end
                 `MD_MULHU: begin
                     p = {32'b0, a} * {32'b0, b};
-                    ref = p[63:32];
+                    ref_model = p[63:32];
                 end
                 `MD_DIV: begin
                     if (b == 32'd0)
-                        ref = 32'hFFFF_FFFF;
+                        ref_model = 32'hFFFF_FFFF;
                     else if (a == 32'h8000_0000 && b == 32'hFFFF_FFFF)
-                        ref = 32'h8000_0000;
+                        ref_model = 32'h8000_0000;
                     else
-                        ref = $signed(a) / $signed(b);
+                        ref_model = $signed(a) / $signed(b);
                 end
                 `MD_DIVU: begin
                     if (b == 32'd0)
-                        ref = 32'hFFFF_FFFF;
+                        ref_model = 32'hFFFF_FFFF;
                     else
-                        ref = a / b;
+                        ref_model = a / b;
                 end
                 `MD_REM: begin
                     if (b == 32'd0)
-                        ref = a;
+                        ref_model = a;
                     else if (a == 32'h8000_0000 && b == 32'hFFFF_FFFF)
-                        ref = 32'd0;
+                        ref_model = 32'd0;
                     else
-                        ref = $signed(a) % $signed(b);
+                        ref_model = $signed(a) % $signed(b);
                 end
                 `MD_REMU: begin
                     if (b == 32'd0)
-                        ref = a;
+                        ref_model = a;
                     else
-                        ref = a % b;
+                        ref_model = a % b;
                 end
-                default: ref = 32'd0;
+                default: ref_model = 32'd0;
             endcase
         end
     endfunction
@@ -97,7 +97,7 @@ module tb_mul_div;
         reg [31:0] exp;
         integer guard;
         begin
-            exp = ref(op, a, b);
+            exp = ref_model(op, a, b);
             @(negedge clk);
             start = 1'b1; md_op = op; src_a = a; src_b = b;
             @(posedge clk); #1;

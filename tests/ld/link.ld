@@ -15,6 +15,9 @@ SECTIONS
         *(.text .text.*)
     } > IMEM
 
+    ASSERT(_start == 0, "reset PC must be zero")
+    ASSERT(SIZEOF(.text) <= LENGTH(IMEM), "IMEM overflow")
+
     /* 只读数据：被 load 读取，必须进 DMEM */
     .rodata : ALIGN(4) {                /* [①] 段首 4 字节对齐 */
         *(.rodata .rodata.*)
@@ -33,6 +36,7 @@ SECTIONS
         *(.bss .bss.*)
         *(.sbss .sbss.*)
         *(COMMON)
+        . = ALIGN(4);
         PROVIDE(__bss_end = .);         /* [④] */
     } > DMEM
 

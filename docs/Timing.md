@@ -1,12 +1,12 @@
 # Timing — 100 MHz 时序收敛记录
 
-> 状态：已完成，13 个测试台全部 PASS；Vivado 2019.1 实现结果（`soc_top`，100 MHz，Basys3）WNS **+0.406 ns**。
+> 本文记录 [eb2abef](https://github.com/sjy0630/risc-cpu/commit/eb2abefdb1b890de7c24fd88a62b261cc15d5b63) 的实现结果。默认配置在 100 MHz 达到 WNS **+0.406 ns**。后续双镜像改动和其他功能配置需要另跑实现。
 > 变更文件：[ex_stage.v](../rtl/ex_stage/ex_stage.v)、[cpu_top.v](../rtl/core/cpu_top.v)、[soc_top.v](../rtl/soc/soc_top.v)、[mmio.v](../rtl/soc/mmio.v)、[tb_mmio.v](../tb/soc/tb_mmio.v)。
 > 约束：不增加流水级、不改变访存 1 拍时序契约、不改变程序行为。
 
 ## 1. 背景
 
-在之前的实现中（[Architecture.md 4.1](Architecture.md#timing) 记录了 100 MHz 的结果），`soc_top` 直接使用 100 MHz 时钟时存在建立时间违例：
+本节采用访存优化前的直接基线。更早的 `bf93ef9` 结果见 [Architecture.md 4.1](Architecture.md#timing)。两次实现的端点数和关键路径不同。
 
 | 指标 | 优化前 |
 |---|---:|
@@ -216,7 +216,7 @@ Load 的 `dmem_addr` 来自 EX 级组合逻辑（即上面的 ALU 输出），�
 | `mmio` | `wr_addr[31:0]` | 输入（新增） | 写译码地址（EX/MEM 寄存的 Store 地址） |
 | `mmio` | `hit` | 输出（语义变） | 现在表示 `wr_addr` 的命中；`soc_top` 中不再使用 |
 
-> 以上两个新端口尚未写入 [Interface.md](Interface.md) 的 §6.2 / §6.3，如需冻结接口文档请补齐。
+> 两个新端口和 `hit` 的语义见 [Interface.md](Interface.md) §6.2 / §6.3。
 
 ## 4. 等价性说明
 
@@ -285,7 +285,7 @@ report_timing -delay_type max -max_paths 20 -nworst 1
 report_utilization
 ```
 
-或直接看 `soc_top_timing_summary_routed.rpt` 中的 `Design Timing Summary`，WNS 应为正。
+或直接看 `soc_top_timing_summary_routed.rpt` 中的 `Design Timing Summary`，以实际报告为准。
 
 ## 7. 后续可选项
 

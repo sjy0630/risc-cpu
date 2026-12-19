@@ -1,6 +1,6 @@
 # Architecture — CPU 架构设计
 
-> v2.3 审阅稿 | 三人协作数字逻辑课程项目。本文阐述架构目标与微架构设计取舍；具体信号、位宽与周期契约以 [Interface.md](Interface.md) 为准。
+> 三人协作数字逻辑课程项目。本文阐述架构目标与微架构设计取舍；具体信号、位宽与周期契约以 [Interface.md](Interface.md) 为准。
 
 ## 1. 项目目标与边界
 
@@ -75,7 +75,7 @@ EX 阶段将 `branch_resolve` 算出的真实下一 PC 与 IF 携带的预测下
 - **IMEM**：采用地址前移（`pc_next` 直连 IMEM 地址端），确保 `pc`、读出指令与预测元数据严格对齐。
 - **DMEM**：Load 在 EX 阶段发出读请求，MEM 阶段接收整字并做字节截取/扩展；Store 在 MEM 阶段写入。当较老 Store 处于 EX、较新 Load 处于 ID 时，`hazard_unit` 提前插入 1 拍气泡，彻底规避单端口读写冲突，无需依赖 FPGA 的 read-during-write 特性。
 
-CPU 对外暴露固定延迟字节地址接口；SoC 负责 BRAM 封装、程序镜像装载、地址译码与 MMIO 映射。当前结构、实例路径和示例程序见 [RTL 阅读指南](../rtl/README.md)。
+IMEM 使用 2048 × 32 位同步 ROM，DMEM 使用 4096 × 32 位单端口 RAM。Load 请求地址由独立加法器计算。Store 写译码取 EX/MEM 寄存的地址，避免在写使能路径重复经过 EX。上电初始化和链接地址见 [Programs.md](Programs.md)。当前结构、实例路径和示例程序见 [RTL 阅读指南](../rtl/README.md)。
 
 ### 3.5 FPGA 上板与可视化展示（P0）
 
@@ -96,7 +96,11 @@ Minimal M-Mode 支持核心机器模式 CSR（`mstatus`、`mtvec`、`mepc`、`mc
 
 <a id="timing"></a>
 
-### 4.1 为什么 100 MHz 会超时
+### 4.1 100 MHz 时序演进
+
+[Timing.md](Timing.md) 记录了访存路径优化。默认 RV32I 配置在 `eb2abef` 实现后 WNS 为 +0.406 ns，建立时间违例为 0 / 4,838。该次优化的直接基线是 −3.320 ns（544 / 4,848）。这两组数据与下面更早的流水线重构版本分开统计。新镜像和新配置各自重新布局布线。
+
+#### 历史基线：流水线重构后
 
 以下是 [bf93ef9](https://github.com/sjy0630/risc-cpu/commit/bf93ef9f7001dfced323643daa59586eb1764345) 的 Basys3 布线后结果。使用 Vivado 2019.1，开启前递、静态不跳转、关闭 M 和 CSR。两种顶层使用同一份板级输入时钟约束。50 MHz 版本在芯片内部用 MMCM 分频。
 

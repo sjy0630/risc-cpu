@@ -1,6 +1,7 @@
 // tb_soc.v - 用默认程序验证同步取指、RAM、MMIO 读源选择与板级复位。
 `default_nettype none
 
+`include "mem_init_path.vh"
 module tb_soc;
     reg clk = 0, rst = 1;
     reg [15:0] sw = 16'h12fe;
@@ -10,7 +11,7 @@ module tb_soc;
     wire dp;
 
     always #5 clk = ~clk;
-    soc_top dut (
+    soc_top #(.IMEM_FILE(`INIT_PROG_HEX), .DMEM_FILE("")) dut (
         .clk(clk), .rst(rst), .sw(sw), .btn(4'd0),
         .led(led), .seg(seg), .an(an), .dp(dp)
     );

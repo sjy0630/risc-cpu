@@ -65,11 +65,11 @@ python scripts/run_sim.py
 
 - [tb_if](../tb/if_stage/tb_if.v) 验证同步 BRAM 的首拍、暂停、重定向、停取、2-bit 饱和和 BTB 同索引替换。
 - [tb_top](../tb/core/tb_top.v) 同时跑静态预测、无前递、1-bit、2-bit 加 M/CSR 四种配置。检查退休次数、访存互斥、控制流与故障停机。M、CSR、ECALL/MRET 只在最后一种配置下启用。
-- [tb_soc](../tb/soc/tb_soc.v) 依赖默认镜像。切换自定义程序后，按该程序修改预期或单独跑其他测试。
+- [tb_soc](../tb/soc/tb_soc.v) 固定加载默认演示。自定义双镜像由 [isa_soc](../tests/isa/isa_soc.v) 验证，详见 [程序构建与回归](../docs/Programs.md)。
 
 ## 默认演示程序
 
-[prog.hex](../tests/mem/prog.hex) 每行一个 32 位指令字。IMEM 从 `RESET_PC` 起放 4096 个字，取指地址按容量回绕。独立的 DMEM 覆盖 0x0000 至 0x3FFF，未映射的数据地址读零、写忽略。[MMIO](soc/mmio.v) 占用 0x40000000 至 0x4000000F。读响应延后一拍，所以 SoC 同步保存了读源选择。
+[prog.hex](../tests/mem/prog.hex) 每行一个 32 位指令字。IMEM 从 `RESET_PC` 起放 2048 个字（8 KiB），取指地址按容量回绕。独立的 DMEM 有 4096 个字（16 KiB），覆盖 0x0000 至 0x3FFF，未映射的数据地址读零、写忽略。[MMIO](soc/mmio.v) 占用 0x40000000 至 0x4000000F。读响应延后一拍，所以 SoC 同步保存了读源选择。
 
 ```asm
     lui  x1, 0x40000

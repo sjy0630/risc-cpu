@@ -21,7 +21,7 @@ module tb_top;
                 $finish;
             end
         end
-        $display("TB TIMEOUT done=%b", done);
+        if (done !== 4'b1111) $display("TB TIMEOUT done=%b", done);
         $finish;
     end
 endmodule
@@ -33,7 +33,7 @@ module cpu_case #(
     output reg done, failed
 );
     reg rst_n = 0;
-    wire [31:0] ia, da, wd, halt_pc, pc, trap_pc, cause, wb_data;
+    wire [31:0] ia, da, store_addr, wd, halt_pc, pc, trap_pc, cause, wb_data;
     wire [4:0] wb_rd;
     wire [3:0] mask;
     wire [2:0] reason;
@@ -47,7 +47,7 @@ module cpu_case #(
     ) dut (
         .clk(clk), .rst_n(rst_n),
         .imem_addr(ia), .imem_en(ie), .imem_rdata(inst),
-        .dmem_addr(da), .dmem_en(de), .dmem_re(re), .dmem_we(mask),
+        .dmem_addr(da), .dmem_st_addr(store_addr), .dmem_en(de), .dmem_re(re), .dmem_we(mask),
         .dmem_wdata(wd), .dmem_rdata(data),
         .halt(halt), .halt_reason(reason), .halt_pc(halt_pc),
         .debug_wb_valid(retire), .debug_wb_pc(pc), .debug_wb_rf_we(we),
@@ -94,6 +94,7 @@ module cpu_case #(
                 data <= ram[da[5:2]];
             end
             if (de && |mask) begin
+                check(da === store_addr, "Store address decode");
                 stores = stores + 1;
                 for (lane = 0; lane < 4; lane = lane + 1)
                     if (mask[lane]) ram[da[5:2]][lane*8 +: 8] <= wd[lane*8 +: 8];

@@ -81,7 +81,7 @@ module tb_branch_resolve;
         end
     endtask
 
-    task expect(input taken, input [31:0] target, input misal,
+    task expect_result(input taken, input [31:0] target, input misal,
                 input bpu, input redir, input [31:0] redir_pc,
                 input [8*28-1:0] name);
         begin
@@ -108,101 +108,101 @@ module tb_branch_resolve;
     initial begin
         $display("[1] 无控制流指令 / 预测失误恢复");
         base;
-        expect(0, 32'h0000_1000, 0, 0, 0, 32'h0000_1004, "simple.pc4");
+        expect_result(0, 32'h0000_1000, 0, 0, 0, 32'h0000_1004, "simple.pc4");
         base; ex_pred_next_pc = 32'h0000_5555;
-        expect(0, 32'h0000_1000, 0, 0, 1, 32'h0000_1004, "pred.false_hit");
+        expect_result(0, 32'h0000_1000, 0, 0, 1, 32'h0000_1004, "pred.false_hit");
 
         $display("[2] BEQ / BNE");
         base; ex_is_branch = 1; ex_branch_op = 3'b000;
         ex_rs1_fwd = 32'd5; ex_rs2_fwd = 32'd5; ex_imm = 32'h20;
-        expect(1, 32'h0000_1020, 0, 1, 1, 32'h0000_1020, "beq.taken");
+        expect_result(1, 32'h0000_1020, 0, 1, 1, 32'h0000_1020, "beq.taken");
         base; ex_is_branch = 1; ex_branch_op = 3'b000;
         ex_rs1_fwd = 32'd5; ex_rs2_fwd = 32'd6; ex_imm = 32'h20;
-        expect(0, 32'h0000_1020, 0, 1, 0, 32'h0000_1004, "beq.not_taken");
+        expect_result(0, 32'h0000_1020, 0, 1, 0, 32'h0000_1004, "beq.not_taken");
         base; ex_is_branch = 1; ex_branch_op = 3'b001;
         ex_rs1_fwd = 32'd1; ex_rs2_fwd = 32'd2; ex_imm = 32'hFFFF_FFF8;
-        expect(1, 32'h0000_0FF8, 0, 1, 1, 32'h0000_0FF8, "bne.neg_imm");
+        expect_result(1, 32'h0000_0FF8, 0, 1, 1, 32'h0000_0FF8, "bne.neg_imm");
         base; ex_is_branch = 1; ex_branch_op = 3'b001;
         ex_rs1_fwd = 32'd7; ex_rs2_fwd = 32'd7;
-        expect(0, 32'h0000_1000, 0, 1, 0, 32'h0000_1004, "bne.equal");
+        expect_result(0, 32'h0000_1000, 0, 1, 0, 32'h0000_1004, "bne.equal");
 
         $display("[3] BLT / BGE (signed)");
         base; ex_is_branch = 1; ex_branch_op = 3'b100;
         ex_rs1_fwd = 32'hFFFF_FFFF; ex_rs2_fwd = 32'd0;
-        expect(1, 32'h0000_1000, 0, 1, 1, 32'h0000_1000, "blt.neg_lt_zero");
+        expect_result(1, 32'h0000_1000, 0, 1, 1, 32'h0000_1000, "blt.neg_lt_zero");
         base; ex_is_branch = 1; ex_branch_op = 3'b100;
         ex_rs1_fwd = 32'd0; ex_rs2_fwd = 32'hFFFF_FFFF;
-        expect(0, 32'h0000_1000, 0, 1, 0, 32'h0000_1004, "blt.zero_ge_neg");
+        expect_result(0, 32'h0000_1000, 0, 1, 0, 32'h0000_1004, "blt.zero_ge_neg");
         base; ex_is_branch = 1; ex_branch_op = 3'b101;
         ex_rs1_fwd = 32'd0; ex_rs2_fwd = 32'hFFFF_FFFF;
-        expect(1, 32'h0000_1000, 0, 1, 1, 32'h0000_1000, "bge.zero_ge_neg");
+        expect_result(1, 32'h0000_1000, 0, 1, 1, 32'h0000_1000, "bge.zero_ge_neg");
         base; ex_is_branch = 1; ex_branch_op = 3'b101;
         ex_rs1_fwd = 32'h8000_0000; ex_rs2_fwd = 32'h7FFF_FFFF;
-        expect(0, 32'h0000_1000, 0, 1, 0, 32'h0000_1004, "bge.min_lt_max");
+        expect_result(0, 32'h0000_1000, 0, 1, 0, 32'h0000_1004, "bge.min_lt_max");
 
         $display("[4] BLTU / BGEU (unsigned)");
         base; ex_is_branch = 1; ex_branch_op = 3'b110;
         ex_rs1_fwd = 32'hFFFF_FFFF; ex_rs2_fwd = 32'd0;
-        expect(0, 32'h0000_1000, 0, 1, 0, 32'h0000_1004, "bltu.max_ge_zero");
+        expect_result(0, 32'h0000_1000, 0, 1, 0, 32'h0000_1004, "bltu.max_ge_zero");
         base; ex_is_branch = 1; ex_branch_op = 3'b111;
         ex_rs1_fwd = 32'd0; ex_rs2_fwd = 32'hFFFF_FFFF;
-        expect(0, 32'h0000_1000, 0, 1, 0, 32'h0000_1004, "bgeu.zero_lt_max");
+        expect_result(0, 32'h0000_1000, 0, 1, 0, 32'h0000_1004, "bgeu.zero_lt_max");
         base; ex_is_branch = 1; ex_branch_op = 3'b110;
         ex_rs1_fwd = 32'd0; ex_rs2_fwd = 32'hFFFF_FFFF;
-        expect(1, 32'h0000_1000, 0, 1, 1, 32'h0000_1000, "bltu.zero_lt_max");
+        expect_result(1, 32'h0000_1000, 0, 1, 1, 32'h0000_1000, "bltu.zero_lt_max");
 
         $display("[5] 预测命中");
         base; ex_is_branch = 1; ex_branch_op = 3'b000;
         ex_rs1_fwd = 32'd3; ex_rs2_fwd = 32'd3; ex_imm = 32'h20;
         ex_pred_next_pc = 32'h0000_1020;
-        expect(1, 32'h0000_1020, 0, 1, 0, 32'h0000_1020, "beq.pred_hit");
+        expect_result(1, 32'h0000_1020, 0, 1, 0, 32'h0000_1020, "beq.pred_hit");
 
         $display("[6] JAL");
         base; ex_is_jal = 1; ex_imm = 32'h100;
-        expect(1, 32'h0000_1100, 0, 1, 1, 32'h0000_1100, "jal.forward");
+        expect_result(1, 32'h0000_1100, 0, 1, 1, 32'h0000_1100, "jal.forward");
         base; ex_is_jal = 1; ex_imm = 32'hFFFF_F000;
-        expect(1, 32'h0000_0000, 0, 1, 1, 32'h0000_0000, "jal.neg_imm");
+        expect_result(1, 32'h0000_0000, 0, 1, 1, 32'h0000_0000, "jal.neg_imm");
         base; ex_is_jal = 1; ex_imm = 32'h100; ex_pred_next_pc = 32'h0000_1100;
-        expect(1, 32'h0000_1100, 0, 1, 0, 32'h0000_1100, "jal.pred_hit");
+        expect_result(1, 32'h0000_1100, 0, 1, 0, 32'h0000_1100, "jal.pred_hit");
 
         $display("[7] JALR 与 bit0 清零");
         base; ex_is_jalr = 1; ex_rs1_fwd = 32'h0000_2001; ex_imm = 32'd4;
-        expect(1, 32'h0000_2004, 0, 1, 1, 32'h0000_2004, "jalr.clear_bit0");
+        expect_result(1, 32'h0000_2004, 0, 1, 1, 32'h0000_2004, "jalr.clear_bit0");
         base; ex_is_jalr = 1; ex_rs1_fwd = 32'h0000_2005; ex_imm = 32'd0;
-        expect(1, 32'h0000_2004, 0, 1, 1, 32'h0000_2004, "jalr.odd_base");
+        expect_result(1, 32'h0000_2004, 0, 1, 1, 32'h0000_2004, "jalr.odd_base");
         base; ex_is_jalr = 1; ex_rs1_fwd = 32'h0000_2002; ex_imm = 32'd0;
-        expect(1, 32'h0000_2002, 1, 1, 1, 32'h0000_2002, "jalr.misaligned");
+        expect_result(1, 32'h0000_2002, 1, 1, 1, 32'h0000_2002, "jalr.misaligned");
 
         $display("[8] ECALL / MRET");
         base; ex_is_ecall = 1; csr_mtvec = 32'h8000_0010;
-        expect(1, 32'h8000_0010, 0, 0, 1, 32'h8000_0010, "ecall.redirect");
+        expect_result(1, 32'h8000_0010, 0, 0, 1, 32'h8000_0010, "ecall.redirect");
         base; ex_is_ecall = 1; csr_mtvec = 32'h8000_0010;
         ex_pred_next_pc = 32'h8000_0010;
-        expect(1, 32'h8000_0010, 0, 0, 1, 32'h8000_0010, "ecall.always_redirect");
+        expect_result(1, 32'h8000_0010, 0, 0, 1, 32'h8000_0010, "ecall.always_redirect");
         base; ex_is_mret = 1; csr_mepc = 32'h2000_0004;
-        expect(1, 32'h2000_0004, 0, 0, 1, 32'h2000_0004, "mret.redirect");
+        expect_result(1, 32'h2000_0004, 0, 0, 1, 32'h2000_0004, "mret.redirect");
 
         $display("[9] 目标非对齐检测");
         base; ex_is_branch = 1; ex_branch_op = 3'b000;
         ex_rs1_fwd = 32'd1; ex_rs2_fwd = 32'd1; ex_imm = 32'h2;
-        expect(1, 32'h0000_1002, 1, 1, 1, 32'h0000_1002, "branch.misaligned");
+        expect_result(1, 32'h0000_1002, 1, 1, 1, 32'h0000_1002, "branch.misaligned");
 
         $display("[10] 保留分支编码");
         base; ex_is_branch = 1; ex_branch_op = 3'b010;
         ex_rs1_fwd = 32'd1; ex_rs2_fwd = 32'd1;
-        expect(0, 32'h0000_1000, 0, 1, 0, 32'h0000_1004, "branch.reserved_010");
+        expect_result(0, 32'h0000_1000, 0, 1, 0, 32'h0000_1004, "branch.reserved_010");
 
         $display("[11] ex_fire = 0 时防环隔离");
         base; ex_is_branch = 1; ex_branch_op = 3'b000;
         ex_rs1_fwd = 32'd2; ex_rs2_fwd = 32'd2; ex_imm = 32'h20;
         ex_fire = 1'b0;
-        expect(1, 32'h0000_1020, 0, 0, 0, 32'h0000_1020, "ex_fire0.actual_kept");
+        expect_result(1, 32'h0000_1020, 0, 0, 0, 32'h0000_1020, "ex_fire0.actual_kept");
 
         $display("[12] ex_valid = 0");
         base; ex_is_branch = 1; ex_branch_op = 3'b000;
         ex_rs1_fwd = 32'd2; ex_rs2_fwd = 32'd2; ex_imm = 32'h20;
         ex_valid = 1'b0; ex_fire = 1'b0;
-        expect(0, 32'h0000_1020, 0, 0, 0, 32'h0000_1004, "invalid.no_control");
+        expect_result(0, 32'h0000_1020, 0, 0, 0, 32'h0000_1004, "invalid.no_control");
 
         if (errors == 0) $display("TB PASS (%0d checks)", checks);
         else             $display("TB FAIL (%0d errors / %0d checks)", errors, checks);

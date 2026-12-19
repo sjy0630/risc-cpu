@@ -15,8 +15,9 @@ module soc_top #(
     parameter integer BTN_WIDTH = 4,
     parameter integer LED_WIDTH = 16,
     parameter integer DIGIT_WIDTH = 4,
-    parameter IMEM_FILE = `INIT_PROG_HEX,
-    parameter integer CLK_HZ = 100_000_000
+    parameter IMEM_FILE = `BOARD_IMEM,
+    parameter integer CLK_HZ = 100_000_000,
+    parameter DMEM_FILE = `BOARD_DMEM
 ) (
     input wire clk,
     input wire rst, // BTNC, active high
@@ -73,7 +74,7 @@ module soc_top #(
     wire [15:0] seg_val;
 
     // BRAM 读使能只接 dmem_en；写使能由寄存后的 Store 地址译码门控，MMIO 写不会误写 BRAM。
-    bram_sp #(.ADDR_W(ADDR_W)) u_dmem (
+    bram_sp #(.ADDR_W(ADDR_W), .INIT_FILE(DMEM_FILE)) u_dmem (
         .clk(clk), .en(dmem_en), .we(dmem_we & {4{ram_hit_st}}),
         .addr(dmem_addr), .wdata(dmem_wdata), .rdata(ram_data)
     );
