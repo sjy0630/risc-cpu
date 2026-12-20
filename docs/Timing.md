@@ -1,6 +1,7 @@
-# Timing — 100 MHz 时序收敛记录
+# Timing — 时序收敛记录与 50 MHz 时钟方案
 
-> 本文记录 [eb2abef](https://github.com/sjy0630/risc-cpu/commit/eb2abefdb1b890de7c24fd88a62b261cc15d5b63) 的实现结果。默认配置在 100 MHz 达到 WNS **+0.406 ns**。后续双镜像改动和其他功能配置需要另跑实现。
+> 本文记录 [eb2abef](https://github.com/sjy0630/risc-cpu/commit/eb2abefdb1b890de7c24fd88a62b261cc15d5b63) 的 100 MHz 实现结果：默认配置达到 WNS **+0.406 ns**。
+> **2026-12-20 更新**：接入双镜像 / 自定义程序后，100 MHz 直连 `soc_top` 不收敛（WNS **−3.867 ns**）；后续统一改用 50 MHz `basys3_top`（WNS **+4.038 ns**，bitstream 已生成），详见 [§8](#8-双镜像后的-100-mhz-现状与-50-mhz-方案)。
 > 变更文件：[ex_stage.v](../rtl/ex_stage/ex_stage.v)、[cpu_top.v](../rtl/core/cpu_top.v)、[soc_top.v](../rtl/soc/soc_top.v)、[mmio.v](../rtl/soc/mmio.v)、[tb_mmio.v](../tb/soc/tb_mmio.v)。
 > 约束：不增加流水级、不改变访存 1 拍时序契约、不改变程序行为。
 
@@ -291,3 +292,46 @@ report_utilization
 
 - 当前余量 +0.406 ns 够用但不宽；如需进一步余量，可将前递选择信号提前到 ID 级计算并寄存进 ID/EX（需修改 `id_ex_reg`/`forwarding_unit` 接口并回归整核），或在实现时使用 `Performance_Explore` / `Performance_ExtraTimingOpt` 等 directive。
 - 本次选择不改流水级数和访存时序契约，以保证与既有测试和程序行为完全兼容。
+
+## 8. 双镜像后的 100 MHz 现状与 50 MHz 方案
+
+> 更新日期：2026-12-20。适用版本：`4e4434b`（PR #4 合并后的双镜像 / 自定义程序版本），对应板级镜像由 `tests/c/sort_demo.c` + `tests/asm/start.S` 生成到 `build/program/`。
+
+### 8.1 现状：100 MHz 直连 `soc_top` 不收敛
+
+PR #4 接入双镜像（`build/program/imem.hex` / `dmem.hex`，工程定义 `CUSTOM_PROGRAM`）后，用 `soc_top`（`clk` 10 ns，100 MHz 直连）重新综合/实现，结果如下：
+
+| 指标 | 值 |
+|---|---:|
+| WNS | **−3.867 ns** |
+| TNS | −1280.880 ns |
+| 违例端点 / 总端点 | 507 / 4874 |
+| WHS | +0.053 ns |
+| DRC 违例 | 0 |
+
+最差路径：
+
+```
+u_cpu/u_mem/u_mem_wb/mem_wb_rd_reg[3]/C  →  u_imem/rdata_reg_0/ADDRARDADDR[9]
+```
+
+即 WB 阶段寄存器 → 写回旁路 / 前递 → 分支比较与重定向 → 取指地址（`u_imem` ROM 地址）。两次本地实现（12/19 备份工程 `build/vivado_bak_20261209`、`build/vivado_bak_20261219`）结果一致。
+
+> **与 §5.2 的区别**：§5.2 的 WNS **+0.406 ns** 是 `eb2abef` 的默认配置（单镜像 `tests/mem/prog.hex`，`ENABLE_FORWARDING=1, BPU_MODE=0, ENABLE_M=0, ENABLE_CSR=0`）结果，仍作为访存优化本身的记录保留。双镜像 / 自定义程序把 IMEM 换成 `rom_sp` 并改变了网表与布局布线结果，**100 MHz 的 +0.406 ns 结论不能直接沿用到当前双镜像版本**。
+
+### 8.2 计划：后续统一采用 50 MHz（`basys3_top`）
+
+- 板级顶层改用 `basys3_top`：板载 100 MHz 输入经 `MMCME2_BASE`（`CLKFBOUT_MULT_F=10`、`CLKOUT0_DIVIDE_F=20`）分频得到 **50 MHz**（周期 20 ns）作为 `soc_top` 的系统时钟；`create_project.tcl` 中通过 `set use_basys3_50mhz 1` 选择该顶层。
+- 双镜像 + `sort_demo` 程序在该 50 MHz 配置下的实现结果（12/20，Vivado 2019.1，`xc7a35tcpg236-1`）：
+
+| 指标 | 值 |
+|---|---:|
+| WNS / TNS | **+4.038 ns / 0** |
+| 违例端点 / 总端点 | 0 / 4874 |
+| WHS | +0.049 ns |
+| DRC 违例 | 0 |
+| LUT / FF / BRAM / DSP | 1869 / 1767 / 6 / 0 |
+
+- 已生成 bitstream：`build/vivado/risc_cpu.runs/impl_1/basys3_top.bit`（实板验证待记录）。
+- 后续工作（功能集成、程序镜像变更、性能对比与最终交付）统一以 **50 MHz `basys3_top`** 为时序基线；每次改动 RTL 或镜像后重新实现并确认 WNS / WHS 为正。
+- 100 MHz 直连 `soc_top` 的违例作为已知问题保留，不阻塞交付。如以后需要回到 100 MHz，可针对 `mem_wb_rd → 分支重定向 → imem_addr` 路径优化（例如在重定向/取指地址处增加寄存级并修改取指时序契约，或进一步拆分组合逻辑），需另行评审并重新回归。

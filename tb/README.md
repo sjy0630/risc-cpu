@@ -5,14 +5,16 @@
 | 目录 | 测试台 | 主要检查 |
 |---|---|---|
 | [if_stage](if_stage) | [tb_if](if_stage/tb_if.v) | PC 和同步 BRAM 对齐、停顿、重定向、BTB 冲突与 BHT 饱和 |
+| [id_stage](id_stage) | [tb_decoder](id_stage/tb_decoder.v)、[tb_regfile](id_stage/tb_regfile.v) | 译码真值表与非法编码、寄存器堆写入/x0/同拍旁路/同步复位 |
 | [ex_stage](ex_stage) | [tb_alu](ex_stage/tb_alu.v)、[tb_branch_resolve](ex_stage/tb_branch_resolve.v)、[tb_mul_div](ex_stage/tb_mul_div.v) | 运算、分支结算和乘除握手 |
 | [mem_stage](mem_stage) | [tb_lsu_align](mem_stage/tb_lsu_align.v) | 对齐、写掩码、读数据扩展 |
+| [wb_stage](wb_stage) | [tb_wb_stage](wb_stage/tb_wb_stage.v) | 写回数据选择、退休与 GPR 写使能门控 |
 | [system](system) | [tb_csr_file](system/tb_csr_file.v) | CSR 读写、异常、计数器 |
 | [core](core) | [tb_pipe_regs](core/tb_pipe_regs.v)、[tb_top](core/tb_top.v) | 段间寄存器和四种整核配置 |
 | [soc](soc) | [tb_bram](soc/tb_bram.v)、[tb_mmio](soc/tb_mmio.v)、[tb_seg_scan](soc/tb_seg_scan.v)、[tb_soc](soc/tb_soc.v) | 存储器、外设和板级演示程序 |
 | [control](control) | [tb_hazard_fwd](control/tb_hazard_fwd.v) | 前递源选择、Load-Use 停顿、单端口冲突、flush/stall 优先级 |
 
-IF、EX、MEM、system、core、soc 各目录见上表；全局控制由 `control/tb_hazard_fwd.v` 单独验证。ID、WB 目前主要通过 `core/tb_top.v` 联合验证。
+各流水级、system、core、soc 目录见上表；全局控制由 `control/tb_hazard_fwd.v` 单独验证。ID、WB 既有独立单元测试，也在 `core/tb_top.v` 中联合验证。
 
 ## 程序级回归
 

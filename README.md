@@ -39,11 +39,11 @@ python3 scripts/run_isa.py
 
 | 测试层 | 覆盖 | 结果 |
 |---|---|---|
-| [模块、整核与默认 SoC](tb/README.md) | 13 个测试台，含四种整核配置 | Verilator 复测 13 项通过 |
+| [模块、整核与默认 SoC](tb/README.md) | 16 个测试台，含四种整核配置 | Verilator 复测原有 13 项通过；新增 3 项经 XSim 验证 |
 | [上游指令用例](docs/Programs.md) | RV32I 和 RV32M，适配本项目的停机协议 | 41 + 8 项通过，2 项跳过 |
 | [本地程序](docs/Programs.md) | 汇编签名、C 数据初始化、流水线冒险、8 组随机写回比对 | 11 项通过 |
 
-[首次自动回归](https://github.com/sjy0630/risc-cpu/actions/runs/49749236539) 共 60 项通过，2 项跳过。跳过项为 `fence_i` 和 `ma_data`。13 个常规测试台单独计数。测试范围、失败排查和自定义程序见 [Programs.md](docs/Programs.md)。
+[首次自动回归](https://github.com/sjy0630/risc-cpu/actions/runs/49749236539) 共 60 项通过，2 项跳过。跳过项为 `fence_i` 和 `ma_data`。16 个常规测试台单独计数。测试范围、失败排查和自定义程序见 [Programs.md](docs/Programs.md)。
 
 在 Vivado 命令行可执行 `python scripts/run_sim.py`，或用 `python scripts/run_sim.py tb_top tb_soc` 只跑整核与默认演示。
 
