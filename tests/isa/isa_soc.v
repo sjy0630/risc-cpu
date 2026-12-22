@@ -37,6 +37,8 @@ module isa_soc;
         cycles <= cycles + 1;
         if (dut.u_cpu.debug_wb_valid) begin
             retired <= retired + 1;
+            if ($test$plusargs("trace_pc"))
+                $display("PC %h", dut.u_cpu.debug_wb_pc);
             if ($test$plusargs("trace_wb") && dut.u_cpu.debug_wb_rf_we)
                 $display("WB %h %h %h", dut.u_cpu.debug_wb_pc,
                          dut.u_cpu.debug_wb_rf_wnum, dut.u_cpu.debug_wb_rf_wdata);
@@ -46,6 +48,8 @@ module isa_soc;
                 wrote_a0 <= 1;
             end
         end
+        if ($test$plusargs("trace_mem") && (|dut.dmem_we))
+            $display("MEM %h %h %h", dut.dmem_addr, dut.dmem_we, dut.dmem_wdata);
         if (dut.dmem_we == 4'hf && dut.dmem_addr == 32'h3004) begin
             signature <= dut.dmem_wdata;
             wrote_signature <= 1;
