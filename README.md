@@ -4,11 +4,17 @@
 
 > 默认配置为 RV32I、完整前递、静态不跳转。先读 [RTL 指南](rtl/README.md)，再按 [程序构建与回归](docs/Programs.md) 运行第一段 C 程序。板级时序见 [Timing.md](docs/Timing.md)。
 
+## 课程系统扩展（设计阶段）
+
+本次目标是在 Basys3 上通过 UART 下载一份内核与应用镜像，在串口 Shell 中启动 LED 闪烁和拨码排序、查看和停止任务、测量运行开销。内核采用 M 态协作式轮转。抢占式调度不在本次交付范围内。
+
+**同步报告请从[系统总览](docs/System.md)和[分阶段验收表](docs/SystemValidation.md)开始。** [串口引导](docs/UartBoot.md)规定传输帧、写窗口和复位流程，[内核设计](docs/Kernel.md)规定系统调用、任务栈与调度。基线 `d95afa4` 尚未集成这些功能。下面的运行命令和测试数字对应已有实现。
+
 ## 项目目标与范围
 
 - **P0（基础交付）**：RV32I 整数数据通路、IF/ID/EX/MEM/WB 五级流水线、完整数据前递、Load-Use 与单端口结构冒险处理、静态不跳转预测、同步 BRAM、最小 SoC/MMIO 以及 FPGA 现场展示。
 - **P1（进阶微架构）**：RV32M 乘除法扩展（多周期握手）、BTB + 2-bit BHT 动态分支预测、性能计数及静/动态预测对比。
-- **P2（可选扩展）**：Zicsr 与教学级 Minimal M-Mode（`ECALL`/`MRET` 与基础 CSR）、完整参考模型比对（DiffTest，待做），以及 1-bit BHT / 无前递对照实验。
+- **P2（可配置扩展）** 包含 Zicsr 与教学级 Minimal M-Mode（`ECALL`/`MRET` 与基础 CSR）、[Spike 差分比对脚本](scripts/difftest.py)及 1-bit BHT / 无前递对照实验。串口系统要求启用 CSR。DiffTest 的通过范围需单独记录。
 
 **功能边界**：本项目聚焦教学与板级验证，不实现 MMU、Cache、压缩指令（C 扩展）、原子指令、外部中断及乱序执行；`EBREAK` 约定为测试停机指令；分支预测与前递开关均为编译/综合期常量，FPGA 最终固定部署已验证配置。
 
@@ -59,7 +65,7 @@ source fpga/scripts/create_project.tcl
 
 把第一个变量设为 1 可选择 MMCM 分频的 50 MHz 顶层。把第二个变量设为 1 可选择 `build/program/` 中生成的双镜像。切换方法和工程重建要求见 [Workflow.md](docs/Workflow.md)。
 
-[eb2abef 布线记录](docs/Timing.md) 显示，Vivado 2019.1 下默认演示的 `soc_top` 在 100 MHz 达到 WNS +0.406 ns、WHS +0.096 ns、TNS 0。该记录针对静态预测、前递开启、M 和 CSR 关闭的旧版默认镜像配置。双镜像接入后仍需重新实现，动态预测和扩展配置也需分别验证。实物演示与课程验收另行记录。
+[布线记录](docs/Timing.md)中，`eb2abef` 的默认演示在 100 MHz 下 WNS 为 +0.406 ns。自定义排序镜像在 100 MHz 下 WNS 为 −3.867 ns，改用 50 MHz 后为 +4.038 ns。串口系统目标为 50 MHz，启用 CSR 后需独立验证时序与实板功能。
 
 ## 课程交付
 
@@ -71,6 +77,10 @@ source fpga/scripts/create_project.tcl
 
 | 文档 | 内容 |
 |---|---|
+| [System.md](docs/System.md) | 系统结构、交付范围、Shell 与应用行为 |
+| [UartBoot.md](docs/UartBoot.md) | UART 外设、Boot ROM、RV01 协议与故障恢复 |
+| [Kernel.md](docs/Kernel.md) | 栈布局、陷入与返回、系统调用、任务管理 |
+| [SystemValidation.md](docs/SystemValidation.md) | 分阶段验收、上板演示、性能口径与报告图表 |
 | [Programs.md](docs/Programs.md) | 裸机工具链、镜像、程序回归与波形 |
 | [Timing.md](docs/Timing.md) | 100 MHz 访存通路优化和布线记录 |
 | [Architecture.md](docs/Architecture.md) | 功能范围、五级数据通路、微架构设计取舍 |
