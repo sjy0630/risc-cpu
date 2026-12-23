@@ -11,12 +11,14 @@
 | [wb_stage](wb_stage) | [tb_wb_stage](wb_stage/tb_wb_stage.v) | 写回数据选择、退休与 GPR 写使能门控 |
 | [system](system) | [tb_csr_file](system/tb_csr_file.v) | CSR 读写、异常、计数器 |
 | [core](core) | [tb_pipe_regs](core/tb_pipe_regs.v)、[tb_top](core/tb_top.v) | 段间寄存器和四种整核配置 |
-| [soc](soc) | [tb_bram](soc/tb_bram.v)、[tb_mmio](soc/tb_mmio.v)、[tb_seg_scan](soc/tb_seg_scan.v)、[tb_soc](soc/tb_soc.v) | 存储器、外设和板级演示程序 |
+| [soc](soc) | [tb_bram](soc/tb_bram.v)、[tb_mmio](soc/tb_mmio.v)、[tb_seg_scan](soc/tb_seg_scan.v)、[tb_soc](soc/tb_soc.v)、[tb_uart](soc/tb_uart.v) | 存储器、外设、UART/FIFO 和板级演示程序 |
 | [control](control) | [tb_hazard_fwd](control/tb_hazard_fwd.v) | 前递源选择、Load-Use 停顿、单端口冲突、flush/stall 优先级 |
 
 各流水级、system、core、soc 目录见上表；全局控制由 `control/tb_hazard_fwd.v` 单独验证。ID、WB 既有独立单元测试，也在 `core/tb_top.v` 中联合验证。
 
 ## 程序级回归
+
+[内核自检和引脚级系统测试](../docs/BoardResults.md)使用 [tests/system](../tests/system)，与 17 个常规测试台分别计数。
 
 [isa_soc.v](../tests/isa/isa_soc.v) 单独放在 tests/isa，避免 Vivado 默认发现流程在没有镜像和预期值时启动它。用 `python3 scripts/run_isa.py` 运行，详细选项见 [Programs.md](../docs/Programs.md)。`tb_soc` 始终运行默认拨码开关程序。整核 `tb_top` 在每次写入时检查 `dmem_addr` 和 `dmem_st_addr` 一致。
 

@@ -1,0 +1,358 @@
+[  1.016] NAK bad magic
+[  1.266] NAK bad length
+[  2.516] NAK partial frame
+[  4.188] NAK bad CRC
+[  5.875] ACK attempts=1 crc32=83F713EB
+[  5.891] TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+tinyos >
+[  5.922] help
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+[  5.938] infz<BS> <BS>o
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0x0000 SEG=0x0000
+tinyos >
+[  5.953] sw
+0x0002
+tinyos >
+[  5.969] led 0x1234
+OK
+tinyos >
+[  5.984] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0x1234 SEG=0x0000
+tinyos >
+[  6.016] led 0x10000
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+[  6.047] run blink extra
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+[  6.078] run blink<SPx54>
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+[  6.109] unknown
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+[  6.125] fib 0
+0
+tinyos >
+[  6.141] fib 30
+832040
+tinyos >
+[  6.156] fib 47
+2971215073
+tinyos >
+[  6.172] prime 1
+0
+tinyos >
+[  6.188] prime 2
+1
+tinyos >
+[  6.203] prime 1000
+168
+tinyos >
+[  6.406] prime 10000
+1229
+tinyos >
+[  6.422] sort 9 3 7 1
+1 3 7 9
+tinyos >
+[  6.438] matmul
+19 22
+43 50
+Cycles: 921
+tinyos >
+[  6.453] matmul 1001 9876
+9 8
+7 6
+Cycles: 945
+tinyos >
+[  6.484] fib 48
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+[  6.516] fib -1
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+[  6.547] prime 10001
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+[  6.578] run prime 1000001
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+[  6.609] run prime 1 2
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+[  6.641] run prime 99999999999999999
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+[  6.672] sort 1 2 3
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+[  6.703] matmul 1234 56x8
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+[  6.734] matmul 0 1234
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+[  6.750] run blink
+PID 1
+tinyos >
+[  6.766] run sort
+PID 2
+tinyos >
+[  6.781] ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 7299 3898
+1 blink SLEEP 1 0
+2 sort SLEEP 3 0
+tinyos >
+[  6.797] run rider
+EBUSY
+tinyos >
+[  6.813] run prime 1000000
+PID 3
+tinyos >
+[  6.844] ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 7424 3910
+1 blink SLEEP 1 0
+2 sort SLEEP 7 0
+3 prime READY 394 394
+tinyos >
+[  6.844] run prime
+EBUSY
+tinyos >
+[  6.859] kill 3
+OK
+tinyos >
+[  6.891] kill 3
+ESRCH
+tinyos >
+[  6.891] run blink
+EBUSY
+tinyos >
+[  6.922] led 0x1234
+EBUSY
+tinyos >
+[  6.938] bench sort
+EBUSY
+tinyos >
+[  6.953] kill 0
+EPERM
+tinyos >
+[  7.188] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0xFFFF SEG=0x0002
+tinyos >
+[  7.406] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0x0000 SEG=0x0002
+tinyos >
+[  7.641] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0x0000 SEG=0x0002
+tinyos >
+[  7.875] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0xFFFF SEG=0x0002
+tinyos >
+[  8.094] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0xFFFF SEG=0x0002
+tinyos >
+[  8.344] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0x0000 SEG=0x0002
+tinyos >
+[  8.359] ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 8392 3982
+1 blink SLEEP 4 0
+2 sort SLEEP 159 0
+tinyos >
+[  8.375] kill 1
+OK
+tinyos >
+[  8.391] kill 1
+ESRCH
+tinyos >
+[  8.406] run blink
+PID 1
+tinyos >
+[  8.422] kill 1
+OK
+tinyos >
+[  8.438] kill 2
+OK
+tinyos >
+[  8.453] ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 8532 3995
+tinyos >
+[  8.469] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0x0000 SEG=0x0000
+tinyos >
+[  8.484] run rider
+PID 1
+tinyos >
+[  8.500] run blink
+EBUSY
+tinyos >
+[  8.516] run sort
+EBUSY
+tinyos >
+[  8.531] led 0x1234
+EBUSY
+tinyos >
+[  8.547] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0x8001 SEG=0xCAFE
+tinyos >
+[  8.563] run prime 30000
+PID 2
+tinyos >
+[  8.578] bench switch
+EBUSY
+tinyos >
+[  8.594] fib 30
+832040
+tinyos >
+[  9.500] fi
+[PID 2] prime 30000 = 3245
+tinyos > fi
+[  9.516] b 30
+832040
+tinyos >
+[  9.531] kill 2
+ESRCH
+tinyos >
+[  9.547] kill 1
+OK
+tinyos >
+[  9.578] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0x0000 SEG=0x0000
+tinyos >
+[  9.609] bench sort
+N=64 K=64
+C I C0 CHECK
+9066 6484 290 OK
+9066 6484 290 OK
+9066 6484 290 OK
+9066 6484 290 OK
+9066 6484 290 OK
+cycles/op min median max 141 141 141
+tinyos >
+[  9.641] bench syscall
+N=64 K=64
+C I C0 CHECK
+30250 20692 290 OK
+30250 20692 290 OK
+30250 20692 290 OK
+30250 20692 290 OK
+30250 20692 290 OK
+cycles/op min median max 472 472 472
+tinyos >
+[  9.672] bench switch
+N=64 K=128
+C I C0 CHECK
+85482 59412 290 OK
+85482 59412 290 OK
+85482 59412 290 OK
+85482 59412 290 OK
+85482 59412 290 OK
+cycles/op min median max 667 667 667
+tinyos >
+[  9.703] bench memory
+N=64 K=64
+C I C0 CHECK
+1001 727 545 OK
+1001 727 545 OK
+1001 727 545 OK
+1001 727 545 OK
+1001 727 545 OK
+cycles/op min median max 15 15 15
+tinyos >
+[  9.719] reboot
+Rebooting
+[ 11.141] ACK attempts=1 crc32=83F713EB
+[ 11.156] TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+tinyos >
+[ 11.172] ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 93 7
+tinyos >
+[ 11.188] reboot
+Rebooting
+READY
+[ 11.188] PASS UART board acceptance

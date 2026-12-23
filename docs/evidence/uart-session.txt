@@ -1,0 +1,195 @@
+[  0.860] NAK bad magic
+[  1.125] NAK bad length
+[  2.375] NAK partial frame
+[  4.047] NAK bad CRC
+[  5.735] ACK attempts=1 crc32=AA62EFDC
+[  5.750] TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+tinyos >
+[  5.766] help
+help  info  ps  sw  led 0x1234  run blink|sort  kill PID  reboot
+bench sort|syscall|switch|memory
+tinyos >
+[  5.782] infz<BS> <BS>o
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0001 BTN=0x0000 LED=0x0000 SEG=0x0000
+tinyos >
+[  5.797] sw
+0x0001
+tinyos >
+[  5.813] led 0x1234
+OK
+tinyos >
+[  5.828] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0001 BTN=0x0000 LED=0x1234 SEG=0x0000
+tinyos >
+[  5.844] led 0x10000
+EINVAL
+help  info  ps  sw  led 0x1234  run blink|sort  kill PID  reboot
+bench sort|syscall|switch|memory
+tinyos >
+[  5.860] run blink extra
+EINVAL
+help  info  ps  sw  led 0x1234  run blink|sort  kill PID  reboot
+bench sort|syscall|switch|memory
+tinyos >
+[  5.891] run blink<54 spaces>
+EINVAL
+help  info  ps  sw  led 0x1234  run blink|sort  kill PID  reboot
+bench sort|syscall|switch|memory
+tinyos >
+[  5.907] unknown
+EINVAL
+help  info  ps  sw  led 0x1234  run blink|sort  kill PID  reboot
+bench sort|syscall|switch|memory
+tinyos >
+[  5.922] run blink
+PID 1
+tinyos >
+[  5.938] run sort
+PID 2
+tinyos >
+[  5.953] ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 1061 80
+1 blink SLEEP 1 0
+2 sort SLEEP 3 0
+tinyos >
+[  5.969] run blink
+EBUSY
+tinyos >
+[  5.985] led 0x1234
+EBUSY
+tinyos >
+[  6.000] bench sort
+EBUSY
+tinyos >
+[  6.016] kill 0
+EPERM
+tinyos >
+[  6.235] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0001 BTN=0x0000 LED=0xFFFF SEG=0x0001
+tinyos >
+[  6.485] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0001 BTN=0x0000 LED=0x0000 SEG=0x0001
+tinyos >
+[  6.703] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0001 BTN=0x0000 LED=0x0000 SEG=0x0001
+tinyos >
+[  6.938] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0001 BTN=0x0000 LED=0xFFFF SEG=0x0001
+tinyos >
+[  7.157] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0001 BTN=0x0000 LED=0xFFFF SEG=0x0001
+tinyos >
+[  7.375] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0001 BTN=0x0000 LED=0xFFFF SEG=0x0001
+tinyos >
+[  7.391] ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 1982 146
+1 blink SLEEP 3 0
+2 sort SLEEP 146 0
+tinyos >
+[  7.407] kill 1
+OK
+tinyos >
+[  7.422] kill 1
+ESRCH
+tinyos >
+[  7.438] run blink
+PID 1
+tinyos >
+[  7.453] kill 1
+OK
+tinyos >
+[  7.469] kill 2
+OK
+tinyos >
+[  7.485] ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 2121 160
+tinyos >
+[  7.500] info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0001 BTN=0x0000 LED=0x0000 SEG=0x0000
+tinyos >
+[  7.532] bench sort
+N=64 K=64
+C I C0 CHECK
+9130 6548 290 OK
+9130 6548 290 OK
+9130 6548 290 OK
+9130 6548 290 OK
+9130 6548 290 OK
+cycles/op min median max 142 142 142
+tinyos >
+[  7.563] bench syscall
+N=64 K=64
+C I C0 CHECK
+30506 20948 290 OK
+30506 20948 290 OK
+30506 20948 290 OK
+30506 20948 290 OK
+30506 20948 290 OK
+cycles/op min median max 476 476 476
+tinyos >
+[  7.610] bench switch
+N=64 K=128
+C I C0 CHECK
+86506 60436 290 OK
+86506 60436 290 OK
+86506 60436 290 OK
+86506 60436 290 OK
+86506 60436 290 OK
+cycles/op min median max 675 675 675
+tinyos >
+[  7.641] bench memory
+N=64 K=64
+C I C0 CHECK
+1001 727 545 OK
+1001 727 545 OK
+1001 727 545 OK
+1001 727 545 OK
+1001 727 545 OK
+cycles/op min median max 15 15 15
+tinyos >
+[  7.657] reboot
+Rebooting
+[  9.078] ACK attempts=1 crc32=AA62EFDC
+[  9.094] TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+tinyos >
+[  9.110] ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 110 8
+tinyos >
+[  9.125] run blink
+PID 1
+tinyos >
+[  9.141] run sort
+PID 2
+tinyos >
+[  9.157] ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 182 16
+1 blink SLEEP 1 0
+2 sort SLEEP 3 0
+tinyos >
+[  9.157] PASS UART board acceptance

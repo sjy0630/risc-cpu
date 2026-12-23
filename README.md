@@ -4,11 +4,30 @@
 
 > 默认配置为 RV32I、完整前递、静态不跳转。先读 [RTL 指南](rtl/README.md)，再按 [程序构建与回归](docs/Programs.md) 运行第一段 C 程序。板级时序见 [Timing.md](docs/Timing.md)。
 
-## 课程系统扩展（设计阶段）
+## Basys3 串口启动与协作式多任务
 
-本次目标是在 Basys3 上通过 UART 下载一份内核与应用镜像，在串口 Shell 中启动 LED 闪烁和拨码排序、查看和停止任务、测量运行开销。内核采用 M 态协作式轮转。抢占式调度不在本次交付范围内。
+在 Basys3 上通过 UART 下载内核与应用镜像。TinyOS 支持前台计算、后台素数统计、跑马灯、LED 闪烁、拨码排序和四项性能基准。内核采用 M 态协作式轮转，提供 4 个任务槽。见[新版应用演示与板端数据](docs/BoardResults.md#os-apps)。
 
-**同步报告请从[系统总览](docs/System.md)和[分阶段验收表](docs/SystemValidation.md)开始。** [串口引导](docs/UartBoot.md)规定传输帧、写窗口和复位流程，[内核设计](docs/Kernel.md)规定系统调用、任务栈与调度。基线 `d95afa4` 尚未集成这些功能。下面的运行命令和测试数字对应已有实现。
+**2026-12-23 已在 Basys3 上验证。** Shell、blink、sort 和 prime 同时占用四个任务槽。后台统计一百万以内的素数期间，前台完成了矩阵乘法。统计结果为 78498，任务结束后 `ps` 恢复为三行。见[四任务复现与计数分析](docs/BoardResults.md#four-tasks)、[人工实测摘录](docs/evidence/four-tasks.txt)、[自动验收日志](docs/evidence/apps-session.txt)和[性能数据](docs/BoardResults.md#3-性能数据)。
+
+首次上板请从[板卡准备和操作步骤](docs/BoardResults.md)开始。[系统总览](docs/System.md)、[串口引导](docs/UartBoot.md)、[内核设计](docs/Kernel.md)与[验收表](docs/SystemValidation.md)列出各模块的实现和验证依据。
+
+```sh
+# 仓库根目录，Ubuntu 24.04 的 RISC-V 裸机工具链
+python3 scripts/build_system.py
+python3 scripts/build_rider.py
+# 在已配置 Vivado 的终端执行。首次构建要求 build/vivado 为空
+vivado -mode batch -source fpga/scripts/build_uart.tcl
+vivado -mode batch -source fpga/scripts/program_uart.tcl
+# 下载主机需安装 pySerial。端口按实机替换
+python scripts/download.py --port COM12 build/system/tinyos.elf
+```
+
+Windows 可在仓库根目录用 [uart.cmd](uart.cmd)。先运行 `.\uart.cmd COM12 check` 检查 Python 和 pySerial。板上已有 Shell 时用 `.\uart.cmd COM12` 接入，回车后试 `help`、`run blink`、`run sort`、`ps`、`info`。
+
+在只有 Shell 时输入 `run rider`，再输入 `run prime 100000`。跑灯期间可试 `fib 30`、`prime 1000`、`sort 9 3 7 1` 和 `matmul`。后台计算完成后终端自动显示结果。用 `ps` 查 Rider 编号，`kill 1` 可停止 PID 1 的 Rider，无需重启。若 blink 或 sort 仍占用设备，先用 `kill` 释放相应任务。
+
+若要切换到**独立裸机镜像**，在 TinyOS 输入 `reboot`，看到 `READY` 后按 `Ctrl+]` 退出终端，再运行 `.\uart.cmd COM12 rider`。在裸机 Rider 中按 `?` 回读灯型，按 `q` 返回 Boot。再次等到 `READY` 并退出终端，用 `.\uart.cmd COM12 download` 重新启动 TinyOS。退出终端本身不会复位板卡。断电后需重新配置 FPGA。
 
 ## 项目目标与范围
 
@@ -45,11 +64,11 @@ python3 scripts/run_isa.py
 
 | 测试层 | 覆盖 | 结果 |
 |---|---|---|
-| [模块、整核与默认 SoC](tb/README.md) | 16 个测试台，含四种整核配置 | Verilator 复测原有 13 项通过；新增 3 项经 XSim 验证 |
+| [模块、整核与默认 SoC](tb/README.md) | 17 个测试台，含四种整核配置和 UART | Icarus 12.0 通过 17 项，UART 另经 XSim 验证 |
 | [上游指令用例](docs/Programs.md) | RV32I 和 RV32M，适配本项目的停机协议 | 41 + 8 项通过，2 项跳过 |
 | [本地程序](docs/Programs.md) | 汇编签名、C 数据初始化、流水线冒险、8 组随机写回比对 | 11 项通过 |
 
-[首次自动回归](https://github.com/sjy0630/risc-cpu/actions/runs/49749236539) 共 60 项通过，2 项跳过。跳过项为 `fence_i` 和 `ma_data`。16 个常规测试台单独计数。测试范围、失败排查和自定义程序见 [Programs.md](docs/Programs.md)。
+[首次自动回归](https://github.com/sjy0630/risc-cpu/actions/runs/49749236539) 共 60 项通过，2 项跳过。跳过项为 `fence_i` 和 `ma_data`。本次复跑结果相同，17 个常规测试台单独计数。测试范围、失败排查和自定义程序见 [Programs.md](docs/Programs.md)。
 
 在 Vivado 命令行可执行 `python scripts/run_sim.py`，或用 `python scripts/run_sim.py tb_top tb_soc` 只跑整核与默认演示。
 
@@ -65,7 +84,7 @@ source fpga/scripts/create_project.tcl
 
 把第一个变量设为 1 可选择 MMCM 分频的 50 MHz 顶层。把第二个变量设为 1 可选择 `build/program/` 中生成的双镜像。切换方法和工程重建要求见 [Workflow.md](docs/Workflow.md)。
 
-[布线记录](docs/Timing.md)中，`eb2abef` 的默认演示在 100 MHz 下 WNS 为 +0.406 ns。自定义排序镜像在 100 MHz 下 WNS 为 −3.867 ns，改用 50 MHz 后为 +4.038 ns。串口系统目标为 50 MHz，启用 CSR 后需独立验证时序与实板功能。
+[布线记录](docs/Timing.md)中，`eb2abef` 的默认演示在 100 MHz 下 WNS 为 +0.406 ns。自定义排序镜像在 100 MHz 下 WNS 为 −3.867 ns，改用 50 MHz 后为 +4.038 ns。启用 CSR 的串口系统在 50 MHz 下 WNS 为 +1.443 ns，WHS 为 +0.032 ns。
 
 ## 课程交付
 
@@ -77,6 +96,7 @@ source fpga/scripts/create_project.tcl
 
 | 文档 | 内容 |
 |---|---|
+| [BoardResults.md](docs/BoardResults.md) | 上板复现、实测回归、性能与限制 |
 | [System.md](docs/System.md) | 系统结构、交付范围、Shell 与应用行为 |
 | [UartBoot.md](docs/UartBoot.md) | UART 外设、Boot ROM、RV01 协议与故障恢复 |
 | [Kernel.md](docs/Kernel.md) | 栈布局、陷入与返回、系统调用、任务管理 |

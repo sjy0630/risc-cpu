@@ -43,8 +43,37 @@ set vivado_version [version -short]
 if {$vivado_version ne "2019.1"} {
     puts "INFO: Vivado $vivado_version; team reference version is 2019.1 (confirm with teammates)."
 }
+# Boot images use one zero-padded, 32-bit hex word per line.
+proc risc_cpu_check_boot_image {path depth} {
+    if {![file isfile $path] || ![file readable $path]} {
+        error "Missing Boot image: $path. Build the boot firmware first."
+    }
+    set fd [open $path r]
+    set words [split [string trimright [read $fd] "\r\n"] "\n"]
+    close $fd
+    if {[llength $words] != $depth} {
+        error "$path: expected $depth words, got [llength $words]."
+    }
+    set line 0
+    foreach word $words {
+        incr line
+        if {![regexp {^[0-9A-Fa-f]{8}$} $word]} {
+            error "$path line $line: expected one 32-bit hexadecimal word."
+        }
+    }
+}
+
 # 默认演示不依赖本地生成物。自选程序要求两个镜像都已生成。
 set custom_image [expr {[info exists use_custom_program] && $use_custom_program}]
+set uart_boot [expr {[info exists use_uart_boot] && $use_uart_boot}]
+set clock_50 [expr {[info exists use_basys3_50mhz] && $use_basys3_50mhz}]
+if {$uart_boot} {
+    if {!$clock_50 || $custom_image} {
+        error "UART Boot requires use_basys3_50mhz=1 and use_custom_program=0."
+    }
+    risc_cpu_check_boot_image [file join $repo_root build boot boot_rom.hex] 1024
+    risc_cpu_check_boot_image [file join $repo_root build boot boot_dmem.hex] 4096
+}
 if {$custom_image} {
     foreach image {imem.hex dmem.hex} {
         if {![file isfile [file join $repo_root build program $image]]} {
@@ -59,10 +88,13 @@ add_files -fileset sources_1 -norecurse $rtl_files
 set_property include_dirs [list $include_dir] [get_filesets sources_1]
 if {$custom_image} {
     set_property verilog_define CUSTOM_PROGRAM [get_filesets sources_1]
+} elseif {$uart_boot} {
+    set_property verilog_define UART_BOOT [get_filesets sources_1]
+    puts "UART Boot: 50 MHz, PC=0x10000, CSR enabled, UART 115200 8N1."
 }
 add_files -fileset constrs_1 -norecurse [list $xdc_file]
 # 保留原来的默认顶层。需要 50 MHz 时，source 前设置 use_basys3_50mhz 为 1。
-if {[info exists use_basys3_50mhz] && $use_basys3_50mhz} {
+if {$clock_50} {
     add_files -fileset sources_1 -norecurse [file join $repo_root fpga basys3_top.v]
     set_property top basys3_top [get_filesets sources_1]
 } else {

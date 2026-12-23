@@ -2,7 +2,7 @@
 
 > 本文记录模块端口、公共宏及跨模块时序。程序镜像与链接地址见 [Programs.md](Programs.md)。
 
-> 第 6.3 节是现有板级接口。[第 6.4 节](#uart-boot-interface)是串口引导配置的接口设计增量，尚未加入 RTL。
+> 第 6.3 节是现有板级接口。[第 6.4 节](#uart-boot-interface)为已实现的串口引导配置，见 [SoC](../rtl/soc/soc_top.v)。
 
 ## 1. 全局约定
 
@@ -572,9 +572,9 @@ Load                EX(req)     MEM(data)   WB          -
 
 <a id="uart-boot-interface"></a>
 
-### 6.4 UART 与 Boot 接口增量（待实现）
+### 6.4 UART 与 Boot 接口增量
 
-拟在 `basys3_top` 和 `soc_top` 之间传递 `uart_rx`（输入）、`uart_tx`（输出）及 `ENABLE_UART_BOOT`（默认 0）。串口配置从板级显式设置 `RESET_PC=32'h0001_0000`、`CLK_HZ=50_000_000`、`ENABLE_CSR=1`、`ENABLE_M=0`、`BPU_MODE=0`、`ENABLE_FORWARDING=1`。`cpu_top` 不增加串口或中断端口。固定镜像模式继续使用原地址、复位入口与装载方法，空闲 RX 绑高，TX 保持高电平。
+在 `basys3_top` 和 `soc_top` 之间传递 `uart_rx`（输入）、`uart_tx`（输出）及 `ENABLE_UART_BOOT`（默认 0）。串口配置从板级显式设置 `RESET_PC=32'h0001_0000`、`CLK_HZ=50_000_000`、`ENABLE_CSR=1`、`ENABLE_M=0`、`BPU_MODE=0`、`ENABLE_FORWARDING=1`。`cpu_top` 不增加串口或中断端口。固定镜像模式继续使用原地址、复位入口与装载方法，串口引脚仍有 XDC 约束，固定模式忽略 RX，TX 保持高电平。
 
 | 边界 | 生产者与消费者 | 每拍约定 |
 |---|---|---|
