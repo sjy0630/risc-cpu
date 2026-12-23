@@ -8,7 +8,7 @@
 
 Basys3 使用 [basys3_top](../fpga/basys3_top.v) 将板载 100 MHz 分频到 50 MHz。CPU、存储器和 UART 共用这一路时钟。下载配置固定为 `ENABLE_CSR=1`、`ENABLE_M=0`、`BPU_MODE=0`、`ENABLE_FORWARDING=1`。Boot 和内核均按 RV32I + Zicsr、ILP32 编译，禁用压缩指令。
 
-第一次配置 FPGA 时，位流包含硬件、Boot 指令和 Boot 常量。此后 CPU 在 ROM 中运行接收程序，通过普通 Load/Store 访问 UART 和存储器。电脑发送的单个镜像包含内核与全部任务。改变任务代码只需重新构建并下载镜像，改变硬件或 Boot ROM 仍需生成新位流。
+第一次配置 FPGA 时，位流包含硬件、Boot 指令和 Boot 常量。此后 CPU 在 ROM 中运行接收程序，通过普通 Load/Store 访问 UART 和存储器。每次发送一份完整镜像，可以是内核与全部内置任务，也可以是独立裸机程序。改变应用代码只需重新构建并下载对应镜像，改变硬件或 Boot ROM 仍需生成新位流。
 
 [Vivado 建工程脚本](../fpga/scripts/create_project.tcl) 支持 `use_uart_boot`，默认关闭。打开时要求同时设置 `use_basys3_50mhz=1`、`use_custom_program=0`，参数冲突或 Boot 镜像缺失时终止建工程。以下地址保护和启动限制仅在 UART 模式生效。原有仿真和固定程序仍可访问低半区数据 RAM，保持已有汇编用例可复现。
 
@@ -20,9 +20,29 @@ flowchart TD
     D -->|否| E["发送 NAK，排空残留输入"]
     E --> B
     D -->|是| F["锁定写窗口，发送 ACK，等发送结束"]
-    F --> G["跳至地址 0，启动内核"]
+    F --> G["地址 0 启动 TinyOS"]
+    F --> H["地址 0 启动 Rider"]
     G -->|reboot 或 BTNC| A
+    H -->|q 或 BTNC| A
 ```
+
+<a id="uart-roles"></a>
+
+### 串口在下载和运行时分别做什么
+
+板上只有一组 UART RX/TX。主机收到 ACK 后，[下载工具](../scripts/download.py)在同一端口进入终端模式。此时谁解析输入、谁发送结果，取决于正在执行的镜像。
+
+| 执行阶段 | 电脑发往板子 | 板子发往电脑 |
+|---|---|---|
+| [Boot ROM](../software/boot/bootloader.c) | RV01 二进制帧 | READY、ACK 或 NAK |
+| [Rider](../tests/c/rider.c) | 单字符 `?` 或 `q`，无需回车 | 当前开关、LED、SEG 的十六进制值，或复位提示 |
+| [TinyOS Shell](../software/apps/shell.c) | 按行发送 `info`、`ps`、`bench switch` 等命令 | GPIO 快照、任务表、板上计算的计数和统计值 |
+
+**计算结果回传。** [排序任务](../software/apps/sort.c)把四个十六进制位排序后经 SEG 系统调用更新数码管。Shell 的 `info` 读取 SEG，格式化为十六进制后用 PUTC 发回终端。无需驱动显示器的计算任务可参照 [benchmark.c](../software/apps/benchmark.c)，先写入共享的 `results`，完成后置 `bench_done`。Shell 等待期间主动让出 CPU，随后读取结果、排序并打印。主机只显示接收到的文本。两条路径都由 FPGA 上的 RISC-V CPU 完成计算。
+
+**并发边界。** 当前内核最多有 4 个任务槽，其中 PID 0 是 Shell。[内核](../software/kernel/kernel.c)只允许 PID 0 通过 GETC、PUTC 使用串口，后台任务调用会返回 EPERM。任务共享 M 态，这项限制由系统调用实现。若多个任务各自直接读 RX，先读者会取走字节，直接写 TX 也可能导致输出交错。现有 `run` 只能创建已链接的 blink 和 sort，Boot 写窗口在交接前锁定，无法把第二个 ELF 动态载入正在运行的 TinyOS。
+
+**移植思路（未实现）。** 若要让 Rider 作为内置任务运行，可把灯型更新逻辑注册为任务，改用 SLEEP_MS 或 YIELD 让出 CPU，并在启动和退出时处理 LED、SEG 与 blink、sort 的占用冲突。将 `?`、退出等操作交给 Shell，退出任务无需复位整机。多个任务可以各自维护结果区，由 Shell 按任务名查询。若要在一根串口上同时承载多路独立对话，板端和主机还需约定通道号、消息边界与分发方式。当前实测步骤见[板上复现](BoardResults.md#rider-demo)。
 
 ## 2. 取指与访存分开译码
 
@@ -120,9 +140,9 @@ Boot 先核对全部 12 字节帧头，长度必须精确匹配，写地址由�
 
 Boot 收齐并通过校验后，向 `BOOT_CTRL` 写 `1`。位 0 写 1 置位，读回为 1 表示锁定，写零不能解锁。确认锁定后才发 ACK，等待 STATUS 位 4，再执行 `jalr x0, 0(x0)`。最后的 IMEM 写与首次取指被明确隔开。此配置没有指令缓存，取指由跳转重定向，不能插入当前译码器不支持的 `FENCE.I`。
 
-内核入口重设栈、清自身 `.bss`、设置 `mtvec` 并启动任务。该跳转不会自动清 GPR、CSR 或计数器。性能统计应在内核开始后另取基准，排除串口等待和 Boot 执行时间。
+内核入口重设栈、清自身 `.bss`、设置 `mtvec` 并启动任务。Rider 则经 [start.S](../tests/asm/start.S) 设置栈、清 `.bss` 后进入 `main`。Boot 跳转不会自动清 GPR、CSR 或计数器。性能统计应在内核开始后另取基准，排除串口等待和 Boot 执行时间。
 
-串口 `reboot` 先将最后一条消息排入发送队列，再向 `BOOT_CTRL` 写 `2` 并原地等待。硬件锁存复位请求，位 1 读回为 1，拒绝新 TX 入队，待 TX 完全空闲后复位 CPU、UART、外设和写锁，保留板级时钟。复位清除两位控制状态。BTNC 可强制复位，无须等待串口。两条路径都从 Boot ROM 重新接收，禁止直接运行残留镜像。原有 [测试启动代码](../tests/asm/start.S) 中的 `EBREAK` 会停机，板级程序应使用独立入口和复位路径。
+TinyOS 的 `reboot` 和 Rider 的 `q` 都先将最后一条消息排入发送队列，再向 `BOOT_CTRL` 写 `2` 并原地等待。硬件锁存复位请求，位 1 读回为 1，拒绝新 TX 入队，待 TX 完全空闲后复位 CPU、UART、外设和写锁，保留板级时钟。复位清除两位控制状态。BTNC 可强制复位，无须等待串口。两条路径都从 Boot ROM 重新接收，禁止直接运行残留镜像。Rider 的 `main` 不返回，因而不会执行测试入口末尾用于停机的 `EBREAK`。
 
 ## 6. 可复核的联调向量
 

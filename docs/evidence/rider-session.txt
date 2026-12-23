@@ -1,0 +1,98 @@
+Basys3 / UART 115200 8N1 / 50 MHz / 2026-12-23
+
+人工操作与终端摘录，按实验顺序整理。非连续采集，无主机时间戳。
+方括号为记录说明。省略重复提示、部分交互及终端控制字符。
+自动验收的原始计时记录另见 uart-session.txt。
+
+[人工观察，TinyOS]
+ps 可见 shell、blink、sort。SW15 与 SW0 拨上，其他开关拨下。
+升序、降序、再升序时数码管依次为 0018、8100、0018，LED 持续闪烁。
+blink 运行时 led 0xAAAA 返回 EBUSY。停止 blink 后可手动切换交错灯型。
+排序继续工作，重新启动 blink 后 LED 恢复闪烁。
+
+[操作者提供的终端输出，两个后台任务已经停止]
+tinyos > bench switch
+N=64 K=128
+C I C0 CHECK
+86506 60436 290 OK
+86506 60436 290 OK
+86506 60436 290 OK
+86506 60436 290 OK
+86506 60436 290 OK
+cycles/op min median max 675 675 675
+tinyos > ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 3580 571
+tinyos >
+
+[板端，下载前]
+READY
+
+[主机，选择 Rider]
+RV01 16400 bytes CRC32=E2827AE4  Waiting for READY on COM12
+ACK after 1 attempt(s)
+
+[板端，裸机程序启动，随后多次发送单字符 ?]
+RIDER / bare metal / 50 MHz
+SW0 fast | SW1 mirror | SW2 tail | UP pause | ? status | q boot
+RIDER RUN SW=A041 LED=0004 SEG=CAFE
+RIDER RUN SW=A041 LED=0080 SEG=CAFE
+RIDER RUN SW=0000 LED=0400 SEG=CAFE
+RIDER PAUSED SW=0000 LED=1000 SEG=1000
+RIDER PAUSED SW=0000 LED=1000 SEG=1000
+RIDER PAUSED SW=0002 LED=1008 SEG=1008
+RIDER PAUSED SW=0000 LED=1000 SEG=1000
+RIDER PAUSED SW=0002 LED=1008 SEG=1008
+
+[人工观察，按上键暂停后数码管由 CAFE 改为灯位图，拨上 SW1 时确认显示 1008]
+
+[板端，收到单字符 q，软复位]
+RIDER -> BOOT
+READY
+
+[主机，退出原终端后选择 TinyOS]
+RV01 16400 bytes CRC32=AA62EFDC  Waiting for READY on COM12
+ACK after 1 attempt(s)
+
+[板端，重新启动 TinyOS，查询并重新创建后台任务]
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+tinyos > info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0x0000 SEG=0x0000
+tinyos > ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 259 17
+tinyos > run blink
+PID 1
+tinyos > run sort
+PID 2
+tinyos > ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 353 25
+1 blink SLEEP 1 0
+2 sort SLEEP 1 0
+tinyos > info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0xFFFF SEG=0x0002
+tinyos > ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 592 40
+1 blink SLEEP 7 0
+2 sort SLEEP 309 0
+tinyos > info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0xFFFF SEG=0x0002
+tinyos > info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0002 BTN=0x0000 LED=0x0000 SEG=0x0002
+tinyos > ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 982 64
+1 blink SLEEP 12 0
+2 sort SLEEP 594 0
+tinyos >

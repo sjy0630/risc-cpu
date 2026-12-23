@@ -8,11 +8,12 @@
 
 在 Basys3 上可通过 UART 下载一份内核与应用镜像，在串口 Shell 中启动 LED 闪烁和拨码排序、查看和停止任务、测量运行开销。内核采用 M 态协作式轮转。抢占式调度不在本次交付范围内。
 
-**2026-12-23 已在 Basys3 上验证。** [实测与复现步骤](docs/BoardResults.md)包含板级参数、串口日志、性能和验证边界。[系统总览](docs/System.md)、[串口引导](docs/UartBoot.md)、[内核](docs/Kernel.md)与[验收表](docs/SystemValidation.md)提供设计及报告素材。
+**2026-12-23 已在 Basys3 上验证。** 同一份位流先后运行 TinyOS、[Rider 裸机跑马灯](tests/c/rider.c)和重新下载的 TinyOS。复现请从[板卡准备和操作步骤](docs/BoardResults.md)开始，报告可引用[人工操作与串口回显摘录](docs/evidence/rider-session.txt)、[自动验收日志](docs/evidence/uart-session.txt)及[性能数据](docs/BoardResults.md#3-性能数据)。设计见[系统总览](docs/System.md)、[串口引导](docs/UartBoot.md)、[内核](docs/Kernel.md)与[验收表](docs/SystemValidation.md)。
 
 ```sh
 # 仓库根目录，Ubuntu 24.04 的 RISC-V 裸机工具链
 python3 scripts/build_system.py
+python3 scripts/build_rider.py
 # 在已配置 Vivado 的终端执行。首次构建要求 build/vivado 为空
 vivado -mode batch -source fpga/scripts/build_uart.tcl
 vivado -mode batch -source fpga/scripts/program_uart.tcl
@@ -20,7 +21,9 @@ vivado -mode batch -source fpga/scripts/program_uart.tcl
 python scripts/download.py --port COM12 build/system/tinyos.elf
 ```
 
-已运行时用 `python scripts/download.py --port COM12 --attach`，Windows 也可直接打开 [uart.cmd](uart.cmd)。回车后试 `help`、`run blink`、`run sort`、`ps`、`info`。`Ctrl+]` 只退出终端。`reboot` 或 BTNC 回到 Boot 后重新下载。断电需重新配置 FPGA。下面的快速验证命令仍适用于独立的裸机模式。
+Windows 可在仓库根目录用 [uart.cmd](uart.cmd)。先运行 `.\uart.cmd COM12 check` 检查 Python 和 pySerial。板上已有 Shell 时用 `.\uart.cmd COM12` 接入，回车后试 `help`、`run blink`、`run sort`、`ps`、`info`。
+
+切换镜像时在 TinyOS 输入 `reboot`，看到 `READY` 后按 `Ctrl+]` 退出终端，再运行 `.\uart.cmd COM12 rider`。在 Rider 中按 `?` 回读灯型，按 `q` 返回 Boot。再次等到 `READY` 并退出终端，用 `.\uart.cmd COM12 download` 重新启动 TinyOS。退出终端本身不会复位板卡。断电后需重新配置 FPGA。
 
 ## 项目目标与范围
 
