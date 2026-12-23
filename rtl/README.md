@@ -15,7 +15,7 @@
 | 哪一级暂停或冲刷 | [hazard_unit.v](control/hazard_unit.v) | `u_hazard`，`stall_*` 与 `flush_*` |
 | 选择哪条前递路径 | [forwarding_unit.v](control/forwarding_unit.v) | `u_forward`，`fwd_a_sel`、`fwd_b_sel`、`fwd_mem_sel` |
 | EBREAK 或故障后，如何让较老指令完成 | [stop_control.v](control/stop_control.v) | `ex_stop → stop_pending → halt` |
-| 外设、拨码开关和数码管 | [soc_top.v](soc/soc_top.v) | `u_cpu`、`u_imem`、`u_dmem`、`u_mmio`、`u_seg` |
+| 外设、拨码开关和数码管 | [soc_top.v](soc/soc_top.v) | `u_cpu`、`g_fixed.u_imem`、`u_dmem`、`u_mmio`、`u_seg` |
 
 ### 名字表示数据当前在哪一级
 
@@ -69,7 +69,9 @@ python scripts/run_sim.py
 
 ## 默认演示程序
 
-[prog.hex](../tests/mem/prog.hex) 每行一个 32 位指令字。IMEM 从 `RESET_PC` 起放 2048 个字（8 KiB），取指地址按容量回绕。独立的 DMEM 有 4096 个字（16 KiB），覆盖 0x0000 至 0x3FFF，未映射的数据地址读零、写忽略。[MMIO](soc/mmio.v) 占用 0x40000000 至 0x4000000F。读响应延后一拍，所以 SoC 同步保存了读源选择。
+[串口模式](../docs/UartBoot.md)使用 `g_boot.u_rom`、`g_boot.u_imem`、`g_boot.u_uart`，从 `0x10000` 启动。锁定后才能从应用区取指。
+
+固定模式的 [prog.hex](../tests/mem/prog.hex) 每行一个 32 位指令字。IMEM 从 `RESET_PC` 起放 2048 个字（8 KiB），取指地址按容量回绕。独立的 DMEM 有 4096 个字（16 KiB），覆盖 0x0000 至 0x3FFF，未映射的数据地址读零、写忽略。[MMIO](soc/mmio.v) 占用 0x40000000 至 0x4000000F。读响应延后一拍，所以 SoC 同步保存了读源选择。
 
 ```asm
     lui  x1, 0x40000

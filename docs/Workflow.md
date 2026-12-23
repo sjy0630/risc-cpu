@@ -60,9 +60,9 @@ source fpga/scripts/create_project.tcl
 
 <a id="system-project"></a>
 
-### 2.2 串口引导工程（待实现）
+### 2.2 串口引导工程
 
-**基线脚本尚不读取 `use_uart_boot`。** 在 Tcl 中设置变量本身不会启用功能。下面是未来的建工程接口，需等 RTL、约束、脚本和 [Boot 镜像](Programs.md#system-build) 均具备后使用。固定程序模式仍按第 2、2.1 节操作，排序程序选择 50 MHz 的依据见[时序记录](Timing.md)。
+下面展示手工建工程选项，前置条件为准备好 [Boot 镜像](Programs.md#system-build)。也可使用[一键构建和易失性配置脚本](BoardResults.md)，两种方式任选一种。固定模式仍按第 2、2.1 节操作。
 
 ```tcl
 set use_uart_boot 1
@@ -72,7 +72,7 @@ source fpga/scripts/create_project.tcl
 ```
 
 1. `use_uart_boot` 默认 0。启用后检查上面三个开关的组合，并确认 `build/boot/boot_rom.hex`、`build/boot/boot_dmem.hex` 可读、深度正确。冲突或缺文件时停止，给出原因。切回旧配置需显式清零该变量并重建工程。
-2. 在 `basys3_top` 确认 MMCM 输出 50 MHz，UART、CPU、BRAM 共用时钟。按[接口表](Interface.md#uart-boot-interface)核对实际展开的参数和复位 PC。串口模式同时添加顶层端口和引脚约束，旧模式保留原板级端口，避免遗留无约束管脚。
+2. 在 `basys3_top` 确认 MMCM 输出 50 MHz，UART、CPU、BRAM 共用时钟。按[接口表](Interface.md#uart-boot-interface)核对实际展开的参数和复位 PC。两种模式均保留已约束的 UART 引脚。固定模式忽略 RX，TX 保持空闲高。
 3. 先验证 Boot 初始指令和常量，再按[系统时序验收](Timing.md#system-timing)完成综合、实现、生成位流和上板。接线和串口参数见[引导规格](UartBoot.md)。另设系统仿真顶层，保留原 `tb_soc` 的默认用例。
 4. 固定该位流，依次下载微程序和系统镜像，验证复位、换程序及错误恢复。现场使用前关闭其他串口工具。按[验收表](SystemValidation.md)记录每次下载的镜像版本与结果。
 

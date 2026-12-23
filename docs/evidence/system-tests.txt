@@ -1,0 +1,51 @@
+tb_hazard_fwd TB PASS (58 checks)
+tb_pipe_regs TB PASS (101 checks)
+tb_top TB PASS (4 CPU configurations)
+tb_alu TB PASS (31 checks)
+tb_branch_resolve TB PASS (27 checks)
+tb_mul_div TB PASS (1415 checks)
+tb_decoder TB PASS (1619 checks)
+tb_regfile TB PASS (154 checks)
+tb_if TB PASS (IF)
+tb_lsu_align TB PASS (40 checks)
+tb_bram TB PASS
+tb_mmio TB PASS (20 checks)
+tb_seg_scan TB PASS (37 checks)
+tb_soc TB PASS (SoC)
+tb_uart TB PASS (UART, 434 clocks/bit)
+tb_csr_file TB PASS (88 checks)
+tb_wb_stage TB PASS (37 checks)
+Passed: 17
+{'PASS': 60, 'SKIP': 2}
+TB PASS frame detected injected PID0 x8 error cycles=1295
+TB PASS guard PID0 sentinel detected, cycles=1055
+TB PASS serial TX full, RX wait, framing, reboot cycles=104722
+TB PASS tasks cycles=99695 traps=87 restored=81 switches=22
+Boot -> PC=0 cycles=154916616 writes=4096
+run blink
+PID 1
+tinyos > run sort
+PID 2
+tinyos > ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 132 12
+1 blink SLEEP 1 0
+2 sort SLEEP 1 0
+tinyos > led 0x1234
+EBUSY
+tinyos > kill 1
+OK
+tinyos > kill 2
+OK
+tinyos > bench switch
+N=64 K=128
+C I C0 CHECK
+86506 60436 290 OK
+86506 60436 290 OK
+86506 60436 290 OK
+86506 60436 290 OK
+86506 60436 290 OK
+cycles/op min median max 675 675 675
+tinyos > Verified 324 worker/Shell round trips
+Boot -> PC=0 cycles=234468901 writes=4096
+PASS UART system, A372/237A/A732, reboot, cycles=234514998 traps=1356 mret=1356

@@ -340,7 +340,9 @@ u_cpu/u_mem/u_mem_wb/mem_wb_rd_reg[3]/C  →  u_imem/rdata_reg_0/ADDRARDADDR[9]
 
 <a id="system-timing"></a>
 
-## 9. UART 与协作式系统的独立验收（待测）
+## 9. UART 与协作式系统的独立验收（2026-12-23 已测）
+
+[实测记录与复现](BoardResults.md)对应 50 MHz 的 `basys3_top`，启用 CSR 和 UART，关闭 M 和动态预测。Vivado 2019.1 布线后 WNS +1.443 ns、WHS +0.032 ns，6273 个建立和保持端点均无违例，DRC 为 0。最差建立路径由 ID/EX 的 CSR 地址到应用 IMEM 使能，数据路径 18.041 ns，其中逻辑 4.690 ns、布线 13.351 ns。内部无未约束最大延迟端点。22 个输入和 28 个输出未设置同步 I/O 延迟，覆盖范围见实测记录。
 
 第 8 节的结果仅适用于排序程序。开启 CSR、增加 Boot 取指选择、IMEM 写窗口和 UART 后，必须重新实现。仅通过 UART 换装内核和任务时无需重建位流，仍需重测软件行为与性能。
 

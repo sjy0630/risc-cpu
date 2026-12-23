@@ -2,7 +2,7 @@
 
 **课程设计规格 · 2026-12-23 · 基线 [d95afa4](https://github.com/sjy0630/risc-cpu/commit/d95afa4b677defccf7a3e2194b13f95a2ab6b99c)**
 
-本次扩展由苏姜禹独立开发。本文描述目标行为。串口引导、内核与 Shell 尚待集成验证，报告中的完成状态以[验收记录](SystemValidation.md)和对应版本的原始证据为准。
+本次扩展由苏姜禹负责，使用 Codex 辅助开发。实现与实板验证见[运行记录](BoardResults.md)。[验收方案](SystemValidation.md)保留完整判据。
 
 ## 1. 演示目标
 
@@ -33,7 +33,7 @@ CPU 在下载阶段和运行阶段复用同一条流水线。下载时，CPU 执
 
 ### 三套配置的界限
 
-| 项目 | 默认求和 | 裸机排序 | 串口系统目标 |
+| 项目 | 默认求和 | 裸机排序 | 串口系统 |
 |---|---|---|---|
 | 程序来源 | [demo.S](../tests/asm/demo.S) 固定 ROM | [sort_demo.c](../tests/c/sort_demo.c) 双镜像 | Boot 固化，内核和应用整包下载 |
 | 复位入口 | 0 | 0 | `0x00010000`，成功后跳到 0 |
@@ -46,7 +46,7 @@ CPU 在下载阶段和运行阶段复用同一条流水线。下载时，CPU 执
 
 ## 2. 这次交付到哪里
 
-系统阶段使用 S1–S6，以区别于原 CPU 的 M0–M4。各项描述的是完成条件，初始状态均为待验证。
+系统阶段使用 S1–S6，以区别于原 CPU 的 M0–M4。各项描述完成条件，实际覆盖范围见[阶段记录](Development.md#system-progress)。
 
 | 阶段 | 交付内容 | 最小可观察结果 |
 |---|---|---|
@@ -63,16 +63,16 @@ S1–S2 可以用只写 LED 的微程序联调。S3–S5 可先将系统镜像�
 
 ## 3. 源文件与构建产物
 
-下表是拟新增或修改的位置。现有可运行命令仍以[裸机程序指南](Programs.md)为准。
+下面列出实际文件。命令见[快速上板](BoardResults.md)和[程序指南](Programs.md)。
 
 | 位置 | 职责及依赖 |
 |---|---|
 | `rtl/soc/` | 增加 UART RX/TX、FIFO、MMIO 寄存器、Boot ROM 与复位控制，在 `soc_top.v` 中接入取指和数据总线 |
 | `fpga/` | 顶层穿透串口信号，配置 50 MHz、CSR、ROM 文件与约束，保留旧模式 |
 | `software/boot/` | `boot_start.S`、`bootloader.c`、`boot.ld`，独立链接，轮询收包，不依赖系统调用 |
-| `software/kernel/` | `start.S`、`trap.S`、`kernel.c`、`syscall.c`、`task.c`、`scheduler.c`、`timer.c`，实现启动和任务状态迁移 |
-| `software/drivers/` | `uart.c`、`gpio.c`、`seg.c`，只暴露非阻塞原语和定宽 MMIO。Boot 与内核各自链接所需部分 |
-| `software/lib/`、`software/include/` | 系统调用封装、共用编号、寄存器偏移、行解析和轻量整数格式化。Boot 不链接 Shell |
+| [software/kernel](../software/kernel) | `start.S`、`trap.S` 和 `kernel.c` 负责启动、陷入、系统调用、轮转、等待与回收 |
+| [设备访问](../software/kernel/kernel.c) | Boot 和内核直接访问 MMIO。应用通过系统调用写外设，Shell 的 `info` 额外只读 GPIO 快照 |
+| [software/include](../software/include) | `abi.h` 共用编号、`apps.h` 调用封装和基准结果定义 |
 | `software/apps/` | `shell.c`、`blink.c`、`sort.c`、`benchmark.c`，入口函数静态登记。`software/link.ld` 定义系统镜像 |
 | `scripts/` | 新增系统构建与下载入口，沿用已有 ELF 拆分规则。主机串口由一个进程独占 |
 | `tb/soc/`、`tests/system/` | 模块级自检与需镜像、串口激励的集成测试分开，避免裸机回归误启动常驻系统 |
@@ -89,7 +89,7 @@ S1–S2 可以用只写 LED 的微程序联调。S3–S5 可先将系统镜像�
 
 | 命令 | 可观察行为和限制 |
 |---|---|
-| `help`、`info` | 列命令或报告实际 ISA 配置、时钟、内存、任务槽和协作式调度方式 |
+| `help`、`info` | 列命令或报告实际 ISA 配置、时钟、内存、任务槽和协作式调度方式。`info` 同时回读 SW、BTN、LED、SEG |
 | `ps` | 逐槽查询，显示 `PID NAME STATE RUNS YIELDS`。计数来自本次运行，空槽不显示 |
 | `run blink`、`run sort` | 从 PID 1–3 取最小可用号，打印 PID。重复启动同一类返回 `EBUSY`。PID 0 固定给 Shell |
 | `kill <pid>` | 十进制 PID，仅终止存在的后台任务。保护 Shell。释放设备，撤销等待，回收槽位 |

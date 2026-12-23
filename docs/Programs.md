@@ -2,7 +2,7 @@
 
 > 第 1–4 节适用于现有裸机代码。串口系统需要两套独立的链接布局和启动入口，见[第 5 节](#system-build)。
 
-以下命令从仓库根目录执行。程序回归使用 [真实 SoC](../rtl/soc/soc_top.v) 的同步 ROM、单端口 RAM 和 MMIO，每个用例单独启动仿真。现有 16 个测试台仍用 [run_sim.py](../scripts/run_sim.py) 运行。
+以下命令从仓库根目录执行。程序回归使用 [真实 SoC](../rtl/soc/soc_top.v) 的同步 ROM、单端口 RAM 和 MMIO，每个用例单独启动仿真。现有 17 个测试台仍用 [run_sim.py](../scripts/run_sim.py) 运行。
 
 ## 1. 从一个 C 程序开始
 
@@ -79,21 +79,21 @@ python3 scripts/run_isa.py --suite random --sim verilator
 
 <a id="system-build"></a>
 
-## 5. Boot 与系统程序的构建约定（待实现）
+## 5. Boot 与系统程序的构建约定
 
 Boot 驻留在位流中。系统镜像把内核、Shell 和所有应用链接在一起。两者分别编译，分别定义 `_start`，不链接裸机测试的 `tests/asm/start.S`。系统启动后由调度器接管，不能在 `main` 返回时执行 EBREAK。
 
-| 构建目标 | 输入与链接规则 | 拟输出的文件 |
+| 构建目标 | 输入与链接规则 | 输出文件 |
 |---|---|---|
 | Boot | `software/boot/boot_start.S`、`bootloader.c`、所需驱动，使用同目录 `boot.ld`。入口 `0x10000`，指令不超过 4 KiB，常量在低 DMEM 前 4 KiB，拒绝非空的已初始化可写段。`.bss` 和向下增长的栈共用 `0x1000–0x1FFF`，栈顶 `0x2000` | `build/boot/boot.elf`、`boot_rom.hex`（1024 字）、`boot_dmem.hex`（4096 字，未用区域补零） |
 | 系统 | `software/kernel/start.S`、`trap.S`、内核、驱动、库及应用，使用 `software/link.ld`。入口为 0，指令不超过 8 KiB，静态数据自 `0x2000` 起，结束地址不大于 `0x2C00`（不含该地址） | `build/system/tinyos.elf`、`imem.hex`（2048 字）、`dmem.hex`（4096 字）。两份 hex 用于预置仿真，下载器读取 ELF |
 
-1. 共用编译选项 `-march=rv32i_zicsr -mabi=ilp32 -Os -ffreestanding -mno-relax -msmall-data-limit=0 -fno-pic -fno-pie -ffunction-sections -fdata-sections -fstack-usage`。链接使用 `-nostdlib -nostartfiles -Wl,--no-relax,--gc-sections,--build-id=none`。两个目标各自输出链接映射与反汇编。
+1. 共用编译选项 `-flto -fno-builtin -march=rv32i_zicsr -mabi=ilp32 -Os -ffreestanding -mno-relax -msmall-data-limit=0 -fno-pic -fno-pie -ffunction-sections -fdata-sections -fstack-usage`。链接使用 `-nostdlib -nostartfiles -Wl,--no-relax,--gc-sections,--build-id=none`。两个目标各自输出链接映射与反汇编。
 2. 链接脚本用 `ENTRY(_start)` 和 `KEEP` 保留入口及必要的汇编段，按 4 字节对齐指令和清零区。将只读数据放在各自 DMEM。用符号标出各栈上下界和哨兵位置，栈不生成可分配 ELF 段。检查所有可分配段，拒绝地址重叠、越界和意外的孤立段。
 3. 检查未定义符号、反汇编和 `.su` 栈使用报告。禁止生成依赖 M 扩展或压缩扩展的指令。检查变量乘除、结构体复制和格式化是否引入未链接的运行库函数。沿最深调用路径累加栈占用，并核对[陷阱帧与哨兵预算](Kernel.md)。
-4. Boot 专用导出器把取指地址减 `0x10000` 后写 ROM 文件，常量按字节地址写入 DMEM。系统目标可复用 [images](../scripts/build_program.py) 的 ELF32 小端检查，另加 `0x2C00` 的严格数据上界。只下载 `rom + ram[0x2000:0x4000]`，保留 Boot 的常量和栈。载荷格式和测试向量见[下载协议](UartBoot.md)。
+4. Boot 专用导出器把取指地址减 `0x10000` 后写 ROM 文件，常量按字节地址写入 DMEM。系统目标沿用裸机 ELF32 小端和双镜像约定，独立检查段名、属性、尺寸及指令编码，另加 `0x2C00` 的严格数据上界。只下载 `rom + ram[0x2000:0x4000]`，保留 Boot 的常量和栈。载荷格式和测试向量见[下载协议](UartBoot.md)。
 
-以下是规划的命令接口，脚本尚未加入基线。目标环境沿用第 1 节交叉工具链。下载端另需 Python 和 pySerial，串口名按实机替换。首次使用时先构建两套产物，按[系统工程配置](Workflow.md#system-project)生成并烧录位流，再运行下载命令。
+[构建](../scripts/build_system.py)与[下载](../scripts/download.py)入口如下。目标环境沿用第 1 节交叉工具链。下载端另需 Python 和 pySerial，串口名按实机替换。首次使用时先构建两套产物，按[系统工程配置](Workflow.md#system-project)生成并烧录位流，再运行下载命令。
 
 ```sh
 python3 scripts/build_system.py
