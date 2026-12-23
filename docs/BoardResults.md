@@ -4,7 +4,7 @@
 
 ## TinyOS Live 在线加载实测 · 2026-12-23
 
-实验分支 `experiment/tinyos-live-c` 基于[课程版 722fc71](https://github.com/sjy0630/risc-cpu/commit/722fc718b5426a69dfaee06edc43c91980b0ab5f)。首次运行请看[从拉取代码到启动 Shell](LiveC.md#deploy)。报告引用可按下表对应，详细命令和板端计数见[复现与验证](LiveC.md#results)。
+[TinyOS Live 实测版本 51f2e75](https://github.com/sjy0630/risc-cpu/commit/51f2e750704f0b9d16a2904ed2aac3e1ee51d7c9) 已合入 `main`，基于[课程版 722fc71](https://github.com/sjy0630/risc-cpu/commit/722fc718b5426a69dfaee06edc43c91980b0ab5f)。首次运行请看[从拉取代码到启动 Shell](LiveC.md#deploy)。报告引用可按下表对应，详细命令和板端计数见[复现与验证](LiveC.md#results)。
 
 | 版本 | 如何换程序 | 实板场景与依据 |
 | --- | --- | --- |

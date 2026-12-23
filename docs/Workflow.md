@@ -1,6 +1,6 @@
 # FPGA 工程与三人 Git 协作指南
 
-> 复现运行时加载请使用 `experiment/tinyos-live-c` 和[分支部署步骤](LiveC.md#deploy)。下方默认工程的固定镜像选项不能启动 TinyOS Live。
+> 复现运行时加载请使用 `main` 和[部署步骤](LiveC.md#deploy)。下方默认工程的固定镜像选项不能启动 TinyOS Live。
 
 ## 1. 统一开发环境
 
@@ -19,7 +19,7 @@ git clone https://github.com/sjy0630/risc-cpu.git
 cd risc-cpu
 ```
 
-已有 clone 的成员无需重新 clone，只需在当前仓库执行 `git pull --ff-only`（先提交或妥善保存本地改动）。
+已有仓库的成员请先保存本地改动。在 `main` 上执行 `git pull --ff-only origin main`。若之前仅克隆旧分支，见[切换到主线](LiveC.md#deploy)。
 
 打开 Vivado，先关闭旧工程，在 Tcl Console 执行（替换为你的真实路径）：
 

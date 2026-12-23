@@ -6,7 +6,7 @@
 
 ## TinyOS Live · 在运行中的系统里加载 C 应用
 
-本分支 `experiment/tinyos-live-c` 基于[课程版 722fc71](https://github.com/sjy0630/risc-cpu/commit/722fc718b5426a69dfaee06edc43c91980b0ab5f)。电脑用 RISC-V GCC 编译本地 C 文件，运行中的 TinyOS 经 UART 加载机器码并分配 PID，板上 CPU 执行后将 `main` 的返回值送回终端。换新程序时可以保留 `blink` 和 `sort`。最多同时运行一个外部应用，代码上限 4 KiB，静态数据上限 2 KiB。
+当前 `main` 包含 [TinyOS Live](https://github.com/sjy0630/risc-cpu/commit/51f2e750704f0b9d16a2904ed2aac3e1ee51d7c9)，基于[课程版 722fc71](https://github.com/sjy0630/risc-cpu/commit/722fc718b5426a69dfaee06edc43c91980b0ab5f)。电脑用 RISC-V GCC 编译本地 C 文件，运行中的 TinyOS 经 UART 加载机器码并分配 PID，板上 CPU 执行后将 `main` 的返回值送回终端。换新程序时可以保留 `blink` 和 `sort`。最多同时运行一个外部应用，代码上限 4 KiB，静态数据上限 2 KiB。
 
 | 需要做什么 | 从这里开始 |
 | --- | --- |
@@ -19,7 +19,7 @@
 
 ## 课程版基线与内置任务
 
-以下素数统计及旧版资源数据对应课程版。请按上表单独引用本分支的验收结果。
+以下素数统计及旧版资源数据对应课程版。请按上表单独引用TinyOS Live 的验收结果。
 
 在 Basys3 上通过 UART 下载内核与应用镜像。TinyOS 支持前台计算、后台素数统计、跑马灯、LED 闪烁、拨码排序和四项性能基准。内核采用 M 态协作式轮转，提供 4 个任务槽。见[新版应用演示与板端数据](docs/BoardResults.md#os-apps)。
 

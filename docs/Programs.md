@@ -81,7 +81,7 @@ python3 scripts/run_isa.py --suite random --sim verilator
 
 ## 5. Boot 与系统程序的构建约定
 
-本分支的三种入口见下表。编写或替换外部 C 程序请直接使用[在线加载流程](LiveC.md#deploy)。
+主线的三种入口见下表。编写或替换外部 C 程序请直接使用[在线加载流程](LiveC.md#deploy)。
 
 | 触发时机 | 对象与生成方法 | 串口协议 |
 | --- | --- | --- |

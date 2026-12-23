@@ -58,7 +58,7 @@ S1–S2 可先用独立微程序，S3–S5 可先预置系统镜像进行仿真�
 
 ## 3. 当前验证进度
 
-**TinyOS Live 分支已完成电脑交叉编译、运行时加载和板端任务验证。** 写报告时，硬件部分可引用[写窗与取指互斥](Interface.md#live-interface)和[资源增量](Timing.md#live-timing)，软件部分可引用[装载、调度与返回值](LiveC.md#protocol)，实验部分可引用[四任务实测与异常恢复](BoardResults.md#live-results)。下文的课程版里程碑沿用原记录。
+**主线中的 TinyOS Live 已完成电脑交叉编译、运行时加载和板端任务验证。** 写报告时，硬件部分可引用[写窗与取指互斥](Interface.md#live-interface)和[资源增量](Timing.md#live-timing)，软件部分可引用[装载、调度与返回值](LiveC.md#protocol)，实验部分可引用[四任务实测与异常恢复](BoardResults.md#live-results)。下文的课程版里程碑沿用原记录。
 
 | 项目 | 已有记录 | 后续工作 |
 |---|---|---|

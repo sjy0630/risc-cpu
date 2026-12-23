@@ -4,7 +4,7 @@
 
 用电脑编辑 C 源文件并交叉编译。自研 CPU 在 TinyOS 下执行原生 RV32I 指令。程序返回时，Shell 打印带 PID 的有符号十进制结果。每次更换应用都可保留操作系统和其他后台任务。
 
-首次上板先按[分支和环境准备](#deploy)操作。报告可引用[架构与实验结论](BoardResults.md#live-results)、[时序及资源对照](Timing.md#live-timing)和[实板日志](evidence/live-board.txt)。内置任务和在线应用共用同一个协作式调度器。
+首次上板先按[源码和环境准备](#deploy)操作。报告可引用[架构与实验结论](BoardResults.md#live-results)、[时序及资源对照](Timing.md#live-timing)和[实板日志](evidence/live-board.txt)。内置任务和在线应用共用同一个协作式调度器。
 
 ## 两分钟演示
 
@@ -51,17 +51,26 @@ int main(void)
 
 ## 首次部署和复现
 
-### 1. 取出实验版源码
+### 1. 获取主线源码
 
-使用 `experiment/tinyos-live-c` 分支。下面的命令创建独立工作目录，已有课程工程可以原样保留。后续命令都在新目录的根路径执行。
+TinyOS Live 已合入 `main`。下面的命令创建独立工作目录，已有课程工程可以原样保留。后续命令都在新目录的根路径执行。
 
 ```sh
-git clone --branch experiment/tinyos-live-c --single-branch https://github.com/sjy0630/risc-cpu.git risc-cpu-live
+git clone --branch main https://github.com/sjy0630/risc-cpu.git risc-cpu-live
 cd risc-cpu-live
 git rev-parse HEAD
 ```
 
-已有本地仓库的队友也可执行 `git fetch origin experiment/tinyos-live-c`，再执行 `git worktree add --detach ../risc-cpu-live FETCH_HEAD`。目标目录须尚未使用。旧位流没有独立的程序区，必须从本分支重建。仓库不含生成的位流、ELF 或工具链。
+已有仓库且当前在 `main` 时，保存本地改动后执行 `git pull --ff-only origin main`。如果之前只克隆了旧分支，可在原仓库执行下面的命令。第一行让之后的拉取覆盖全部远端分支，保留本地分支和提交。
+
+```sh
+git remote set-branches origin '*'
+git fetch origin --prune
+git switch main
+git pull --ff-only origin main
+```
+
+若本地有未提交的改动，先保存再切换。遇到分叉时检查本地提交，避免覆盖本地工作。旧位流没有独立的程序区，请用当前主线源码重建。仓库不含生成的位流、ELF 或工具链。
 
 ### 2. 编译固件与应用
 
@@ -116,7 +125,7 @@ Linux 主机有串口访问权限时，可安装 `python3-serial` 后执行 `pyt
 | 现象 | 检查或恢复操作 |
 | --- | --- |
 | 串口打开失败 | 关闭占用同一端口的监视器。在当前终端中直接用 `Ctrl+L`，另开命令行前先按 `Ctrl+]` 断开。 |
-| `Ctrl+L` 无反应 | 使用本分支的 `uart.cmd` 或 `download.py` 终端，按回车取得空提示符。普通串口助手不会处理这个快捷键。 |
+| `Ctrl+L` 无反应 | 使用当前主线的 `uart.cmd` 或 `download.py` 终端，按回车取得空提示符。普通串口助手不会处理这个快捷键。 |
 | `load` 返回 `EBUSY` | 输入 `ps`。等原 app 结束或按实际 PID 执行 `kill`，再加载。 |
 | `EIO`，随后 `run app` 返回 `EINVAL` | 已进入接收模式但未收齐有效帧。等待提示符后重发整个包。 |
 | `ENOSPC` | 四槽已满。先结束一个后台任务，再执行 `run app`。 |
