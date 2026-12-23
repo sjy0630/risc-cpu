@@ -1,0 +1,40 @@
+TinyOS Live / Basys3 / 2026-12-23
+Selected lines from the routed implementation and JTAG programming logs.
+Source paths are relative to build/. Machine-specific names and paths omitted.
+
+[reports/clocks.rpt]
+| Tool Version : Vivado v.2019.1 (win64) Build 2552052 Fri May 24 14:49:42 MDT 2019
+| Design       : basys3_top
+| Device       : 7a35t-cpg236
+Clock    Period(ns)  Waveform(ns)    Attributes  Sources
+clk_raw  20.000      {0.000 10.000}  P,G,A       {u_mmcm/CLKOUT0}
+
+[reports/timing.rpt]
+    WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)      THS(ns)  THS Failing Endpoints  THS Total Endpoints     WPWS(ns)     TPWS(ns)  TPWS Failing Endpoints  TPWS Total Endpoints
+      1.642        0.000                      0                 6392        0.035        0.000                      0                 6392        3.000        0.000                       0                  2258
+All user specified timing constraints are met.
+Slack (MET) :             1.642ns  (required time - arrival time)
+  Source:                 u_soc/u_cpu/u_ex/u_ex_mem/ex_mem_rd_reg[1]/C
+  Destination:            u_soc/g_boot.u_rom/rdata_reg/ENARDEN
+  Data Path Delay:        17.829ns  (logic 4.142ns (23.231%)  route 13.687ns (76.769%))
+
+[reports/checks.rpt]
+ There are 0 register/latch pins with no clock.
+ There are 0 pins that are not constrained for maximum delay.
+ There are 22 input ports with no input delay specified. (HIGH)
+ There are 28 ports with no output delay specified. (HIGH)
+ There are 0 combinational loops in the design.
+
+[reports/resources.rpt]
+|          Site Type         | Used | Fixed | Available | Util% |
+| Slice LUTs                 | 2590 |     0 |     20800 | 12.45 |
+| Slice Registers            | 2201 |     0 |     41600 |  5.29 |
+| Block RAM Tile    |   10 |     0 |        50 | 20.00 |
+| DSPs      |    0 |     0 |        90 |  0.00 |
+
+[reports/drc.rpt]
+| Design State : Fully Routed
+             Violations found: 0
+
+[uart-program.log]
+PROGRAMMED xc7a35t_0 DONE=1

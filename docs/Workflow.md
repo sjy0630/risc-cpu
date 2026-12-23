@@ -1,5 +1,7 @@
 # FPGA 工程与三人 Git 协作指南
 
+> 复现运行时加载请使用 `experiment/tinyos-live-c` 和[分支部署步骤](LiveC.md#deploy)。下方默认工程的固定镜像选项不能启动 TinyOS Live。
+
 ## 1. 统一开发环境
 
 - 板卡：Digilent Basys3，器件 `xc7a35tcpg236-1`，板载输入时钟 100 MHz。

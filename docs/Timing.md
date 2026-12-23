@@ -1,5 +1,7 @@
 # Timing — 时序收敛记录与 50 MHz 时钟方案
 
+> 新版独立程序区的实测数据见[第 10 节](#live-timing)。
+
 > 本文记录 [eb2abef](https://github.com/sjy0630/risc-cpu/commit/eb2abefdb1b890de7c24fd88a62b261cc15d5b63) 的 100 MHz 实现结果：默认配置达到 WNS **+0.406 ns**。
 > **2026-12-20 更新**　接入双镜像排序程序后，100 MHz 直连 `soc_top` 不收敛（WNS **−3.867 ns**）。改用 50 MHz `basys3_top` 后 WNS 为 **+4.038 ns**，已生成位流，详见[第 8 节](#sort-timing)。串口系统的独立验收见[第 9 节](#system-timing)。
 > 变更文件：[ex_stage.v](../rtl/ex_stage/ex_stage.v)、[cpu_top.v](../rtl/core/cpu_top.v)、[soc_top.v](../rtl/soc/soc_top.v)、[mmio.v](../rtl/soc/mmio.v)、[tb_mmio.v](../tb/soc/tb_mmio.v)。
@@ -217,7 +219,7 @@ Load 的 `dmem_addr` 来自 EX 级组合逻辑（即上面的 ALU 输出），�
 | `mmio` | `wr_addr[31:0]` | 输入（新增） | 写译码地址（EX/MEM 寄存的 Store 地址） |
 | `mmio` | `hit` | 输出（语义变） | 现在表示 `wr_addr` 的命中；`soc_top` 中不再使用 |
 
-> 两个新端口和 `hit` 的语义见 [Interface.md](Interface.md) §6.2 / §6.3。
+> 两个新端口和 `hit` 的语义见 [Interface.md](Interface.md) `6.2 / `6.3。
 
 ## 4. 等价性说明
 
@@ -319,7 +321,7 @@ u_cpu/u_mem/u_mem_wb/mem_wb_rd_reg[3]/C  →  u_imem/rdata_reg_0/ADDRARDADDR[9]
 
 即 WB 阶段寄存器 → 写回旁路 / 前递 → 分支比较与重定向 → 取指地址（`u_imem` ROM 地址）。两次本地实现（12/19 备份工程 `build/vivado_bak_20261209`、`build/vivado_bak_20261219`）结果一致。
 
-> **与 §5.2 的区别**：§5.2 的 WNS **+0.406 ns** 是 `eb2abef` 的默认配置（单镜像 `tests/mem/prog.hex`，`ENABLE_FORWARDING=1, BPU_MODE=0, ENABLE_M=0, ENABLE_CSR=0`）结果，仍作为访存优化本身的记录保留。双镜像 / 自定义程序把 IMEM 换成 `rom_sp` 并改变了网表与布局布线结果，**100 MHz 的 +0.406 ns 结论不能直接沿用到当前双镜像版本**。
+> **与 `5.2 的区别**：`5.2 的 WNS **+0.406 ns** 是 `eb2abef` 的默认配置（单镜像 `tests/mem/prog.hex`，`ENABLE_FORWARDING=1, BPU_MODE=0, ENABLE_M=0, ENABLE_CSR=0`）结果，仍作为访存优化本身的记录保留。双镜像 / 自定义程序把 IMEM 换成 `rom_sp` 并改变了网表与布局布线结果，**100 MHz 的 +0.406 ns 结论不能直接沿用到当前双镜像版本**。
 
 ### 8.2 计划：后续统一采用 50 MHz（`basys3_top`）
 
@@ -340,7 +342,7 @@ u_cpu/u_mem/u_mem_wb/mem_wb_rd_reg[3]/C  →  u_imem/rdata_reg_0/ADDRARDADDR[9]
 
 <a id="system-timing"></a>
 
-## 9. UART 与协作式系统的独立验收（2026-12-23 已测）
+## 9. 课程版 UART 与协作式系统的独立验收（2026-12-23 已测）
 
 [实测记录与复现](BoardResults.md)对应 50 MHz 的 `basys3_top`，启用 CSR 和 UART，关闭 M 和动态预测。Vivado 2019.1 布线后 WNS +1.443 ns、WHS +0.032 ns，6273 个建立和保持端点均无违例，DRC 为 0。最差建立路径由 ID/EX 的 CSR 地址到应用 IMEM 使能，数据路径 18.041 ns，其中逻辑 4.690 ns、布线 13.351 ns。内部无未约束最大延迟端点。22 个输入和 28 个输出未设置同步 I/O 延迟，覆盖范围见实测记录。
 
@@ -350,3 +352,26 @@ u_cpu/u_mem/u_mem_wb/mem_wb_rd_reg[3]/C  →  u_imem/rdata_reg_0/ADDRARDADDR[9]
 - 用 `check_timing`、`report_cdc` 和 XDC 检查时钟覆盖及异步输入同步链。RX 首级同步器的异步路径单独核对，后级同步器以及计数、FIFO、MMIO 逻辑仍须进行同步时序分析。UART 位周期用时钟使能生成。
 - 归档 `report_timing_summary`、`report_utilization` 和 `report_drc`。通过条件为 WNS、WHS 均非负，TNS、THS 均为零，无未解释的未约束路径或 DRC 违例。记录最差路径起终点、逻辑与布线延迟，重点检查取指选择、数据读复用和 CSR 重定向。
 - 在[报告模板](SystemValidation.md)填入 LUT、FF、BRAM、DSP、时序及实板日志。若比较资源增量，需使用相同器件、工具版本和实现设置。时序通过与串口持续收包通过分别验收。
+
+<a id="live-timing"></a>
+
+## 10. TinyOS Live 的布线结果与资源对照
+
+两次实现均为 Basys3、XC7A35T、Vivado 2019.1、50 MHz。课程版见[第 9 节](#system-timing)，Live 数据取自[配套 Vivado 报告摘录](evidence/live-implementation.txt)。下表反映两套完整设计的差异。
+
+| 指标 | 课程版 | TinyOS Live | 变化 |
+| --- | ---: | ---: | ---: |
+| 系统指令 RAM | 8 KiB | 16 KiB | +8 KiB |
+| 运行时独立指令 RAM | 0 | 4 KiB | +4 KiB |
+| 数据 RAM | 16 KiB | 16 KiB | 0 |
+| Slice LUT | 2558 | 2590 | +32 |
+| Slice Register | 2198 | 2201 | +3 |
+| Block RAM Tile | 7 | 10 | +3 |
+| DSP | 0 | 0 | 0 |
+| WNS | +1.443 ns | +1.642 ns | +0.199 ns |
+| WHS | +0.032 ns | +0.035 ns | +0.003 ns |
+| TNS / THS | 0 / 0 | 0 / 0 | 0 / 0 |
+
+Live 版最差建立路径从 EX/MEM 的 `ex_mem_rd_reg[1]` 到 Boot ROM 的使能端，数据路径延迟 17.829 ns，逻辑 4.142 ns，布线 13.687 ns。建立与保持各检查 6,392 个端点，违例均为 0，布线后 DRC 违规数为 0。新旧最差路径不同，裕量差值不代表程序吞吐率提高。
+
+`check_timing` 报告 0 个缺少时钟的寄存器或锁存器引脚，0 个未约束最大延迟的引脚。另有 22 个输入与 28 个输出没有设置 I/O 延迟。上述结果描述已约束的时序路径，外部接口的功能通过[串口引脚仿真和实板验收](LiveC.md#results)单独验证。

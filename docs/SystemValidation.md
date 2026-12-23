@@ -1,5 +1,17 @@
 # 系统扩展验收与实验报告同步
 
+> 本页下方原有验收表对应课程版。Live 分支的配套操作见[部署与复测](LiveC.md#deploy)。
+
+## 在线程序验收补充
+
+| 检查项 | 本次观测 | 复核入口 |
+| --- | --- | --- |
+| 固件与应用重建 | 干净目录重建，Boot 两份 hex、系统两份 hex 及 sum.app 与上板构建一致 | [构建命令](LiveC.md#deploy) |
+| 主机与内核 | Ubuntu 上 29 项主机测试、4 组内核测试通过 | [命令和覆盖范围](LiveC.md#results) |
+| 引脚级 RTL | 337,270,668 周期，12,016 次 trap 和 MRET，包含坏包、热加载、复位、旧格式兼容 | [仿真输出](evidence/live-sim.txt) |
+| 实板 | 运行中更换程序、状态复原、四任务推进、拒绝覆盖、超时恢复、满包传输 | [实板日志](evidence/live-board.txt)、[结论](BoardResults.md#live-results) |
+| 布线 | 50 MHz，WNS +1.642 ns，WHS +0.035 ns，DRC 无违规 | [时序约束覆盖范围](Timing.md#live-timing) |
+
 > **当前状态**　[实测与复现](BoardResults.md)按镜像和验证方式列出结果。手工确认了按键排序、LED 闪烁、两种 Rider、异步输入行恢复和百万范围素数统计后的任务回收。下表还包括设计验收用例，实际覆盖以记录为准。
 
 [设计总览](System.md) · [引导](UartBoot.md) · [内核](Kernel.md) · [时序](Timing.md)

@@ -1,5 +1,9 @@
 # UART 下载与 Bootloader 设计规格
 
+**Live 版有两层串口协议。** Boot 的 `READY` 接收 RV01 或 RV02，前者装入 8 KiB 指令，后者装入 16 KiB 指令。两者的数据段均为 8 KiB，CRC32 覆盖帧头和负载，校验字在帧尾。系统接管后，Shell 的 `APP READY` 才允许主机发送 AP01，CRC32 位于包头且只覆盖应用负载。`APP OK` 表示校验和安装完成，用户随后执行 `run app`。两种握手不能混用。详见[操作流程](LiveC.md#deploy)和[AP01 布局](LiveC.md#protocol)。
+
+> 以下主体保留[课程版 722fc71](https://github.com/sjy0630/risc-cpu/tree/722fc718b5426a69dfaee06edc43c91980b0ab5f)的设计与验收记录。
+
 [系统总览](System.md) · [内核与任务](Kernel.md) · [验证与验收](SystemValidation.md)
 
 本文对应[串口硬件](../rtl/soc/uart_mmio.v)、[Boot 固件](../software/boot/bootloader.c)与[主机工具](../scripts/download.py)。板端实测与仿真覆盖见[复现记录](BoardResults.md)。

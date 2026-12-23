@@ -13,18 +13,20 @@ from download import ACK, NAK, READY, download, frame_from_elf, frame_from_image
 
 
 def minimal_elf(*, entry=0, data_addr=0x2000, data_name=b".data", flags=0,
-                code=0x0000006F, ram_flags=3, ram_type=1):
-    """An executable with one instruction and a single initialized data word."""
+                code=0x0000006F, ram_flags=3, ram_type=1, text_size=4):
+    """An executable with repeated instructions and one initialized data word."""
     ident = b"\x7fELF\x01\x01\x01" + bytes(9)
     names = b"\0.text\0" + data_name + b"\0.shstrtab\0"
     header = ident + struct.pack("<HHIIIIIHHHHHH", 2, 243, 1, entry, 0, 52, flags,
                                  52, 0, 0, 40, 4, 3)
     offset = len(header) + 4 * 40
-    text = struct.pack("<10I", 1, 1, 6, entry, offset, 4, 0, 0, 4, 0)
-    data = struct.pack("<10I", 7, ram_type, ram_flags, data_addr, offset + 4, 4, 0, 0, 4, 0)
-    tab = struct.pack("<10I", names.index(b".shstrtab"), 3, 0, 0, offset + 8, len(names),
+    text = struct.pack("<10I", 1, 1, 6, entry, offset, text_size, 0, 0, 4, 0)
+    offset += text_size
+    data = struct.pack("<10I", 7, ram_type, ram_flags, data_addr, offset, 4, 0, 0, 4, 0)
+    tab = struct.pack("<10I", names.index(b".shstrtab"), 3, 0, 0, offset + 4, len(names),
                       0, 0, 1, 0)
-    return header + bytes(40) + text + data + tab + struct.pack("<II", code, 0x12345678) + names
+    sequence = struct.pack("<I", code) * (text_size // 4)
+    return header + bytes(40) + text + data + tab + sequence + struct.pack("<I", 0x12345678) + names
 
 
 class FakePort:
@@ -49,6 +51,22 @@ class FakePort:
 
 
 class ImageTests(unittest.TestCase):
+    def test_imem_limits_and_harvard_overlap(self):
+        self.assertEqual(frame_from_elf(minimal_elf(text_size=8192))[:4], b"RV01")
+        for size in (8196, 16384):
+            frame = frame_from_elf(minimal_elf(text_size=size))
+            self.assertEqual(len(frame), 24592)
+            self.assertEqual(frame[:12], struct.pack("<4sII", b"RV02", 16384, 8192))
+            # Both physical memories use address 0x2000, with different values.
+            self.assertEqual(frame[8204:8208], struct.pack("<I", 0x6f))
+            self.assertEqual(frame[16396:16400], struct.pack("<I", 0x12345678))
+            self.assertEqual(frame[16400:-4], bytes(8188))
+            self.assertEqual(frame[-4:], struct.pack("<I", zlib.crc32(frame[:-4])))
+        with self.assertRaises(ValueError):
+            frame_from_elf(minimal_elf(text_size=16388))
+        with self.assertRaises(ValueError):
+            build_system._images(minimal_elf(entry=0x10000, text_size=4100), boot=True)
+
     def test_elf_addressing_and_padding(self):
         frame = frame_from_elf(minimal_elf())
         self.assertEqual(frame[:12], bytes.fromhex("52 56 30 31 00 20 00 00 00 20 00 00"))
@@ -97,6 +115,22 @@ class ImageTests(unittest.TestCase):
 
 class ProtocolTests(unittest.TestCase):
     frame = led_test_frame()
+
+    def test_rv02_download_and_version_length_mismatches(self):
+        extended = frame_from_elf(minimal_elf(text_size=16384))
+        port = FakePort(READY + ACK + b"next")
+        self.assertEqual(download(port, extended), 1)
+        self.assertEqual(port.outgoing, extended)
+        self.assertEqual(port.incoming, b"next")
+        for src, other in ((extended, self.frame), (self.frame, extended)):
+            for left, right in ((0, 4), (4, 8), (0, 12)):
+                body = bytearray(src[:-4])
+                body[left:right] = other[left:right]
+                # Valid CRC must not mask a wrong version, length or payload size.
+                port = FakePort(READY + ACK)
+                with self.assertRaises(ValueError):
+                    download(port, body + struct.pack("<I", zlib.crc32(body)))
+                self.assertEqual(port.outgoing, b"")
 
     def test_repeated_prompt_short_writes_and_console_boundary(self):
         prompt = b"TinyOS\r\n> "

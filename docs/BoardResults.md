@@ -1,5 +1,33 @@
 # Basys3 串口系统实测与复现
 
+<a id="live-results"></a>
+
+## TinyOS Live 在线加载实测 · 2026-12-23
+
+实验分支 `experiment/tinyos-live-c` 基于[课程版 722fc71](https://github.com/sjy0630/risc-cpu/commit/722fc718b5426a69dfaee06edc43c91980b0ab5f)。首次运行请看[从拉取代码到启动 Shell](LiveC.md#deploy)。报告引用可按下表对应，详细命令和板端计数见[复现与验证](LiveC.md#results)。
+
+| 版本 | 如何换程序 | 实板场景与依据 |
+| --- | --- | --- |
+| 课程版 RV01，系统 CRC `83F713EB` | `run` 选择已静态链接的任务。换成新的整机镜像需要回到 Boot。 | Shell、blink、sort、prime。`run prime 1000000` 最终返回 78498，见[课程版人工记录](evidence/four-tasks.txt)。 |
+| Live 版 RV02，系统 CRC `B62E68B0` | 首次启动系统后，用 AP01 单独传入一个程序，再执行 `run app`。可重复运行，换包时无需重启 OS。 | Shell、blink、sort、app。用 `wait.c` 观察任务交替推进，终止后可重新加载，见[自动验收日志](evidence/live-board.txt)。 |
+
+### 可直接用于报告的实验结论
+
+在 Basys3 的 50 MHz 单核五级流水线 CPU 上，TinyOS 通过独立的 4 KiB 指令区接收电脑交叉编译的 C 程序。校验成功后，内核按普通任务分配栈和 PID，从 `0x4000` 进入 `main`。以 `sum.c` 为例，64 B 的机器码封装成 80 B 的串口帧，连续两次运行都返回 55。加载 `wait.c` 后，PID 3 主动让出 CPU，两次 `ps` 之间其 YIELDS 由 1,321 增至 41,928，blink 和 sort 的 RUNS 分别增加 1 和 64。其间 Shell 仍能执行矩阵乘法。`kill 3` 后只剩原来的三个任务，下一次下载和运行成功。该实验验证了单核协作式调度与运行时换装程序。系统仅有一个外部应用槽，四任务包含 Shell 和两项内置后台任务。
+
+### 报告配图与数据来源
+
+| 主题 | 操作与观测 | 报告引用 |
+| --- | --- | --- |
+| 运行时加载 | 在空提示符按 `Ctrl+L` 选 `software/live/sum.c`，看到 `APP OK` 后运行。示例 `state.c` 修改全局变量，重跑仍为 42。 | [加载与数据恢复](LiveC.md#protocol)、[板端结果与主机标注](evidence/live-board.txt) |
+| 资源互斥和异常恢复 | 运行中的 app 拒绝覆盖和重复启动，均为 `EBUSY`。损坏的 CRC 和接收超时各返回一次 `EIO`，之后 `fib 30` 返回 832040。 | [验收脚本](../scripts/check_live.py)、[异常路径及恢复](LiveC.md#results) |
+| 调度与计算 | 实板四任务下 `matmul` 输出 `19 22 / 43 50` 和 977 周期。引脚级仿真中同一默认输入为 921 周期。两者运行条件不同，差值不能直接作为一次任务切换开销。 | [实板验收](evidence/live-board.txt)、[仿真日志](evidence/live-sim.txt) |
+| 资源和时序 | 对比同一器件上两次 50 MHz 实现，列出指令容量、LUT、FF、BRAM、WNS 与 WHS。 | [实现对照和时序约束范围](Timing.md#live-timing)、[Vivado 摘录](evidence/live-implementation.txt) |
+
+## 课程版验证记录
+
+以下第 1 节起为课程版历史数据。重跑该版请使用上表对应的源码版本和位流。Live 的镜像、脚本和资源占用见上方独立记录。
+
 2026-12-23 在 Basys3（XC7A35T）上完成三轮验证。第一轮用 [6a0a307](https://github.com/sjy0630/risc-cpu/commit/6a0a3079e274bb7b148391f6836aabb0e86695b3) 的硬件、Boot 和 TinyOS 做自动验收。第二轮保留同一份位流，手动验证多任务、外设互斥和性能，再经 UART 换成 Rider 裸机程序，最后重新下载 TinyOS。第三轮用[新版内置应用镜像](#os-apps)验证四槽并发、任务结束通知和 OS 内 Rider。断电重连后用 JTAG 重新配置同一份位流，再用串口下载新版 TinyOS，完成[四任务人工复测](#four-tasks)。全程未写 Flash。
 
 [自动验收日志](evidence/uart-session.txt)保留主机相对时间。[人工操作与串口回显摘录](evidence/rider-session.txt)区分目视观察、主机提示和板端回复。[仿真结果摘录](evidence/system-tests.txt)含模块、内核及引脚级测试。另见[设计总览](System.md)、[完整验收步骤](SystemValidation.md)。
