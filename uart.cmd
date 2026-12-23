@@ -1,5 +1,6 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
+set "APP_FILE=%~f3"
 pushd "%~dp0" || exit /b 1
 set "PYTHONPATH=%CD%\build\host;%PYTHONPATH%"
 set "PORT=%~1"
@@ -28,19 +29,27 @@ if /i "%MODE%"=="check" (
     "%PY%" %PY_OPT% scripts\download.py --port "%PORT%" build\system\tinyos.elf
 ) else if /i "%MODE%"=="rider" (
     "%PY%" %PY_OPT% scripts\download.py --port "%PORT%" build\rider\rider.elf
+) else if /i "%MODE%"=="load" (
+    if not defined APP_FILE (
+        echo Usage: uart.cmd COM12 load path\to\example.c or path\to\example.app
+        set "RC=2"
+        goto finish
+    )
+    "%PY%" %PY_OPT% scripts\download.py --port "%PORT%" --load "%APP_FILE%"
 ) else if /i "%MODE%"=="attach" (
     echo TinyOS: press Enter. Rider: press ? for status. Ctrl+] disconnects.
+    echo Ctrl+L at an empty TinyOS prompt loads a local .c or .app file.
     echo At READY, disconnect and run uart.cmd %PORT% download for TinyOS or uart.cmd %PORT% rider for Rider.
     "%PY%" %PY_OPT% scripts\download.py --port "%PORT%" --attach
 ) else (
-    echo Usage: uart.cmd [port] [attach^|download^|rider^|check]
+    echo Usage: uart.cmd [port] [attach^|download^|rider^|check^|load FILE]
     set "RC=2"
     goto finish
 )
 set "RC=%ERRORLEVEL%"
 :finish
 popd
-if /i not "%MODE%"=="check" if not "%RC%"=="0" pause
+if /i not "%MODE%"=="check" if /i not "%MODE%"=="load" if not "%RC%"=="0" pause
 exit /b %RC%
 
 :probe

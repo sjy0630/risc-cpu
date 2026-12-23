@@ -81,6 +81,18 @@ python3 scripts/run_isa.py --suite random --sim verilator
 
 ## 5. Boot 与系统程序的构建约定
 
+本分支的三种入口见下表。编写或替换外部 C 程序请直接使用[在线加载流程](LiveC.md#deploy)。
+
+| 触发时机 | 对象与生成方法 | 串口协议 |
+| --- | --- | --- |
+| 首次启动或复位后 | `python3 scripts/build_system.py` 生成 Boot 和 TinyOS Live。当前系统指令 RAM 4096 字，数据 RAM 4096 字。 | Boot 收 RV02，16 KiB 指令加 8 KiB 数据，含首尾字段共 24,592 B。 |
+| 在 TinyOS 内换应用 | `python3 scripts/build_app.py software/live/sum.c --out build/sum.app`。采用 `-march=rv32i -mabi=ilp32`，`ENTRY(main)`，入口 PC `0x4000`。 | Shell 收 AP01，含指令和初始数据。`run app` 启动执行，保留 OS。 |
+| 切换为独立裸机镜像 | `python3 scripts/build_rider.py`。在 Shell 执行 `reboot` 后下载。 | Boot 收 RV01，共 16,400 B，原任务结束。 |
+
+### 课程版构建记录
+
+下表及其后面的 8 KiB 指令上限、`83F713EB` 镜像和构建参数对应[课程版源码](https://github.com/sjy0630/risc-cpu/tree/722fc718b5426a69dfaee06edc43c91980b0ab5f)。
+
 Boot 驻留在位流中。主机每次下载一份完整镜像。TinyOS 将内核、Shell 和五个后台入口静态链接在一起，`run rider` 直接启动[内置任务](../software/apps/rider.c)。另行下载[裸机 Rider](../tests/c/rider.c)会覆盖 TinyOS。两种用法见[系统命令](System.md)和[切换流程](BoardResults.md#rider-demo)。
 
 | 构建目标 | 输入与链接规则 | 输出文件 |

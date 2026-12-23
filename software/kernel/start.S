@@ -22,8 +22,8 @@ _start:
     .globl task_return
     .type task_return, @function
 task_return:
-    li      a0, 0
-    li      a7, 0                  # EXIT, implicit return code 0
+    # Preserve a0 for a compiled app's int main() return value.
+    li      a7, 0                  # EXIT with the caller's return value
     ecall
     ebreak                         # only reached if the Shell returned
     .size task_return, .-task_return

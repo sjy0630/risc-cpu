@@ -12,6 +12,11 @@ else:
 def run(out: Path, cases: list[str]) -> None:
     build(False, out, kernel_test=True)
     cwd = out / "system"
+    # This bench preloads the full 16 KiB bank directly, even for RV01.
+    path = cwd / "imem.hex"
+    words = path.read_text(encoding="ascii").splitlines()
+    if len(words) == 2048:
+        path.write_text("\n".join(words) + "\n" + "00000013\n" * 2048, encoding="ascii")
     rtl = ROOT / "rtl"
     sources = [*sorted(rtl.rglob("*.v")), ROOT / "tests/system/tb_kernel.v"]
     binary = cwd / "kernel.vvp"

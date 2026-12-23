@@ -1,0 +1,138 @@
+RV02 ACK after 1 attempt(s), CRC32=B62E68B0
+TinyOS Live RV32I+Zicsr 50MHz 16KiB IMEM + 4KiB app, 16KiB DMEM
+4 slots, cooperative round-robin
+tinyos >
+run blink
+PID 1
+tinyos >
+run sort
+PID 2
+tinyos >
+ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 135 12
+1 blink SLEEP 1 0
+2 sort SLEEP 2 0
+tinyos >
+run app
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+load  run app  (PC: Ctrl+L for .c or .app)
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+sum.c: APP OK, 80 bytes, CRC32=42C63B03
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 55
+tinyos >
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 55
+tinyos >
+state.c: APP OK, 61 bytes, CRC32=159751DE
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 42
+tinyos >
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 42
+tinyos >
+load
+APP READY
+EIO
+tinyos >
+run app
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+load  run app  (PC: Ctrl+L for .c or .app)
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos >
+load
+APP READY
+EIO
+tinyos >
+fib 30
+832040
+tinyos >
+wait.c: APP OK, 36 bytes, CRC32=BAC67FF7
+run app
+PID 3
+tinyos >
+ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 77300 76434
+1 blink SLEEP 11 0
+2 sort SLEEP 499 0
+3 app READY 1321 1321
+tinyos >
+load
+EBUSY
+tinyos >
+run app
+EBUSY
+tinyos >
+matmul
+19 22
+43 50
+Cycles: 977
+tinyos >
+ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 77466 76448
+1 blink SLEEP 12 0
+2 sort SLEEP 563 0
+3 app READY 41928 41928
+tinyos >
+kill 3
+OK
+tinyos >
+ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 77599 76458
+1 blink SLEEP 12 0
+2 sort SLEEP 566 0
+tinyos >
+full slot: APP OK, 6160 bytes, CRC32=6BEE8968
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 55
+tinyos >
+triangular.c: APP OK, 84 bytes, CRC32=3B61C215
+sw
+0x0000
+tinyos >
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 0
+tinyos >
+sum.c: APP OK, 80 bytes, CRC32=42C63B03
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 55
+tinyos >
+ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 116024 114674
+1 blink SLEEP 15 0
+2 sort SLEEP 743 0
+tinyos >
+PASS live loading, state, CRC, timeout, four tasks, busy, kill, full slot and switches

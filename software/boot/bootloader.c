@@ -1,4 +1,4 @@
-/* RV01 接收程序，全程在 Boot ROM 执行。协议见 docs/UartBoot.md。 */
+/* RV01 (8 KiB IMEM) and RV02 (16 KiB IMEM) share the same 8 KiB data segment. */
 typedef unsigned int u32;
 #define REG(addr) (*(volatile u32 *)(addr))
 #define RXDATA    REG(0x40000010u)
@@ -60,15 +60,17 @@ static u32 update_crc(u32 crc, u32 byte)
 
 static int receive_image(void)
 {
-    static const unsigned char header[] = {
-        'R', 'V', '0', '1', 0, 0x20, 0, 0, 0, 0x20, 0, 0
+    static const unsigned char headers[][12] = {
+        { 'R', 'V', '0', '1', 0, 0x20, 0, 0, 0, 0x20, 0, 0 },
+        { 'R', 'V', '0', '2', 0, 0x40, 0, 0, 0, 0x20, 0, 0 }
     };
     for (const char *p = "READY\r\n"; *p; ++p)
         send_byte(*p);
-    u32 crc = ~0u;
-    for (unsigned i = 0; i < sizeof(header); ++i) {
+    u32 crc = ~0u, large = 0;
+    for (unsigned i = 0; i < sizeof(headers[0]); ++i) {
         int b = receive_byte(i == 0);
-        if (b != header[i])
+        if (i == 3 && b == '2') large = 1;
+        if (b != headers[large][i])
             return 0;
         crc = update_crc(crc, (u32)b);
     }
@@ -76,7 +78,8 @@ static int receive_image(void)
     /* 地址和字数均由固件限定，绝不把主机发来的长度作为写入上界。 */
     for (unsigned seg = 0; seg < 2; ++seg) {
         u32 base = seg ? APP_RAM : IMEM_WINDOW;
-        for (u32 offset = 0; offset < SEGMENT_BYTES; offset += 4) {
+        u32 size = (!seg && large) ? 2 * SEGMENT_BYTES : SEGMENT_BYTES;
+        for (u32 offset = 0; offset < size; offset += 4) {
             u32 word = 0;
             for (unsigned shift = 0; shift < 32; shift += 8) {
                 int b = receive_byte(0);

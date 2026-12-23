@@ -1,15 +1,16 @@
 #include "apps.h"
 
-static const char *const names[] = { "shell", "blink", "sort", "bench", "rider", "prime" };
+static const char *const names[] = { "shell", "blink", "sort", "bench", "rider", "prime", "app" };
 static const char *const states[] = { "FREE", "READY", "RUNNING", "SLEEP", "WAIT_RX", "WAIT_TX" };
 static const char *const errors[] = { "OK", "EPERM", "ESRCH", "EINVAL", "EBUSY",
                                       "ENOSPC", "ENOSYS", "EIO" };
 static const char *const modes[] = { "sort", "syscall", "switch", "memory" };
 static const char usage[] = "help  info  ps  sw  led 0x1234  kill PID  reboot\r\n"
+                            "load  run app  (PC: Ctrl+L for .c or .app)\r\n"
                             "run blink|sort|rider  run prime [0..1000000]\r\n"
                             "fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]\r\n"
                             "bench sort|syscall|switch|memory\r\n";
-static const char banner[] = "TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM\r\n"
+static const char banner[] = "TinyOS Live RV32I+Zicsr 50MHz 16KiB IMEM + 4KiB app, 16KiB DMEM\r\n"
                              "4 slots, cooperative round-robin\r\n";
 static const char hex[] = "0123456789ABCDEF";
 
@@ -173,7 +174,7 @@ static int matrix(const char *a, const char *b)
 }
 
 /* Positive means the command already printed its response. */
-static int command(char *p)
+static int command(char *p, int *after_cr)
 {
     char *argv[5];
     unsigned argc = 0;
@@ -209,6 +210,14 @@ static int command(char *p)
     }
     if (argc == 1) {
         if (equal(cmd, "help")) text(usage);
+        else if (equal(cmd, "load")) {
+            for (unsigned p = 1; p < 4; ++p)
+                if (call(TASKINFO, p, 1) == APP) return EBUSY;
+            text("APP READY\r\n");
+            *after_cr = 0; /* AP01 consumes any optional LF after load. */
+            if (receive_app()) return EIO;
+            text("APP OK\r\n");
+        }
         else if (equal(cmd, "info")) show_info();
         else if (equal(cmd, "ps")) list_tasks();
         else if (equal(cmd, "sw")) {
@@ -224,9 +233,9 @@ static int command(char *p)
     const char *arg = argv[1];
     if (equal(cmd, "run")) {
         unsigned id, param = 0;
-        for (id = BLINK; id <= PRIME; ++id)
+        for (id = BLINK; id <= APP; ++id)
             if (id != BENCH && equal(arg, names[id])) break;
-        if (id > PRIME) return EINVAL;
+        if (id > APP) return EINVAL;
         if (id == PRIME && argc <= 3) param = argc == 3 ? decimal(argv[2]) : 100000;
         else if (argc != 2) return EINVAL;
         int pid = call(SPAWN, id, param);
@@ -261,18 +270,27 @@ void shell(unsigned unused)
     int after_cr = 0;
     text(banner);
     for (;;) {
-        text("tinyos > ");
+        const char *prompt = "tinyos > ";
+        text(prompt);
         unsigned len = 0, received = 0;
         int bad = 0;
         for (;;) {
             int c = req(GETC, 0);
-            if (c == JOB_DONE) {
-                text("\r\n[PID "); number(done.pid);
-                text("] prime "); number(done.limit);
-                text(" = "); number(done.count);
-                done.pid = 0;
+            if (c == JOB_DONE || c == APP_DONE) {
+                text("\r\n[PID ");
+                if (c == JOB_DONE) {
+                    number(done.pid); text("] prime "); number(done.limit);
+                    text(" = "); number(done.count);
+                    done.pid = 0;
+                } else {
+                    unsigned val = app_result;
+                    number(app_pid); text("] app = ");
+                    if ((int)val < 0) { put('-'); val = 0u - val; }
+                    number(val);
+                    app_pid = 0;
+                }
                 line[len] = 0;
-                text("\r\ntinyos > "); text(line);
+                text("\r\n"); text(prompt); text(line);
                 continue;
             }
             if (!(++received & 15)) yield();
@@ -292,7 +310,7 @@ void shell(unsigned unused)
         }
         text("\r\n");
         line[len] = 0;
-        int rc = bad ? bad : command(line);
+        int rc = bad ? bad : command(line, &after_cr);
         if (rc <= 0) { text(errors[-rc]); text("\r\n"); }
         if (rc == EINVAL) text(usage);
     }

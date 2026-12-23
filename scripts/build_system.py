@@ -19,10 +19,11 @@ COMMON_FLAGS = [
     "-msmall-data-limit=0", "-ffunction-sections", "-fdata-sections",
     "-fstack-usage", "-Wall", "-Wextra", "-Wl,--gc-sections,--build-id=none",
 ]
-# Keep the deployed Boot ROM and standalone Rider byte-for-byte stable.
 # Only the OS uses short JAL calls in place of AUIPC/JALR pairs.
 FLAGS = [*COMMON_FLAGS, "-mno-relax", "-Wl,--no-relax"]
-OS_FLAGS = [*COMMON_FLAGS, "-mrelax", "-Wl,--relax"]
+# Harvard VMAs intersect above 8 KiB. The linker script caps each bank,
+# and _images checks ranges and overlaps independently for IMEM and DMEM.
+OS_FLAGS = [*COMMON_FLAGS, "-mrelax", "-Wl,--relax,--no-check-sections"]
 
 
 def _sections(elf, entry):
@@ -40,7 +41,8 @@ def _sections(elf, entry):
     if kind != 3 or start + size > len(elf):
         raise ValueError("invalid ELF section name table")
     names = elf[start:start + size]
-    used = []
+    # Instruction and data VMAs can overlap across the two physical memories.
+    used = {True: [], False: []}
     for index, kind, flags, addr, off, length in table:
         if not flags & 2 or not length:
             continue
@@ -53,15 +55,15 @@ def _sections(elf, entry):
             raise ValueError(f"unexpected allocated section or attributes: {name}")
         if kind != 8 and off + length > len(elf):
             raise ValueError(f"truncated {name}")
-        if any(addr < hi and addr + length > lo for lo, hi in used):
+        regions = used[name == ".text"]
+        if any(addr < hi and addr + length > lo for lo, hi in regions):
             raise ValueError(f"overlapping section: {name}")
-        used.append((addr, addr + length))
+        regions.append((addr, addr + length))
         yield name, addr, length, elf[off:off + length] if kind != 8 else b""
 
 
 def _images(elf, *, boot, report=False):
     base = ROM_BASE if boot else 0
-    rom = bytearray(b"\x13\0\0\0" * (1024 if boot else 2048))
     ram = bytearray(16384)
     sizes = {}
     for name, addr, length, data in _sections(elf, base):
@@ -69,8 +71,11 @@ def _images(elf, *, boot, report=False):
             raise ValueError(f"duplicate section: {name}")
         sizes[name] = length
         if name == ".text":
-            if addr != base or length > len(rom) or length % 4:
+            if addr != base or length > (4096 if boot else 16384) or length % 4:
                 raise ValueError("invalid .text base, alignment or size")
+            # Preserve RV01 for legacy programs that fit the original IMEM.
+            capacity = 4096 if boot else (8192 if length <= 8192 else 16384)
+            rom = bytearray(b"\x13\0\0\0" * (capacity // 4))
             for i, (word,) in enumerate(struct.iter_unpack("<I", data)):
                 if word & 3 != 3 or word & 0xfe00007f == 0x02000033:
                     raise ValueError(f"compressed or M instruction at {base + 4*i:#x}")

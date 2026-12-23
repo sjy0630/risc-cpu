@@ -22,5 +22,6 @@ extern struct sample results[ROUNDS];
 extern volatile unsigned bench_done;
 unsigned sort_digits(unsigned input, unsigned desc);
 unsigned count_primes(unsigned limit);
+int receive_app(void);
 
 #endif

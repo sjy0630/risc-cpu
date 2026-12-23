@@ -37,14 +37,16 @@ typedef struct {
 } Task;
 static Task tasks[NSLOT];
 static u32 current;
-static const Entry entries[] = { shell, blink, sort, benchmark, rider, prime };
+static const Entry entries[] = { shell, blink, sort, benchmark, rider, prime, (Entry)APP_PC };
 volatile struct completion done;
+volatile u32 app_bytes, app_pid, app_result;
 
 /* The benchmark needs exclusive access. Rider uses both display devices. */
-enum { LAMPS = 1, DIGITS = 2, JOB = 4 };
+enum { LAMPS = 1, DIGITS = 2, JOB = 4, LIVE_CODE = 8 };
 static const unsigned char uses[] = {
     [SHELL] = 0, [BLINK] = LAMPS, [SORT] = DIGITS,
-    [BENCH] = LAMPS | DIGITS | JOB, [RIDER] = LAMPS | DIGITS, [PRIME] = JOB,
+    [BENCH] = LAMPS | DIGITS | JOB | LIVE_CODE, [RIDER] = LAMPS | DIGITS,
+    [PRIME] = JOB, [APP] = LIVE_CODE,
 #ifdef KERNEL_TEST
     [TEST_WORKER] = 0,
 #endif
@@ -115,7 +117,8 @@ static void check_frame(u32 pid, Frame *f)
     guard(pid, 0);
     if ((addr & 15) || addr < base + GUARD_WORDS * 4 ||
         addr > base + STACK_WORDS * 4 - sizeof(Frame) ||
-        f->x[SP] != addr + sizeof(Frame) || (f->x[0] & 3) || f->x[0] >= 0x2000u)
+        f->x[SP] != addr + sizeof(Frame) || (f->x[0] & 3) ||
+        (f->x[0] >= APP_PC && (tasks[pid].type != APP || f->x[0] - APP_PC >= app_bytes)))
         panic(pid);
     if (addr < tasks[pid].low_sp) tasks[pid].low_sp = addr;
 }
@@ -156,14 +159,24 @@ static int spawn(u32 type, u32 arg)
     else
 #endif
     {
-        if (type < BLINK || type > PRIME ||
+        if (type < BLINK || type > APP ||
             arg > (type == BENCH ? 3u : type == PRIME ? PRIME_LIMIT : 0u))
             return EINVAL;
+        if (type == APP && (!app_bytes || app_bytes > APP_BYTES)) return EINVAL;
+        if (type == APP && app_pid) return EBUSY;
         if (busy(uses[type]) || (type == PRIME && done.pid)) return EBUSY;
         entry = entries[type];
     }
     for (u32 p = 1; p < NSLOT; ++p) {
         if (tasks[p].state == FREE) {
+            /* Boot's scratch RAM holds the pristine and working data images.
+             * Restore .data and .bss even when rerunning a killed app. */
+            if (type == APP) {
+                const volatile u32 *src = (const volatile u32 *)APP_SNAPSHOT;
+                volatile u32 *dst = (volatile u32 *)APP_DATA;
+                for (u32 i = 0; i < APP_DATA_BYTES / sizeof(u32); ++i)
+                    dst[i] = src[i];
+            }
             create(p, type, entry, arg);
             return (int)p;
         }
@@ -208,6 +221,7 @@ static int try_io(u32 state, u32 byte)
         return 0;
     }
     if (done.pid) return JOB_DONE;
+    if (app_pid) return APP_DONE;
     if (s & 12) {
         MMIO(CTRL) = s & 12;
         return EIO;
@@ -239,7 +253,12 @@ static u32 syscall(Task *t, Frame *f)
     if (current && (n == GETC || n == PUTC || (n >= SPAWN && n <= REBOOT)))
         return EPERM;
     switch (n) {
-    case EXIT: return release(current);
+    case EXIT:
+        if (t->type == APP) {
+            app_result = a;
+            app_pid = current;
+        }
+        return release(current);
     case PUTC:
     case GETC: {
         if (n == PUTC && a > 255) return EINVAL;

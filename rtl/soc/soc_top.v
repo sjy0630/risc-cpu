@@ -63,42 +63,82 @@ module soc_top #(
         .debug_trap_valid(), .debug_trap_pc(), .debug_trap_cause()
     );
 
-    // 固定程序沿用原 ROM。串口模式由 Boot ROM 加载独立的应用 IMEM。
+    // 固定程序沿用 8 KiB ROM。RV02 串口模式分开实现内核与运行期程序的指令 RAM。
     localparam integer ADDR_W = 12;      // DMEM 4096 字
-    localparam integer IMEM_AW = 11;     // IMEM 2048 字
+    localparam integer IMEM_AW = 11;     // 固定程序 2048 字
+    localparam integer KERNEL_AW = 12;   // 内核 4096 字
+    localparam integer LIVE_AW = 10;     // 运行期程序 1024 字
     localparam [27:0] MMIO_BASE_HI = 28'h400_0000; // 0x4000_0000 >> 4
 
     wire [31:0] uart_data;
-    wire app_fetch = imem_en && boot_locked && (imem_addr[31:13] == 0);
-    wire app_we = (ENABLE_UART_BOOT != 0) && rst_n && !boot_locked &&
-                  dmem_en && (dmem_we == 4'hf) &&
-                  (dmem_st_addr[31:13] == 19'h08000) && (dmem_st_addr[1:0] == 0);
+    wire word_store = (ENABLE_UART_BOOT != 0) && rst_n && dmem_en &&
+                      (dmem_we == 4'hf) && (dmem_st_addr[1:0] == 0);
+    // 内核写窗 0x1000_0000..0x1000_3fff 在 Boot 交接后保持关闭。
+    wire app_fetch = imem_en && boot_locked && (imem_addr[31:14] == 0) &&
+                     (imem_addr[1:0] == 0);
+    wire app_we = word_store && !boot_locked && (dmem_st_addr[31:14] == 18'h04000);
+
+    // 独立的 4 KiB 写窗及取指区。保留顶层信号供引脚级测试监视交接。
+    wire live_load, live_exec;
+    wire live_we = word_store && boot_locked && live_load &&
+                   (dmem_st_addr[31:12] == 20'h10004);
+    wire live_fetch = imem_en && boot_locked && live_exec &&
+                      (imem_addr[31:12] == 20'h00004) && (imem_addr[1:0] == 0);
 
     generate
         if (ENABLE_UART_BOOT != 0) begin : g_boot
-            wire [31:0] boot_data, app_data;
+            wire [31:0] boot_data, app_data, live_data;
             wire boot_fetch = imem_en && (imem_addr[31:12] == 20'h00010);
-            reg boot_read_q, app_read_q;
+            reg boot_read_q, app_read_q, live_read_q;
 
-            // 先做完整地址译码再索引。来源与 RAM 响应同拍锁存，暂停时保持。
+            // 0x4000_0024 为只写控制字。先 LOAD，由 OS 校验镜像，再切换至 EXEC。
+            // 复位只关闭窗口，不清块 RAM。未定义的命令及从 OFF 直接启动均忽略。
+            localparam [1:0] OFF = 2'd0, LOAD = 2'd1, EXEC = 2'd2;
+            reg [1:0] live_mode;
+            assign live_load = (live_mode == LOAD);
+            assign live_exec = (live_mode == EXEC);
+            always @(posedge clk) begin
+                if (!rst_n || !boot_locked)
+                    live_mode <= OFF;
+                else if (word_store && dmem_st_addr == 32'h4000_0024) begin
+                    case (dmem_wdata)
+                        32'd0: live_mode <= OFF;
+                        32'd1: live_mode <= LOAD;
+                        32'd2: if (live_load) live_mode <= EXEC;
+                        default: ;
+                    endcase
+                end
+            end
+
+            // 取指时仅以阶段和 imem_en 门控 RAM，避免宽地址译码落入 EN 路径。
+            // 完整地址命中与同步读在同一沿锁存，暂停时保持，未命中的读值不送 CPU。
             rom_sp #(.ADDR_W(10), .INIT_FILE(BOOT_FILE)) u_rom (
                 .clk(clk), .en(boot_fetch), .addr(imem_addr), .rdata(boot_data)
             );
-            bram_sp #(.ADDR_W(IMEM_AW), .INIT_FILE("")) u_imem (
-                .clk(clk), .en(app_we || app_fetch), .we({4{app_we}}),
+            bram_sp #(.ADDR_W(KERNEL_AW), .INIT_FILE("")) u_imem (
+                .clk(clk), .en(app_we || (boot_locked && imem_en)), .we({4{app_we}}),
                 .addr(boot_locked ? imem_addr : dmem_st_addr),
                 .wdata(dmem_wdata), .rdata(app_data)
+            );
+            bram_sp #(.ADDR_W(LIVE_AW), .INIT_FILE("")) u_live (
+                .clk(clk), .en(live_we || (live_exec && imem_en)), .we({4{live_we}}),
+                .addr(live_exec ? imem_addr : dmem_st_addr),
+                .wdata(dmem_wdata), .rdata(live_data)
             );
             always @(posedge clk) begin
                 if (!rst_n) begin
                     boot_read_q <= 0;
                     app_read_q <= 0;
+                    live_read_q <= 0;
                 end else if (imem_en) begin
                     boot_read_q <= boot_fetch;
                     app_read_q <= app_fetch;
+                    live_read_q <= live_fetch;
                 end
             end
-            assign imem_rdata = boot_read_q ? boot_data : app_read_q ? app_data : 32'b0;
+            assign imem_rdata = ({32{boot_read_q}} & boot_data) |
+                                ({32{app_read_q}} & app_data) |
+                                ({32{live_read_q}} & live_data);
 
             uart_mmio #(.CLKS_PER_BIT(UART_CLKS_PER_BIT)) u_uart (
                 .clk(clk), .rst_n(rst_n), .uart_rx(uart_rx), .uart_tx(uart_tx),
@@ -115,6 +155,8 @@ module soc_top #(
             assign uart_tx = 1'b1;
             assign uart_data = 0;
             assign boot_locked = 0;
+            assign live_load = 0;
+            assign live_exec = 0;
             assign reset_pending = 0;
             assign tx_idle = 1;
         end

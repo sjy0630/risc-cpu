@@ -1,5 +1,9 @@
 # 协作式微型内核设计
 
+**Live 版的调度变化。** 任务类型 `APP=6`，使用原有 `SPAWN`、`KILL` 和 `TASKINFO` 服务。`run app` 要求存在已校验的镜像并占用一个空闲槽。新任务的 PC 从 `0x4000` 开始，返回地址指向 `task_return`。返回值通过 `a0` 传给 `EXIT`。内核记录 PID 和结果，释放任务，下一次 Shell 读取时通过 `APP_DONE=257` 通知完成。按 PID 主动终止只释放任务。详见[装载与运行](LiveC.md#protocol)。
+
+> 以下主体保留[课程版 722fc71](https://github.com/sjy0630/risc-cpu/tree/722fc718b5426a69dfaee06edc43c91980b0ab5f)的设计与验收记录。
+
 [系统总览](System.md) · [UART 与镜像下载](UartBoot.md) · [系统验收与性能实验](SystemValidation.md)
 
 实现见[汇编入口](../software/kernel/trap.S)、[内核](../software/kernel/kernel.c)、[ABI](../software/include/abi.h)与[应用](../software/apps)。实测和回归命令见[运行记录](BoardResults.md)。
