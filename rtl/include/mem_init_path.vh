@@ -5,12 +5,18 @@
 `ifdef BATCH_SIM
   `define INIT_TEST_HEX "../../tests/mem/init_test.hex"
   `define INIT_PROG_HEX "../../tests/mem/prog.hex"
+  `define INIT_BOOT_ROM "../../build/boot/boot_rom.hex"
+  `define INIT_BOOT_DMEM "../../build/boot/boot_dmem.hex"
 `elsif SYNTHESIS
   `define INIT_TEST_HEX "../../../../tests/mem/init_test.hex"
   `define INIT_PROG_HEX "../../../../tests/mem/prog.hex"
+  `define INIT_BOOT_ROM "../../../../build/boot/boot_rom.hex"
+  `define INIT_BOOT_DMEM "../../../../build/boot/boot_dmem.hex"
 `else
   `define INIT_TEST_HEX "../../../../../../tests/mem/init_test.hex"
   `define INIT_PROG_HEX "../../../../../../tests/mem/prog.hex"
+  `define INIT_BOOT_ROM "../../../../../../build/boot/boot_rom.hex"
+  `define INIT_BOOT_DMEM "../../../../../../build/boot/boot_dmem.hex"
 `endif
 
 `ifdef CUSTOM_PROGRAM

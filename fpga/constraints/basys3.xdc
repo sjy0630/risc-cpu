@@ -6,6 +6,10 @@
 set_property -dict {PACKAGE_PIN W5  IOSTANDARD LVCMOS33} [get_ports clk]
 create_clock -name sys_clk -period 10.000 -waveform {0 5} [get_ports clk]
 
+## USB-UART, directions relative to the FPGA. RX enters a two-stage synchronizer.
+set_property -dict {PACKAGE_PIN B18 IOSTANDARD LVCMOS33} [get_ports uart_rx]
+set_property -dict {PACKAGE_PIN A18 IOSTANDARD LVCMOS33} [get_ports uart_tx]
+
 ## Reset and user buttons (active high)
 set_property -dict {PACKAGE_PIN U18 IOSTANDARD LVCMOS33} [get_ports rst]
 set_property -dict {PACKAGE_PIN T18 IOSTANDARD LVCMOS33} [get_ports {btn[0]}]
