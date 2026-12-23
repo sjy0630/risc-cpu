@@ -1,0 +1,219 @@
+Boot -> PC=0 cycles=226023175 writes=6144
+version
+TinyOS Live v1.1
+tinyos > help
+System   help  info  version  uptime  echo  reboot
+Tasks    ps  apps  run  kill  restart  load  appinfo
+GPIO     gpio  sw  led
+Compute  fib  prime  sort  matmul  time  bench
+PC       history  clear  top  Ctrl+L upload  Ctrl+] exit
+help <cmd> for usage, e.g. help prime  |  help keys on PC
+tinyos > apps
+blink stopped
+sort stopped
+rider stopped
+prime stopped
+No app - Ctrl+L
+tinyos > help prime
+prime 0..10000  foreground, e.g. prime 1000
+run prime [0..1000000]  background, default 100000
+tinyos > prime 1000000
+EINVAL try run prime 1000000
+tinyos > matmull
+EINVAL did you mean matmul?
+tinyos > echo hello TinyOS
+hello TinyOS
+tinyos > uptime
+Uptime 0 s
+tinyos > time fib 30
+832040
+Time 5291 cycles (105 us)
+tinyos > time sort 9 3 7 1
+1 3 7 9
+Time 5439 cycles (108 us)
+tinyos > kill shell
+EPERM shell is protected
+tinyos > ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING        920         70
+1/4 used
+tinyos > run blink
+PID 1
+tinyos > run sort
+PID 2
+tinyos > ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING       1038         80
+1   blink  SLEEP            1          0
+2   sort   SLEEP            2          0
+3/4 used
+tinyos > restart blink
+PID 1
+tinyos > gpio
+SW=0xA372 BTN=0x0000 LED=0xFFFF SEG=0xA372
+LED: blink (PID 1)  SEG: sort (PID 2)
+tinyos > led 0x1234
+EBUSY LED: blink (PID 1), try kill 1
+tinyos > run rider
+EBUSY LED: blink (PID 1), try kill 1
+tinyos > kill 1
+OK
+tinyos > run rider
+EBUSY SEG: sort (PID 2), try kill 2
+tinyos > kill 2
+OK
+tinyos > bench switch
+N=64 K=128
+C I C0 CHECK
+85354 59284 290 OK
+85354 59284 290 OK
+85354 59284 290 OK
+85354 59284 290 OK
+85354 59284 290 OK
+cycles/op min median max 666 666 666
+tinyos > Verified 324 worker/Shell round trips
+fib 30
+832040
+tinyos > fib 47
+2971215073
+tinyos > fib 48
+EINVAL fib 0..47  e.g. fib 30
+tinyos > fib 3x
+EINVAL fib 0..47  e.g. fib 30
+tinyos > prime 1000
+168
+tinyos > sort 9 3 7 1
+1 3 7 9
+tinyos > matmul
+19 22
+43 50
+Cycles: 921
+tinyos > matmul 1001 9876
+9 8
+7 6
+Cycles: 945
+tinyos > run prime 300 2
+EINVAL run blink|sort|rider|app or run prime [0..1000000]
+tinyos > run prime 1000001
+EINVAL run blink|sort|rider|app or run prime [0..1000000]
+tinyos > run rider
+PID 1
+tinyos > run blink
+EBUSY LED: rider (PID 1), try kill 1
+tinyos > run sort
+EBUSY SEG: rider (PID 1), try kill 1
+tinyos > led 0xAAAA
+EBUSY LED: rider (PID 1), try kill 1
+tinyos > bench switch
+EBUSY stop other tasks, check ps
+tinyos > run prime 1000
+PID 2
+tinyos >
+[PID 2] prime 1000 = 168
+tinyos > kill 2
+ESRCH check ps
+tinyos > ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING       2677        651
+1   rider  SLEEP           10          0
+2/4 used
+tinyos > kill 1
+OK
+tinyos > run blink
+PID 1
+tinyos > appinfo
+No app - Ctrl+L
+tinyos > run app
+EINVAL No app - Ctrl+L
+tinyos > load
+APP READY
+APP OK
+tinyos > appinfo
+app code=64 data=0 CRC32=0x42C63B03 ready
+tinyos > run app
+PID 2
+tinyos >
+[PID 2] app = 55
+tinyos > kill 2
+ESRCH check ps
+tinyos > run app
+PID 2
+tinyos >
+[PID 2] app = 55
+tinyos > kill 2
+ESRCH check ps
+tinyos > load
+APP READY
+APP OK
+tinyos > appinfo
+app code=44 data=1 CRC32=0x159751DE ready
+tinyos > run app
+PID 2
+tinyos >
+[PID 2] app = 42
+tinyos > kill 2
+ESRCH check ps
+tinyos > run app
+PID 2
+tinyos >
+[PID 2] app = 42
+tinyos > kill 2
+ESRCH check ps
+tinyos > load
+APP READY
+EIO
+tinyos > appinfo
+No app - Ctrl+L
+tinyos > run app
+EINVAL No app - Ctrl+L
+tinyos > load
+APP READY
+APP OK
+tinyos > appinfo
+app code=20 data=0 CRC32=0xBAC67FF7 ready
+tinyos > run app
+PID 2
+tinyos > ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING       8491       5884
+1   blink  SLEEP            1          0
+2   app    READY          617        617
+3/4 used
+tinyos > run sort
+PID 3
+tinyos > ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING       8686       5897
+1   blink  SLEEP            1          0
+2   app    READY         1630       1630
+3   sort   SLEEP            2          0
+4/4 used
+tinyos > run prime
+ENOSPC 4/4 used, check ps
+tinyos > kill sort
+OK
+tinyos > load
+EBUSY
+tinyos > kill 2
+OK
+tinyos > ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING       8974       5919
+1   blink  SLEEP            1          0
+2/4 used
+tinyos > load
+APP READY
+APP OK
+tinyos > appinfo
+app code=64 data=0 CRC32=0x42C63B03 ready
+tinyos > run app
+PID 2
+tinyos >
+[PID 2] app = 55
+tinyos > kill 2
+ESRCH check ps
+tinyos > kill 1
+OK
+tinyos > PASS AP01 sum=55, state=42 twice, rerun, CRC rejection, yield, busy, kill, reload, writes=4112 reads=24338 yields=2686
+Boot -> PC=0 cycles=342490340 writes=4096
+PASS UART system, A372/237A/A732, reboot, cycles=342536428 traps=15557 mret=15557

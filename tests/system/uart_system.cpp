@@ -3,8 +3,11 @@
 #include <array>
 #include <cstdint>
 #include <fstream>
+#include <iomanip>
+#include <initializer_list>
 #include <iostream>
 #include <iterator>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -193,6 +196,58 @@ struct Board {
         check(s.find(match) != std::string::npos, "bad reply to " + line);
         return s;
     }
+    void ps(std::initializer_list<std::string> names) {
+        // Validate all five columns, independent of padding for alignment.
+        auto text = cmd("ps", std::to_string(names.size()) + "/4 used");
+        std::istringstream lines(text);
+        std::string line;
+        bool header = false;
+        unsigned count = 0;
+        while (std::getline(lines, line)) {
+            std::istringstream row(line);
+            std::string name, state;
+            if (line.find("PID") != std::string::npos) {
+                std::string pid, runs, yields;
+                row >> pid >> name >> state >> runs >> yields;
+                header = pid == "PID" && name == "NAME" && state == "STATE" &&
+                         runs == "RUNS" && yields == "YIELDS";
+                continue;
+            }
+            unsigned pid, runs, yields;
+            if (!(row >> pid >> name >> state >> runs >> yields)) continue;
+            check(header && count < names.size() && pid == count &&
+                  name == names.begin()[count] && (pid || state == "RUNNING"),
+                  "wrong task row: " + line);
+            ++count;
+        }
+        check(count == names.size(), "missing task rows");
+    }
+    void test_shell() {
+        cmd("version", "TinyOS Live v1.1");
+        cmd("help", "appinfo", 6000000);
+        auto apps = cmd("apps", "blink");
+        for (auto name : {"sort", "rider", "prime"})
+            check(apps.find(name) != std::string::npos, "missing built-in task");
+        auto help = cmd("help prime", "run prime");
+        check(help.find("1000000") != std::string::npos, "missing background limit");
+        auto hint = cmd("prime 1000000", "EINVAL");
+        check(hint.find("run prime 1000000") != std::string::npos, "missing prime hint");
+        hint = cmd("matmull", "EINVAL");
+        check(hint.find("matmul", hint.find("EINVAL")) != std::string::npos, "missing typo hint");
+        cmd("echo hello TinyOS", "\r\nhello TinyOS\r\n");
+        cmd("uptime", "\r\nUptime ");
+        auto timed = cmd("time fib 30", "\r\n832040\r\nTime ");
+        std::istringstream duration(timed.substr(timed.find("Time ") + 5));
+        unsigned ticks, micros;
+        std::string units, suffix;
+        char open;
+        check((duration >> ticks >> units >> open >> micros >> suffix) &&
+              ticks > 0 && units == "cycles" && open == '(' && suffix == "us)" &&
+              micros == ticks / 50, "invalid 50 MHz time conversion");
+        cmd("time sort 9 3 7 1", "\r\n1 3 7 9\r\nTime ");
+        cmd("kill shell", "EPERM");
+        ps({"shell"});
+    }
     void test_apps() {
         cmd("fib 30", "832040\r\n");
         cmd("fib 47", "2971215073\r\n");
@@ -232,7 +287,7 @@ struct Board {
         check(done.find("[PID 2] prime 1000 = 168\r\n") != std::string::npos,
               "missing asynchronous prime result");
         cmd("kill 2", "ESRCH");
-        cmd("ps", "1 rider ");
+        ps({"shell", "rider"});
         check(dut.led == paused && dut.display == paused, "lost paused lamp pattern");
         dut.btn = 1; run(1400000);
         check(dut.display == 0xcafe, "Rider resume");
@@ -265,12 +320,18 @@ struct Board {
         const bool error = reply.find("EIO") != std::string::npos;
         if (corrupt) {
             check(error && !ok && !dut.live_exec, "bad CRC left executable code");
+            cmd("appinfo", "No app");
             return;
         }
         check(ok && !error && dut.live_exec && live_writes > writes, "AP01 not committed");
         for (unsigned i = 0; i < code/4; ++i)
             check(written[i] && live_code[i] == word_at(packet, payload + 4*i),
                   "wrong AP01 text in live IMEM");
+        std::ostringstream meta;
+        meta << "app code=" << code << " data=" << data << " CRC32=0x"
+             << std::uppercase << std::hex << std::setw(8) << std::setfill('0')
+             << word_at(packet, 12);
+        cmd("appinfo", meta.str());
     }
     void run_result(int value = 55) {
         const unsigned before = live_reads;
@@ -283,7 +344,9 @@ struct Board {
     }
     void test_live() {
         cmd("run blink", "PID 1");
-        cmd("run app", "EINVAL");
+        cmd("appinfo", "No app");
+        auto hint = cmd("run app", "EINVAL");
+        check(hint.find("Ctrl+L") != std::string::npos, "missing load hint");
         load_app("sum");
         run_result();
         run_result();  // Run the same image twice without a second transfer.
@@ -298,17 +361,20 @@ struct Board {
         load_app("wait");
         const unsigned committed = live_writes, yields = live_yields;
         cmd("run app", "PID 2");
-        auto tasks = cmd("ps", "2 app ");
-        check(tasks.find("1 blink ") != std::string::npos && live_reads > before &&
-              live_yields > yields, "loop did not yield or lost blink");
+        ps({"shell", "blink", "app"});
+        check(live_reads > before && live_yields > yields, "loop did not yield");
+        cmd("run sort", "PID 3");
+        ps({"shell", "blink", "app", "sort"});
+        hint = cmd("run prime", "ENOSPC");
+        check(hint.find("ps") != std::string::npos, "missing full table hint");
+        cmd("kill sort", "OK");
         auto busy = cmd("load", "EBUSY");
         check(busy.find("APP READY") == std::string::npos && dut.live_exec &&
               live_writes == committed, "overwrote running code");
         cmd("kill 2", "OK");
         const unsigned stopped = live_reads;
-        tasks = cmd("ps", "1 blink ");
-        check(tasks.find("2 app ") == std::string::npos && live_reads == stopped &&
-              dut.locked, "failed to stop app independently");
+        ps({"shell", "blink"});
+        check(live_reads == stopped && dut.locked, "failed to stop app independently");
         load_app("sum");
         run_result();
         cmd("kill 1", "OK");
@@ -332,15 +398,19 @@ struct Board {
         }
         for (auto b : frame) send(b);
         auto boot = wait_for("tinyos > ");
-        check(entered && boot.find("TinyOS") != std::string::npos, "no Shell");
+        check(entered && boot.find("TinyOS Live v1.1") != std::string::npos, "wrong Shell");
         if (live_only) {
             test_live();
             std::cout << "PASS UART system (AP01 only), cycles=" << cycles << std::endl;
             return;
         }
+        test_shell();
         cmd("run blink", "PID 1");
         cmd("run sort", "PID 2");
-        cmd("ps", "2 sort ");
+        ps({"shell", "blink", "sort"});
+        cmd("restart blink", "PID 1");
+        auto gpio = cmd("gpio", "LED: blink (PID 1)");
+        check(gpio.find("SEG: sort (PID 2)") != std::string::npos, "missing SEG owner");
         check(dut.led == 0xffff && dut.display == 0xa372, "initial outputs");
         dut.btn = 1; run(1400000);
         check(dut.display == 0x237a, "ascending sort");
@@ -350,7 +420,9 @@ struct Board {
         check(dut.display == 0xa732, "direction lost");
         dut.btn = 4; run(1400000);
         check(dut.display == 0x237a, "left key");
-        cmd("led 0x1234", "EBUSY");
+        auto busy = cmd("led 0x1234", "EBUSY");
+        check(busy.find("blink") != std::string::npos && busy.find("kill 1") != std::string::npos,
+              "missing LED owner or recovery hint");
         cmd("run rider", "EBUSY");
         cmd("kill 1", "OK");
         check(!dut.led && dut.display == 0x237a, "device ownership");

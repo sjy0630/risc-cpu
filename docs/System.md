@@ -2,6 +2,8 @@
 
 **Live 版增加运行时装载。** 电脑将独立 C 文件编译为应用包。TinyOS 保留系统指令区，利用第二个写窗接收程序，再把应用作为一个协作式任务调度。系统共四槽，典型组合为 Shell、blink、sort 和一个外部 app。[完整操作与限制](LiveC.md)及[TinyOS Live 实测](BoardResults.md#live-results)单独列出。
 
+**[TinyOS Live v1.1](Shell.md)** 沿用相同的硬件与任务槽。电脑端支持行编辑、补全和 `top`，板上新增按名称管理任务、查询应用和前台计时。普通命令最多六个词，`echo` 直接回传文本，整行仍限 63 个 ASCII 字节。
+
 > 以下主体保留[课程版 722fc71](https://github.com/sjy0630/risc-cpu/tree/722fc718b5426a69dfaee06edc43c91980b0ab5f)的设计与验收记录。
 
 **课程设计规格 · 2026-12-23 · 基线 [d95afa4](https://github.com/sjy0630/risc-cpu/commit/d95afa4b677defccf7a3e2194b13f95a2ab6b99c)**

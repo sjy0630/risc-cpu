@@ -23,5 +23,7 @@ extern volatile unsigned bench_done;
 unsigned sort_digits(unsigned input, unsigned desc);
 unsigned count_primes(unsigned limit);
 int receive_app(void);
+/* Only the Shell reads these, and only while app_bytes is nonzero. */
+extern unsigned app_data_bytes, app_crc;
 
 #endif

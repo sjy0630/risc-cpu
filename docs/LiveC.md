@@ -14,7 +14,7 @@
 4. 拨上 SW3、SW1，其他开关拨下。`sw` 应显示 `0x000A`。在空提示符按 `Ctrl+L`，输入 `software/live/triangular.c`。执行 `run app` 得到 55。拨下 SW3，保留 SW1，再执行 `run app` 得到 3。第二次调用使用同一段机器码，改变的是硬件输入。
 5. 用同一操作加载 `software/live/wait.c` 并执行 `run app`。输入两次 `ps`，检查四个任务和 `app` 的 `YIELDS`。这时 `load` 和第二次 `run app` 均返回 `EBUSY`。用 `kill 3` 停止它，编号按 `ps` 为准。`blink` 和 `sort` 继续运行。
 
-快捷键由[电脑端终端](../scripts/download.py)处理。它会先在本机完成编译和检查，随后发出 `load`，收到板端 `APP READY` 才发送二进制。手动输入 `load` 后若不发包，超时会得到 `EIO`，旧应用会失效。不要在 `READY` 引导提示符下使用热加载。输入半行时请先结束该行。
+快捷键由[电脑端终端](../scripts/download.py)处理。它会先在本机完成编译和检查，随后发出 `load`，收到板端 `APP READY` 才发送二进制。增强终端拦截手输的 `load` 并提示按 Ctrl+L。使用原始串口工具时，若手动发出 `load` 后不发包，超时会得到 `EIO`，旧应用会失效。不要在 `READY` 引导提示符下使用热加载。输入半行时请先结束该行。
 
 ## 写自己的程序
 
@@ -83,7 +83,7 @@ python3 scripts/build_system.py
 python3 scripts/build_app.py software/live/sum.c --out build/sum.app
 ```
 
-确认生成 `build/boot/boot_rom.hex`、`build/boot/boot_dmem.hex` 和 `build/system/tinyos.elf`。本次系统指令段为 8,856 B，使用 RV02。若看到 7,684 B 或启动时仅支持 RV01，请核对分支与构建目录。
+确认生成 `build/boot/boot_rom.hex`、`build/boot/boot_dmem.hex` 和 `build/system/tinyos.elf`。[增强版 Shell](Shell.md) 实测系统指令段为 12,540 B，原 Live 版为 8,856 B，均使用 RV02。板子已配置 Live 位流时，直接更新系统软件即可。若看到 7,684 B 或启动时仅支持 RV01，请核对分支与构建目录。
 
 ### 3. 配置 FPGA
 
@@ -165,7 +165,7 @@ flowchart TD
 
 ## 2026-12-23 实测与报告引用
 
-[实板验收日志](evidence/live-board.txt) 来自 [check_live.py](../scripts/check_live.py)，包括板端回显和主机记录的 ACK 次数、包长、CRC、上传状态及 PASS 判定。[RTL 仿真输出](evidence/live-sim.txt) 单独记录，不能把仿真周期当作板上基准。以下数据对应本目录的版本，课程版的四任务素数记录仍见 [BoardResults.md](BoardResults.md#four-tasks)。
+[实板验收日志](evidence/live-board.txt) 来自 [check_live.py](../scripts/check_live.py)，包括板端回显和主机记录的 ACK 次数、包长、CRC、上传状态及 PASS 判定。[RTL 仿真输出](evidence/live-sim.txt) 单独记录，不能把仿真周期当作板上基准。以下数据对应增强 Shell 之前的 Live 镜像，v1.1 的镜像大小、CRC 和验收记录见 [Shell 手册](Shell.md)，课程版的四任务素数记录仍见 [BoardResults.md](BoardResults.md#four-tasks)。
 
 - Vivado 2019.1 布线后主时钟 20 ns。WNS +1.642 ns，WHS +0.035 ns，TNS、THS 均为 0，DRC 无违规。使用 2,590 个 LUT、2,201 个寄存器、10 个 Block RAM Tile。JTAG 回报 `DONE=1`。只写易失配置。
 - 系统镜像 `.text` 8,856 B、`.rodata` 1,116 B、`.data` 4 B、`.bss` 504 B。RV02 CRC32 `B62E68B0`，首次下载收到 ACK。

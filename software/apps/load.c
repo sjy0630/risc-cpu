@@ -12,6 +12,7 @@ typedef unsigned u32;
 #define CODE ((volatile u32 *)0x10004000u)
 #define SNAPSHOT ((volatile unsigned char *)APP_SNAPSHOT)
 enum { RX_READY = 1, RX_ERRORS = 12, HZ = 50000000, LOAD = 1, EXEC = 2 };
+unsigned app_data_bytes, app_crc;
 
 static inline u32 ticks(void)
 {
@@ -83,6 +84,8 @@ int receive_app(void)
     for (u32 i = code / 4; i < APP_BYTES / 4; ++i) CODE[i] = 0x00100073u;
     for (u32 i = data; i < APP_DATA_BYTES; ++i) SNAPSHOT[i] = 0;
     CODE_CTRL = EXEC;
+    app_data_bytes = data;
+    app_crc = h[3];
     app_bytes = code;
     return 0;
 }

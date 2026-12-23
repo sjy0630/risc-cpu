@@ -18,6 +18,7 @@ SECTIONS
         KEEP(*(.text.start))
         *(.text .text.*)
         . = ALIGN(4);
+        __text_end = .;
     } > IMEM
 
     /* Loads (including accesses to jump tables) go through the data port. */

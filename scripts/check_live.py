@@ -7,6 +7,7 @@ import time
 import zlib
 
 from build_program import ROOT
+from check_board import read_tasks
 from download import APP_HEADER, APP_READY, PROMPT, download, frame_from_elf, load_app, read_app
 
 
@@ -38,26 +39,34 @@ def run(port, firmware):
 
     def upload(name, frame):
         load_app(port, frame)
-        print(f"{name}: APP OK, {len(frame)} bytes, CRC32={APP_HEADER.unpack_from(frame)[3]:08X}",
-              flush=True)
+        _, code, data, crc = APP_HEADER.unpack_from(frame)
+        print(f"{name}: APP OK, {len(frame)} bytes, CRC32={crc:08X}", flush=True)
+        if modern:
+            command("appinfo", f"app code={code} data={data} CRC32=0x{crc:08X} ready".encode())
 
     def result(value):
         command("run app", b"PID 3\r\n")
         require(f"[PID 3] app = {value}\r\n".encode() in expect(), "wrong result")
 
-    def runs(data, name):
-        row = re.search(rb"\d " + name + rb" \w+ (\d+) ", data)
-        require(row, f"missing {name!r}")
-        return int(row[1])
+    def tasks(*extra):
+        names = (b"shell", b"blink", b"sort", *extra)
+        return read_tasks(command("ps", b"PID"), names, modern)
 
     require(firmware.startswith(b"RV02"), "need the Live OS")
     print(f"RV02 ACK after {download(port, firmware)} attempt(s), "
           f"CRC32={int.from_bytes(firmware[-4:], 'little'):08X}", flush=True)
-    require(b"TinyOS Live" in expect(), "wrong OS")
+    banner = expect()
+    require(b"TinyOS Live" in banner, "wrong OS")
+    modern = b"TinyOS Live v1.1" in banner
     command("run blink", b"PID 1")
     command("run sort", b"PID 2")
-    start = command("ps", b"2 sort ")
-    command("run app", b"EINVAL")
+    start = tasks()
+    missing = command("run app", b"EINVAL")
+    if modern:
+        require(b"Ctrl+L" in missing, "missing upload hint")
+        command("appinfo", b"No app")
+        apps = command("apps", b"blink")
+        require(all(task in apps for task in (b"sort", b"rider", b"prime")), "built-ins")
     # This is the same host-side compilation path used by Ctrl+L.
     examples = ROOT / "software/live"
     total = read_app(examples / "sum.c")
@@ -76,6 +85,8 @@ def run(port, firmware):
     write(bad)
     require(b"EIO" in expect(), "bad CRC accepted")
     command("run app", b"EINVAL")
+    if modern:
+        command("appinfo", b"No app")
     # No payload: the loader must time out and return to a working shell.
     write(b"load\r")
     expect(APP_READY)
@@ -83,16 +94,21 @@ def run(port, firmware):
     command("fib 30", b"832040")
     upload("wait.c", read_app(examples / "wait.c"))
     command("run app", b"PID 3")
-    first = command("ps", b"3 app ")
+    first = tasks(b"app")
     command("load", b"EBUSY")
     command("run app", b"EBUSY")
+    if modern:
+        command("appinfo", b" PID 3\r\n")
+        require(b"ps" in command("run prime", b"ENOSPC"), "missing full table hint")
     command("matmul", b"19 22\r\n43 50")
     time.sleep(0.57)
-    second = command("ps", b"3 app ")
+    second = tasks(b"app")
     for name in (b"blink", b"sort", b"app"):
-        require(runs(second, name) > runs(first, name), f"{name!r} stalled")
+        require(second[name] > first[name], f"{name!r} stalled")
     command("kill 3", b"\r\nOK\r\n")
-    require(b"3 app " not in command("ps", b"2 sort "), "app survived kill")
+    tasks()
+    if modern:
+        command("appinfo", b" ready\r\n")
     # Max-sized, valid image stresses continuous RX with two periodic tasks.
     size = APP_HEADER.unpack_from(total)[1]
     payload = total[16:16+size] + struct.pack("<I", 0x00100073) * ((4096-size)//4) + bytes(2048)
@@ -105,10 +121,9 @@ def run(port, firmware):
     result(n * (n + 1) // 2)
     upload("sum.c", total)
     result(55)
-    final = command("ps", b"2 sort ")
-    require(b"3 app " not in final, "finished app still present")
+    final = tasks()
     for name in (b"blink", b"sort"):
-        require(runs(final, name) > runs(start, name), "background task restarted")
+        require(final[name] > start[name], "background task restarted")
     print("PASS live loading, state, CRC, timeout, four tasks, busy, kill, full slot and switches")
 
 

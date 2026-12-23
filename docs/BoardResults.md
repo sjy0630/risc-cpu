@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | 课程版 RV01，系统 CRC `83F713EB` | `run` 选择已静态链接的任务。换成新的整机镜像需要回到 Boot。 | Shell、blink、sort、prime。`run prime 1000000` 最终返回 78498，见[课程版人工记录](evidence/four-tasks.txt)。 |
 | Live 版 RV02，系统 CRC `B62E68B0` | 首次启动系统后，用 AP01 单独传入一个程序，再执行 `run app`。可重复运行，换包时无需重启 OS。 | Shell、blink、sort、app。用 `wait.c` 观察任务交替推进，终止后可重新加载，见[自动验收日志](evidence/live-board.txt)。 |
+| Live v1.1 RV02，系统 CRC `2687DF4A` | 沿用 Live 位流和 AP01。支持 `appinfo` 检查镜像，按名称管理任务。 | [实板命令与外设](evidence/shell-v11-board.txt)、[实板加载](evidence/shell-v11-live.txt)、[终端操作与计时口径](Shell.md)。 |
 
 ### 可直接用于报告的实验结论
 

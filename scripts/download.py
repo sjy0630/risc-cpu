@@ -186,7 +186,7 @@ class AppKeys:
                 continue
             self.upload()
 
-    def upload(self):
+    def upload(self, *, threaded=True):
         term = self.term
         try:
             with term.console:
@@ -204,8 +204,15 @@ class AppKeys:
 
         # The terminal receiver and the uploader must never race for the
         # same bytes. Pause only during the handshake, not during compilation.
-        term._stop_reader()
+        if threaded:
+            term._stop_reader()
         try:
+            if not threaded:
+                # The single-threaded editor was away during compilation.
+                # Show any intervening [PID ...] messages before the handshake.
+                count = term.serial.in_waiting
+                if count:
+                    self.receive(term.serial.read(count))
             if self.tail != PROMPT:
                 raise OSError("Shell is no longer at an empty prompt")
             self.tail = b""
@@ -215,11 +222,11 @@ class AppKeys:
         except OSError as err:
             term.console.write(f"\r\n{err}. Wait for the Shell prompt before retrying.\r\n")
         finally:
-            if term.alive:
+            if threaded and term.alive:
                 term._start_reader()
 
 
-def terminal(port):
+def terminal(port, *, raw=False):
     from serial.tools.miniterm import Miniterm
 
     print("Terminal connected. Ctrl+] to exit. At an empty tinyos > prompt, "
@@ -228,6 +235,13 @@ def terminal(port):
     term.raw = True
     term.set_tx_encoding("utf-8")
     keys = AppKeys(term)
+    if not raw:
+        if __package__:
+            from .shell_terminal import interact
+        else:
+            from shell_terminal import interact
+        print("At tinyos > use arrows, Tab, Ctrl+R or help keys.", file=sys.stderr, flush=True)
+        return interact(term, keys, _write_all)
     term.console.getkey = keys.getkey
     term.console.write_bytes = keys.receive
     try:
@@ -258,6 +272,7 @@ def main():
     parser.add_argument("--load", type=Path, metavar="FILE",
                         help="load .c or .app at an empty running TinyOS prompt, then disconnect")
     parser.add_argument("--no-terminal", action="store_true", help="exit immediately after ACK")
+    parser.add_argument("--raw", action="store_true", help="use original miniterm without the line editor")
     args = parser.parse_args()
     if sum((args.led_test, args.attach, bool(args.elf), bool(args.load))) != 1 or (args.attach and args.no_terminal):
         parser.error("choose an ELF file, --led-test, --load FILE or --attach (terminal required)")
@@ -277,7 +292,7 @@ def main():
                            timeout=0.05, write_timeout=5) as port:
             if args.attach:
                 print(f"Attached to {args.port}. Press Enter at the Shell for a prompt.", file=sys.stderr)
-                return terminal(port)
+                return terminal(port, raw=args.raw)
             if args.load:
                 load_app(port, frame)
                 print("APP OK. Reattach and enter 'run app' to start.")
@@ -287,7 +302,7 @@ def main():
             if args.led_test:
                 print("Expected LED: A55A. Press BTNC for the next download.", file=sys.stderr)
             elif not args.no_terminal:
-                terminal(port)
+                terminal(port, raw=args.raw)
     except ImportError:
         parser.exit(1, "Install pySerial first: python3 -m pip install pyserial\n")
     except (OSError, RuntimeError, ValueError) as err:

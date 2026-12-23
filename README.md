@@ -11,6 +11,7 @@
 | 需要做什么 | 从这里开始 |
 | --- | --- |
 | 首次拉取、建工程、上板 | [部署步骤与配套镜像](docs/LiveC.md#deploy) |
+| 使用增强版 Shell | [只更新 TinyOS 软件、键盘操作与上板验收](docs/Shell.md) |
 | 现场改 C 程序 | [两分钟演示与 C API](docs/LiveC.md)、[示例目录](software/live) |
 | 同步报告 | [实板结论与图表来源](docs/BoardResults.md#live-results)、[时序及资源对照](docs/Timing.md#live-timing) |
 | 核对测试依据 | [实板验收日志](docs/evidence/live-board.txt)、[仿真回显](docs/evidence/live-sim.txt)、[Vivado 报告摘录](docs/evidence/live-implementation.txt) |

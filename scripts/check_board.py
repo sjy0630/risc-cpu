@@ -15,6 +15,19 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+def read_tasks(output, names, modern):
+    """Read a ps snapshot. Column widths may change as the counters grow."""
+    require(re.search(rb"(?m)^ *PID +NAME +STATE +RUNS +YIELDS *\r?$", output),
+            "bad ps header")
+    rows = re.findall(rb"(?m)^ *([0-3]) +(\w+) +(\w+) +(\d+) +(\d+) *\r?$", output)
+    require([(int(pid), name) for pid, name, *_ in rows] == list(enumerate(names)),
+            f"unexpected task rows: {rows!r}")
+    require(rows[0][2] == b"RUNNING", "shell not running")
+    if modern:
+        require(f"{len(names)}/4 used".encode() in output, "wrong slot count")
+    return {name: int(runs) for _, name, _, runs, _ in rows}
+
+
 def run(port, frame, demo):
     start = time.monotonic()
 
@@ -46,15 +59,17 @@ def run(port, frame, demo):
     def load():
         attempts = download(port, frame)
         log(f"ACK attempts={attempts} crc32={int.from_bytes(frame[-4:], 'little'):08X}")
-        require(b"TinyOS" in expect(), "missing system banner")
+        banner = expect()
+        require(b"TinyOS" in banner, "missing system banner")
+        return b"TinyOS Live v1.1" in banner
+
+    def tasks(*names):
+        return read_tasks(command(b"ps", b"PID"), (b"shell", *names), modern)
 
     def launch():
         command(b"run blink", b"PID 1\r\n")
         command(b"run sort", b"PID 2\r\n")
-        s = command(b"ps", b"0 shell RUNNING")
-        for row in (b"1 blink ", b"2 sort "):
-            require(row in s, f"missing {row!r}")
-        return s
+        return tasks(b"blink", b"sort")
 
     # Raw writes are intentional here. The production sender rejects corrupt frames.
     bad = bytearray(frame)
@@ -65,9 +80,26 @@ def run(port, frame, demo):
         send(payload)
         require(read_reply(port, 4) == NAK, name + ": missing NAK")
         log(f"NAK {name}")
-    load()
-    command(b"help", b"run blink|sort")
-    command(b"infz\x08o", b"50MHz")
+    # Keep the original course image testable via the optional ELF argument.
+    modern = load()
+    if modern:
+        command(b"version", b"TinyOS Live v1.1")
+        command(b"help", b"appinfo")
+        require(b"1000000" in command(b"help prime", b"run prime"), "prime limits")
+        require(b"matmul" in command(b"matmull", b"EINVAL").split(b"EINVAL", 1)[1],
+                "missing spelling suggestion")
+        require(b"run prime 1000000" in command(b"prime 1000000", b"EINVAL"),
+                "missing background suggestion")
+        command(b"echo hello TinyOS", b"\r\nhello TinyOS\r\n")
+        timed = command(b"time fib 30", b"\r\n832040\r\n")
+        elapsed = re.search(rb"Time (\d+) cycles \((\d+) us\)\r\n", timed)
+        require(elapsed and int(elapsed[1]) > 0 and int(elapsed[1]) // 50 == int(elapsed[2]),
+                "wrong 50 MHz time conversion")
+        require(re.search(rb"Uptime \d+ s\r\n", command(b"uptime", b"Uptime ")), "uptime")
+        command(b"kill shell", b"EPERM")
+    else:
+        command(b"help", b"run blink|sort")
+    require(re.search(rb"50 *MHz", command(b"infz\x08o", b"MHz")), "CPU frequency")
     command(b"sw", b"0x")
     command(b"led 0x1234", b"\r\nOK\r\n")
     command(b"info", b"LED=0x1234")
@@ -89,13 +121,16 @@ def run(port, frame, demo):
     first = launch()
     command(b"run rider", b"EBUSY")
     command(b"run prime 1000000", b"PID 3\r\n")
-    full = command(b"ps", b"3 prime ")
-    require(b"1 blink " in full and b"2 sort " in full, "not all four slots active")
+    tasks(b"blink", b"sort", b"prime")
     command(b"run prime", b"EBUSY")
     command(b"kill 3", b"\r\nOK\r\n")
     command(b"kill 3", b"ESRCH")
     command(b"run blink", b"EBUSY")
-    command(b"led 0x1234", b"EBUSY")
+    busy = command(b"led 0x1234", b"EBUSY")
+    if modern:
+        require(b"blink" in busy and b"kill 1" in busy, "missing LED recovery hint")
+        gpio = command(b"gpio", b"LED: blink (PID 1)")
+        require(b"SEG: sort (PID 2)" in gpio, "missing SEG owner")
     command(b"bench sort", b"EBUSY")
     command(b"kill 0", b"EPERM")
     seen = set()
@@ -106,20 +141,22 @@ def run(port, frame, demo):
         require(m, "missing LED readback")
         seen.add(m[1])
     require(seen == {b"0000", b"FFFF"}, "LED did not alternate")
-    second = command(b"ps", b"1 blink ")
+    second = tasks(b"blink", b"sort")
     for task in (b"blink", b"sort"):
-        def runs(snapshot):
-            m = re.search(rb"\d " + task + rb" \w+ (\d+) ", snapshot)
-            require(m, "missing task counters")
-            return int(m[1])
-        require(runs(second) > runs(first), f"{task!r} made no progress")
+        require(second[task] > first[task], f"{task!r} made no progress")
+    if modern:
+        command(b"restart blink", b"PID 1\r\n")
+        tasks(b"blink", b"sort")
+        command(b"kill blink", b"\r\nOK\r\n")
+        command(b"kill 1", b"ESRCH")
+        command(b"gpio", b"SEG: sort (PID 2)")
+        command(b"run blink", b"PID 1\r\n")
     command(b"kill 1", b"\r\nOK\r\n")
     command(b"kill 1", b"ESRCH")
     command(b"run blink", b"PID 1")
     for pid in (b"1", b"2"):
         command(b"kill " + pid, b"\r\nOK\r\n")
-    empty = command(b"ps", b"0 shell RUNNING")
-    require(b"blink" not in empty and b"sort" not in empty, "leaked task")
+    tasks()
     command(b"info", b"LED=0x0000 SEG=0x0000")
     command(b"run rider", b"PID 1\r\n")
     command(b"run blink", b"EBUSY")
@@ -146,8 +183,8 @@ def run(port, frame, demo):
                 "invalid counter deltas")
     send(b"reboot\r")
     expect(b"Rebooting\r\n")
-    load()
-    require(b"blink" not in command(b"ps", b"0 shell RUNNING"), "stale task after reboot")
+    require(load() == modern, "unexpected OS version after reboot")
+    tasks()
     if demo:
         launch()
     else:
