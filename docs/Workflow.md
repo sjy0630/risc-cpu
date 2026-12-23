@@ -50,13 +50,31 @@ source fpga/scripts/create_project.tcl
 
 ```tcl
 set use_custom_program 1
-set use_basys3_50mhz 0
+set use_basys3_50mhz 1
 source fpga/scripts/create_project.tcl
 ```
 
 3. 工程脚本检查两份镜像并设置 `CUSTOM_PROGRAM`。同一模式换程序时重新构建镜像，重置综合运行并重新综合、实现、检查时序和生成 bitstream。仅替换 hex 文件不会更新已烧录的 FPGA。回到默认模式时将 `use_custom_program` 设为 0 并重建工程。
 
 自定义程序沿用默认 RV32I 参数。归档时另行核对 `build/program/` 两个镜像和相对路径，保留源程序及构建命令。Vivado GUI 默认的 `tb_soc` 固定验证拨码开关演示，验证自定义镜像使用 `run_isa.py --program-expected`。
+
+<a id="system-project"></a>
+
+### 2.2 串口引导工程（待实现）
+
+**基线脚本尚不读取 `use_uart_boot`。** 在 Tcl 中设置变量本身不会启用功能。下面是未来的建工程接口，需等 RTL、约束、脚本和 [Boot 镜像](Programs.md#system-build) 均具备后使用。固定程序模式仍按第 2、2.1 节操作，排序程序选择 50 MHz 的依据见[时序记录](Timing.md)。
+
+```tcl
+set use_uart_boot 1
+set use_basys3_50mhz 1
+set use_custom_program 0
+source fpga/scripts/create_project.tcl
+```
+
+1. `use_uart_boot` 默认 0。启用后检查上面三个开关的组合，并确认 `build/boot/boot_rom.hex`、`build/boot/boot_dmem.hex` 可读、深度正确。冲突或缺文件时停止，给出原因。切回旧配置需显式清零该变量并重建工程。
+2. 在 `basys3_top` 确认 MMCM 输出 50 MHz，UART、CPU、BRAM 共用时钟。按[接口表](Interface.md#uart-boot-interface)核对实际展开的参数和复位 PC。串口模式同时添加顶层端口和引脚约束，旧模式保留原板级端口，避免遗留无约束管脚。
+3. 先验证 Boot 初始指令和常量，再按[系统时序验收](Timing.md#system-timing)完成综合、实现、生成位流和上板。接线和串口参数见[引导规格](UartBoot.md)。另设系统仿真顶层，保留原 `tb_soc` 的默认用例。
+4. 固定该位流，依次下载微程序和系统镜像，验证复位、换程序及错误恢复。现场使用前关闭其他串口工具。按[验收表](SystemValidation.md)记录每次下载的镜像版本与结果。
 
 ## 3. 日常同步与新增文件
 

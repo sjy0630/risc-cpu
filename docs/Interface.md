@@ -2,6 +2,8 @@
 
 > 本文记录模块端口、公共宏及跨模块时序。程序镜像与链接地址见 [Programs.md](Programs.md)。
 
+> 第 6.3 节是现有板级接口。[第 6.4 节](#uart-boot-interface)是串口引导配置的接口设计增量，尚未加入 RTL。
+
 ## 1. 全局约定
 
 - 单时钟 `clk`，上升沿同步设计；`rst_n` 同步低有效，所有外部状态写入均受 `rst_n` 门控。
@@ -321,7 +323,7 @@ ID 中的系统指令（CSR/`ECALL`/`MRET`）需等待 EX、MEM、WB 全部排�
 | `output` | `ex_actual_taken` | 1 | 分支/跳转是否实际发生跳转（不依赖 `ex_fire`） |
 | `output` | `ex_actual_target` | 32 | 候选跳转目标（条件分支未跳时仍输出 `PC+imm`；`JALR` 已清 bit 0；不依赖 `ex_fire`） |
 | `output` | `ex_target_misaligned` | 1 | 有效控制流实际跳转时目标地址未 4 字节对齐（`IALIGN=32`；不依赖 `ex_fire`） |
-| `output` | `ex_bpu_update_en` | 1 | `ex_fire && (ex_is_branch || ex_is_jal || ex_is_jalr)` |
+| `output` | `ex_bpu_update_en` | 1 | `ex_fire && (ex_is_branch \|\| ex_is_jal \|\| ex_is_jalr)` |
 | `output` | `ex_redirect_en` | 1 | `ex_fire` 时预测下一 PC 与真实下一 PC 不匹配，或执行 `ecall`/`mret` |
 | `output` | `ex_redirect_pc` | 32 | 送往 `pc_bpu` 的正确下一条指令地址 |
 
@@ -567,6 +569,25 @@ Load                EX(req)     MEM(data)   WB          -
 | `0x4000_000C` | `SEG` | RW | 低 16 位按四位十六进制驱动七段数码管 |
 
 外设采用单系统时钟配合 clock enable 进行消抖与数码管扫描；外部输入须经同步器。MMIO 读响应与 BRAM 同为固定 1 拍延迟，读源选择信号需锁存 1 拍与数据对齐；LED/SEG 按字节写掩码更新，复位清零。
+
+<a id="uart-boot-interface"></a>
+
+### 6.4 UART 与 Boot 接口增量（待实现）
+
+拟在 `basys3_top` 和 `soc_top` 之间传递 `uart_rx`（输入）、`uart_tx`（输出）及 `ENABLE_UART_BOOT`（默认 0）。串口配置从板级显式设置 `RESET_PC=32'h0001_0000`、`CLK_HZ=50_000_000`、`ENABLE_CSR=1`、`ENABLE_M=0`、`BPU_MODE=0`、`ENABLE_FORWARDING=1`。`cpu_top` 不增加串口或中断端口。固定镜像模式继续使用原地址、复位入口与装载方法，空闲 RX 绑高，TX 保持高电平。
+
+| 边界 | 生产者与消费者 | 每拍约定 |
+|---|---|---|
+| 取指 | `imem_en`、`imem_addr` → 取指译码 → `imem_rdata` | 请求有效才锁存来源，按整段地址区分 ROM、IMEM、无效。停顿保持，重定向按新地址取指 |
+| 加载 | `dmem_re`、`dmem_addr` → RAM/GPIO/UART/控制寄存器 | 读源选择与响应同拍寄存，下一拍给 MEM。有效读 RXDATA 时只弹出一次，返回弹出前的队头 |
+| 存储 | `dmem_en`、`dmem_we[3:0]`、`dmem_st_addr`、`dmem_wdata` | 使用 EX/MEM 寄存地址。各目标写选互斥，禁止按并行的 EX 地址触发写副作用 |
+| UART 接收 | 同步 RX → 接收器 → RX FIFO | 有效字节脉冲和 8 位数据同时有效一拍。停止位错误时只报告错误 |
+| UART 发送 | TX FIFO → 发送器 | 空闲且有数据时取一个字节。FIFO 空且停止位结束后才报告完全空闲 |
+| 复位 | BTNC、时钟锁定、`BOOT_CTRL` → SoC | 时钟未锁定时保持复位。软件请求等待 TX 排空，硬件复位可立即中止本次传输 |
+
+新增 MMIO 为 `0x4000_0010` 至 `0x4000_0023`，与 GPIO 原有 16 B 单独译码。IMEM 写窗口始于 `0x1000_0000`。位定义、访问宽度、FIFO 同拍事件和写锁语义以 [UartBoot.md](UartBoot.md) 为准。系统调用号与帧偏移只在 [Kernel.md](Kernel.md) 维护。
+
+联调断言应覆盖 `dmem_re` 与写掩码互斥、IMEM 读写互斥、写锁仅复位清零、接收出队数与非空有效读取数相等、复位期间无有效写事务。锁定后不得改变应用指令内容，错误帧不得进入应用入口。
 
 ## 7. 历史接口修订与验收项
 
