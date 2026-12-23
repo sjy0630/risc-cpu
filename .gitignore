@@ -26,8 +26,9 @@ xsim.dir/
 Thumbs.db
 *.swp
 /tests/out/
-demo.bin
-demo.elf
+*.bin
+*.elf
+/lab-report/*_bak.tex
 # Keep source RTL, XDC, Tcl, test programs and memory initialization files tracked.
 
 __pycache__/

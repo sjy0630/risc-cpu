@@ -1,0 +1,627 @@
+\documentclass[12pt, a4paper]{ctexart}
+
+% ========== 1. 页面与页眉页脚 ==========
+\usepackage{geometry}
+\geometry{left=2.5cm, right=2.5cm, top=2.5cm, bottom=2.5cm}
+\pagestyle{empty} 
+
+% ========== 2. 字体设置（必须放在最前面） ==========
+\usepackage{fontspec}
+\setmainfont{TeX Gyre Termes}       % 正文英文/数字：Times New Roman 替代
+\setsansfont{TeX Gyre Heros}        % 无衬线英文
+\setmonofont{JetBrains Mono}[RawFeature=-calt]      % 代码字体（Overleaf 如果没有，请改回 TeX Gyre Cursor）
+\xeCJKsetup{EmboldenFactor=3} 
+\setmathrm{TeX Gyre Termes}
+\setmathsf{TeX Gyre Heros}
+\setmathtt{JetBrains Mono}[RawFeature=-calt]
+
+% ========== 3. 行距与段落缩进 ==========
+\usepackage{setspace}
+\onehalfspacing 
+\usepackage{indentfirst}
+\setlength{\parindent}{2em} 
+
+% ========== 4. 标题格式（强制左对齐） ==========
+\usepackage{titlesec}
+\titleformat{\section}[hang]{\large\bfseries}{\thesection}{1em}{}
+\titlespacing*{\section}{0pt}{3.5ex plus 1ex minus .2ex}{2.3ex plus .2ex}
+\titleformat{\subsection}[hang]{\normalsize\bfseries}{\thesubsection}{1em}{}
+\titlespacing*{\subsection}{0pt}{3.25ex plus 1ex minus .2ex}{1.5ex plus .2ex}
+\titleformat{\subsubsection}[hang]{\normalsize\bfseries}{\thesubsubsection}{1em}{}
+\titlespacing*{\subsubsection}{0pt}{3.25ex plus 1ex minus .2ex}{1.5ex plus .2ex}
+
+% ========== 5. 图片、表格与其他宏包 ==========
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tcolorbox}
+
+% ========== 6. 代码块设置（必须放在导言区最末尾！） ==========
+\usepackage{xcolor}
+\usepackage{listings}
+
+% 6.1 定义颜色 (VS Code Light+ 主题)
+\definecolor{vscode_bg}{RGB}{248,248,248}    % 浅灰背景
+\definecolor{vscode_fg}{RGB}{0,0,0}          % 纯黑前景
+\definecolor{vscode_kw}{RGB}{0,112,192}      % 关键字（蓝）
+\definecolor{vscode_type}{RGB}{128,0,128}    % 端口类型（紫）
+\definecolor{vscode_str}{RGB}{163,21,21}     % 字符串（红）
+\definecolor{vscode_num}{RGB}{9,134,88}      % 数字（绿）
+\definecolor{vscode_com}{RGB}{0,128,0}       % 注释（绿）
+\definecolor{vscode_op}{RGB}{0,0,0}          % 运算符（黑）
+
+% 6.2 定义 Verilog 语法高亮
+\lstdefinelanguage{Verilog}{
+    keywords={module, endmodule, always, begin, end, if, else, case, endcase,
+              assign, parameter, posedge, negedge, integer, initial, default,
+              input, output, wire, reg, inout},
+    keywordstyle=\color{vscode_kw}\bfseries,
+    commentstyle=\color{vscode_com}\itshape,
+    stringstyle=\color{vscode_str},
+    numberstyle=\color{vscode_num},
+    sensitive=true,
+    morecomment=[l]{//},
+    morecomment=[s]{/*}{*/}
+}
+
+% 6.3 全局代码块样式
+\lstset{
+    language=Verilog,
+    backgroundcolor=\color{vscode_bg},
+    basicstyle=\ttfamily\scriptsize\color{vscode_fg},
+    keywordstyle=\color{vscode_kw}\bfseries,
+    commentstyle=\color{vscode_com}\itshape,
+    stringstyle=\color{vscode_str},
+    numberstyle=\tiny\color{gray},
+    numbers=left,
+    numbersep=10pt,
+    frame=none,                 
+    framexleftmargin=20pt,
+    breaklines=true,
+    showstringspaces=false,
+    tabsize=4,
+    columns=flexible,
+    extendedchars=false
+}
+
+% 6.4 行内代码小框定义
+\newtcbox{\codebox}{
+    on line,                    
+    colback=gray!15,            
+    colframe=gray!15,           
+    boxrule=0pt,                
+    arc=2pt,                    
+    boxsep=2pt,                 
+    left=2pt, right=2pt, top=1pt, bottom=1pt, 
+    valign=center,      
+    fontupper=\ttfamily\footnotesize       
+}
+
+
+\begin{document}
+
+\begin{center}
+    {\LARGE\bfseries 实验报告 5：简化的 RISC-V CPU 设计}\\[1.2em]
+    \renewcommand{\arraystretch}{1.4}
+    \begin{tabular}{@{}l@{\hspace{3.2em}}l@{\hspace{3.2em}}l@{}}
+        \makebox[3.5em][s]{组员A}：XXX &
+        \makebox[3.5em][s]{组员B}：XXX &
+        \makebox[3.5em][s]{组员C}：XXX \\
+        \makebox[3.5em][s]{学\quad 号}：2530xxxxxxx &
+        \makebox[3.5em][s]{学\quad 号}：2530xxxxxxx &
+        \makebox[3.5em][s]{学\quad 号}：2530xxxxxxx
+    \end{tabular}
+\end{center}
+
+\vspace{1em}
+
+\section{实验目的与要求}
+
+本次实验参考《Verilog 数字系统设计教程》第 17 章中简化 RISC CPU 的设计方法，自主设计并实现一个了 32 位 RISC-V 处理器及其最小 SoC。系统面向 Basys3 开发板，使用 Vivado 进行综合与实现，并通过拨码开关、按键、LED 与四位七段数码管提供可视化展示接口。
+
+围绕实验要求，本项目明确以下目标：
+\begin{enumerate}
+    \item 实现一套可自定义的 RISC 指令集及其实例程序，能够验证所设计 CPU 的功能；
+    \item 采用五级流水线实现指令执行，正确处理数据冒险、控制冒险与结构冒险；
+    \item 完成 FPGA 下板与现场展示验收，提供拨码开关、按键、LED、数码管等可视化接口；
+    \item 完成模块级与整核级仿真、程序级回归以及时序和资源评估。
+\end{enumerate}
+
+本设计的指令集定位为 RV32IM\_Zicsr 的教学级子集，功能按递进关系分为三个层次：基础层实现 RV32I 基础整数指令、五级流水线、完整前递、Load-Use 与单端口结构冒险处理、静态不跳转预测、同步存储、MMIO 与板级展示；扩展层在基础层之上增加 RV32M 乘除法扩展以及 64 项 BTB 与 1/2 位 BHT 动态预测；进一步扩展层增加 Zicsr 六条 CSR 指令和教学级 Minimal M-Mode 的 ECALL/MRET。上述功能通过编译期参数 ENABLE\_M、ENABLE\_CSR、ENABLE\_FORWARDING、BPU\_MODE 选择，默认上板配置为 RV32I、前递开启、静态预测、M 与 CSR 关闭。
+
+此外，本次设计的边界如下：不实现压缩指令（C）、原子指令（A）、浮点（F/D）、FENCE.I、外部中断、多特权级、MMU、Cache 与乱序执行；EBREAK 约定为测试停机指令；非法编码和非对齐访存/跳转统一进入故障停机路径。FENCE（funct3=000）在固定 1 拍延迟的顺序存储模型下作为无副作用的顺序指令处理。
+
+——————————————————————————
+
+（下面的这一段待修改）
+
+在已完成的核心与裸机系统之外，仓库文档于 12 月 23 日提出了课程系统扩展设计：在 Basys3 上通过 UART 下载一份内核与应用镜像，在串口 Shell 中运行协作式多任务系统（TinyOS，暂名），并查看或停止任务。该扩展划分为 S1--S6 阶段，目前处于设计阶段、尚未集成验证；本报告将其作为后续规划单独说明（见第 3.5 节），不以规划代替已实现的实验结论。
+
+\section{小组分工（待确认）}
+
+本实验由三名成员协作完成。分工按“前端与流水线控制—后端执行与特权状态—顶层集成与系统验证”三条线展开，各成员同时负责自己名下模块的单元测试，公共接口修改需经三人评审确认。具体分工如表所示。
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{p{1.2cm}p{2.4cm}p{5.2cm}p{5.4cm}}
+        \toprule
+        成员 & 负责方向 & 核心模块与交付物 & 主要工作 \\
+        \midrule
+        A & 前端与流水线控制 & \codebox{pc\_bpu}、\codebox{decoder}、\codebox{imm\_gen}、\codebox{regfile}、\codebox{hazard\_unit}、\codebox{forwarding\_unit} & 取指与分支预测、指令译码、立即数生成、寄存器堆、全局冒险检测与前递控制；编写对应单元测试 \\
+        \midrule
+        B & 后端执行与特权状态 & \codebox{alu}、\codebox{branch\_resolve}、\codebox{mul\_div}、\codebox{lsu\_align}、\codebox{csr\_file} & ALU、分支结算与重定向、乘除法多周期握手、访存对齐与字节扩展、CSR 与异常语义；编写对应单元测试 \\
+        \midrule
+        C & 顶层集成与系统验证 & \codebox{riscv\_defines}、\codebox{pipe\_regs}、\codebox{cpu\_top}、\codebox{soc\_top}、BRAM/ROM/MMIO 与外设、\codebox{basys3\_top}、\codebox{tb\_top}、构建与回归脚本 & 五级流水线顶层连接、SoC/MMIO 与板级工程、同步存储、整核测试与回归、时序优化、FPGA 综合实现与上板验证 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\noindent 表中 A、B、C 对应三名组员，姓名与学号见报告标题。除各自模块外，三人共同参与接口评审、整核联调定位和现场验收；B 的乘除单元与 CSR 串行化、A 的前递与冒险控制在整核测试中互相配合验证。
+
+根据项目最新的课程系统扩展安排，S1--S6（UART 引导、Boot、协作式内核、Shell 与应用等，设计阶段）由苏姜禹独立负责实现与联调；其余成员继续按上述 A/B/C 分工负责原有核心模块、接口解释与报告整理。
+
+\section{实验内容}
+
+\subsection{系统总体方案}
+
+处理器采用 32 位小端 RISC-V 指令集，顺序发射、顺序完成，五级流水线划分为 IF、ID、EX、MEM、WB 五级，单时钟上升沿触发，复位为同步低有效。存储采用 Harvard 结构：指令存储器与数据存储器物理独立，二者均为固定 1 拍延迟的同步读、禁用时输出保持；数据存储器为单逻辑端口，支持 4 位字节写掩码。
+
+整核核心为 \codebox{cpu\_top}，其外接 SoC 由 \codebox{soc\_top} 实现：指令存储器为 2048 字只读 ROM（\codebox{rom\_sp}），数据存储器为 4096 字单端口 RAM（\codebox{bram\_sp}），外设由 \codebox{mmio} 提供，四位七段数码管由 \codebox{seg\_scan} 动态扫描。板级顶层 \codebox{basys3\_top} 将板载 100 MHz 时钟经 MMCM 分频为 50 MHz 系统时钟，并把锁定信号并入复位逻辑，保证时钟稳定后再释放复位。系统地址映射如表\ref{tab:addr_map}所示。
+
+\begin{table}[H]
+    \centering
+    \caption{系统地址映射}
+    \label{tab:addr_map}
+    \vspace{0.4em}
+    \begin{tabular}{lll}
+        \toprule
+        区域 & 地址范围 & 容量与实现 \\
+        \midrule
+        指令存储器 IMEM & 0x00000000--0x00001FFF & 2048$\times$32 位只读 ROM，8 KiB，入口 0x0 \\
+        数据存储器 DMEM & 0x00000000--0x00003FFF & 4096$\times$32 位单端口 RAM，16 KiB \\
+        MMIO & 0x40000000--0x4000000F & 4 个 32 位外设寄存器 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\noindent 其中 IMEM 与 DMEM 物理独立、各自从地址 0 开始寻址；MMIO 寄存器映射如表\ref{tab:mmio_map}所示，读响应与 BRAM 同为固定 1 拍延迟，写操作按字节掩码生效。
+
+\begin{table}[H]
+    \centering
+    \caption{MMIO 外设寄存器映射}
+    \label{tab:mmio_map}
+    \vspace{0.4em}
+    \begin{tabular}{llll}
+        \toprule
+        字节地址 & 寄存器 & 访问 & 功能说明 \\
+        \midrule
+        0x40000000 & SWITCH & RO & 16 位拨码开关，同步后零扩展为 32 位 \\
+        0x40000004 & BUTTON & RO & 4 位按键，两级同步并消抖，零扩展为 32 位 \\
+        0x40000008 & LED    & RW & 低 16 位驱动板载 LED，复位清零 \\
+        0x4000000C & SEG    & RW & 低 16 位按四位十六进制驱动数码管，复位清零 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\noindent 顶层关键参数如表\ref{tab:top_params}所示，均为编译期常量，由 \codebox{soc\_top} 统一传递到 \codebox{cpu\_top} 与译码器。
+
+\begin{table}[H]
+    \centering
+    \caption{顶层关键参数与默认配置}
+    \label{tab:top_params}
+    \vspace{0.4em}
+    \begin{tabular}{p{4.2cm}p{2.5cm}p{7.7cm}}
+        \toprule
+        参数 & 取值 & 说明 \\
+        \midrule
+        \codebox{RESET\_PC} & 32 位，默认 0x0 & 复位后第一条取指地址，须与镜像入口一致 \\
+        \codebox{ENABLE\_FORWARDING} & 0 / 1，默认 1 & 1：开启全部数据前递；0：关闭前递并启用 RAW 停顿（可选对照） \\
+        \codebox{BPU\_MODE} & 0 / 1 / 2，默认 0 & 0：静态不跳转；1：BTB + 1 位 BHT；2：BTB + 2 位 BHT \\
+        \codebox{ENABLE\_M} & 0 / 1，默认 0 & 1：支持 RV32M 八条乘除指令；0：M 扩展编码判为非法指令 \\
+        \codebox{ENABLE\_CSR} & 0 / 1，默认 0 & 1：支持 Zicsr 与 ECALL/MRET；0：相应编码判为非法指令；EBREAK 始终支持 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{指令集实现与功能边界}
+
+译码器 \codebox{decoder} 为纯组合逻辑，根据 32 位机器码的 opcode、funct3、funct7 区分指令类型，输出寄存器编号、立即数类型、ALU 操作、分支类型、访存宽度、CSR 操作以及系统指令标志；非法或未实现的编码会置位 \codebox{illegal\_inst} 并清零写使能。已实现指令按类别汇总如表~\ref{tab:inst_summary} 所示。
+
+\begin{table}[H]
+    \centering
+    \caption{已实现指令按类别汇总}
+    \label{tab:inst_summary}
+    \vspace{0.4em}
+    \renewcommand{\arraystretch}{1.25}
+    \begin{tabular}{@{}l p{9.2cm} l@{}}
+        \toprule
+        类别 & 已实现指令 & 配置要求 \\
+        \midrule
+        整数立即数运算 & ADDI、SLTI、SLTIU、XORI、ORI、ANDI、 SLLI、SRLI、SRAI & 始终支持 \\
+        整数寄存器运算 & ADD、SUB、SLL、SLT、SLTU、XOR、SRL、SRA、OR、AND & 始终支持 \\
+        取数 & LB、LH、LW、LBU、LHU & 始终支持 \\
+        存数 & SB、SH、SW & 始终支持 \\
+        条件分支 & BEQ、BNE、BLT、BGE、BLTU、BGEU & 始终支持 \\
+        无条件跳转 & JAL、JALR & 始终支持 \\
+        高 16 位立即数 & LUI、AUIPC & 始终支持 \\
+        顺序与停机 & FENCE（funct3=000）、EBREAK & 始终支持 \\
+        系统调用 & ECALL、MRET & \codebox{ENABLE\_CSR=1} \\
+        乘除扩展（M） & MUL、MULH、MULHSU、MULHU、DIV、DIVU、REM、REMU & \codebox{ENABLE\_M=1} \\
+        CSR 扩展（Zicsr） & CSRRW、 CSRRS、 CSRRC、 CSRRWI、 CSRRSI、\newline CSRRCI & \codebox{ENABLE\_CSR=1} \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\noindent 另外，\codebox{ENABLE\_CSR=1} 时支持 9 个 CSR：\codebox{mstatus} （0x300）、\codebox{mtvec} （0x305）、\codebox{mepc} （0x341）、\codebox{mcause} （0x342）、\codebox{mhartid} （0xF14，只读 0）、\codebox{mcycle} （0xB00）、\codebox{minstret} （0xB02）以及其高 32 位的 \codebox{mcycleh} （0xB80）和 \codebox{minstreth} （0xB82）。CSRRW/CSRRWI 始终写 CSR，CSRRS/CSRRC（及其立即数形式）仅在源寄存器号或立即数非零时写 CSR。
+
+\noindent 未实现的部分包括 FENCE.I、压缩指令（C）、原子指令（A）、浮点（F/D）、外部中断、多特权级、MMU、Cache 与乱序执行。非法的 M、CSR 或系统指令编码在对应参数关闭时由译码器判为非法；非法指令、非自然对齐的 Load/Store、非 4 字节对齐的跳转目标、非法 CSR 访问以及 EBREAK 均统一进入停机路径，分别记录 \codebox{STOP\_ILLEGAL}、\codebox{STOP\_LALIGN}、\codebox{STOP\_SALIGN}、\codebox{STOP\_IALIGN}、\codebox{STOP\_CSR} 和 \codebox{STOP\_EBREAK} 原因。
+
+\subsection{控制方式与流水线冒险处理}
+
+
+本设计采用五级流水线控制方式，每个时钟周期最多发射一条指令，理想 CPI 接近 1；实际运行中由数据相关、控制转移、单端口存储访问以及多周期乘除法插入停顿或气泡。各流水级的职责与主要模块如表~\ref{tab:pipeline_stages} 所示。
+
+\begin{table}[H]
+    \centering
+    \caption{各流水级职责与主要模块}
+    \label{tab:pipeline_stages}
+    \vspace{0.4em}
+    \renewcommand{\arraystretch}{1.25}
+    \begin{tabular}{@{}l p{7.0cm} p{5.8cm}@{}}
+        \toprule
+        流水级 & 主要功能 & 主要模块 \\
+        \midrule
+        IF & 维护当前 PC，按同步存储器时序发出取指请求，给出预测下一 PC；复位后首拍从 \codebox{RESET\_PC} 取指 & \codebox{pc\_bpu}、IMEM \\
+        ID & 指令译码、立即数拼接、读取通用寄存器、检测全局冒险并准备 ID/EX 数据 & \codebox{id\_stage}、\codebox{decoder}、 \codebox{imm\_gen}、\codebox{regfile}、 \codebox{hazard\_unit} \\
+        EX & 选择前递后的操作数，执行 ALU/分支/乘除/CSR，计算访存地址并对齐检查，产生控制流重定向 & \codebox{ex\_stage}、\codebox{alu}、\codebox{mul\_div}、 \codebox{csr\_file}、\codebox{forwarding\_unit}、 \codebox{branch\_resolve}、 \codebox{lsu\_addr\_check} \\
+        MEM & 单端口 DMEM/MMIO 读写、Load 字节对齐与符号扩展、Store 字节掩码与数据对齐、Store 数据前递、写回转发 & \codebox{mem\_stage}、\codebox{lsu\_align}、 DMEM/MMIO \\
+        WB & 写回数据选择、指令退休判断、GPR 写使能、停机状态锁存 & \codebox{wb\_stage}、\codebox{stop\_control}、 \codebox{regfile} \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+\subsubsection{数据冒险与前递}
+
+数据通路提供完整前递：EX/MEM 阶段的非 Load 写回数据（ALU/M 结果、PC+4、CSR 旧值）可前递到 EX 的操作数 A/B；MEM/WB 阶段写回数据可前递到 EX；MEM/WB 写回数据还可前递到 MEM 阶段，专用于 Store 的写数据；寄存器堆内部同时提供 WB 同拍读写旁路。
+
+Load 的结果在 WB 阶段才统一前递，因此 Load 后紧跟使用其结果时由冒险控制单元插入 1 拍停顿；若使用 Load 结果的指令是 Store 且只依赖 \codebox{rs2} （写数据），地址寄存器不冲突，则可免停顿，在 Store 到达 MEM 时由 MEM/WB 前递取得数据。译码器显式输出 \codebox{uses\_rs1}/\codebox{uses\_rs2}，使 I 型、U 型、J 型指令的立即数字段不会误触发相关判断。关闭前递参数时，冒险控制改为在 ID 等待 EX/MEM 中所有匹配的 GPR 写者。
+
+\subsubsection{结构冒险}
+
+DMEM 为单逻辑端口，Load 在 EX 阶段发出读请求、在 MEM 阶段接收整字数据；Store 在 MEM 阶段写入。若相邻的 Store 位于 EX、Load 位于 ID，两者推进到下一拍时会争用同一端口，因此 \codebox{hazard\_unit} 在 Load 位于 ID 时提前插入 1 拍气泡，将读写访问错开，从结构上避免了对 FPGA BRAM 读写同拍行为或 read-during-write 特性的依赖。顶层保证 \codebox{dmem\_re} 与字节写使能互斥。
+
+\subsubsection{控制冒险与分支预测}
+
+分支与跳转目标在 EX 阶段由 \codebox{branch\_resolve} 结算（条件分支比较在此独立完成，不经过通用 ALU），随后与 IF 阶段预测的下一 PC 比较，不一致时向 IF 发出重定向并冲刷 IF/ID 与 ID/EX 中的年轻指令。预测器由参数 \codebox{BPU\_MODE} 选择：
+
+\begin{itemize}
+    \item \codebox{BPU\_MODE=0}：静态不跳转，始终预测顺序执行 \codebox{pc+4}；
+    \item \codebox{BPU\_MODE=1}：64 项直接映射 BTB + 1 位 BHT，用最低位记录上一次方向；
+    \item \codebox{BPU\_MODE=2}：64 项直接映射 BTB + 2 位饱和计数器 BHT，状态 00/01/10/11 分别表示强不跳、弱不跳、弱跳、强跳。
+\end{itemize}
+
+BTB 以 PC[7:2] 作为索引、PC[31:8] 作为完整 tag，记录跳转目标；仅当 BTB 命中且 BHT 预测跳转时才使用目标地址，否则顺序取指。EX 结算后按真实方向和目标更新 BTB/BHT；无条件跳转按跳转更新，条件分支按实际方向更新。JALR 按规范将目标地址 bit 0 清零；由于未实现 C 扩展，所有实际跳转目标还须 4 字节对齐，否则在 EX 产生 \codebox{STOP\_IALIGN} 停机。
+
+\subsubsection{多周期乘除法（M 扩展）}
+
+\codebox{mul\_div} 采用 \codebox{start}/\codebox{busy}/\codebox{done} 握手：空闲且当前 EX 存在有效的 M 指令时置起 \codebox{start}，在时钟上升沿锁存前递后的操作数和操作类型；运算期间 \codebox{busy=1}；完成时 \codebox{done} 与有效 \codebox{result} 同步拉高一个完整周期且 \codebox{busy=0}。乘法在 1 个执行周期内完成 32$\times$32 位乘积并按操作码取低 32 位或高 32 位；除法与取余采用 32 拍恢复余数法，按 RISC-V 规范处理除零、有符号溢出（\(-2^{31}/(-1)\)）以及符号修正。等待期间冻结 IF/ID/EX，较老的 MEM/WB 指令继续完成；完成拍解除阻塞，结果在周期末锁存进 EX/MEM，且不会重复启动同一条指令。复位可取消当前运算。
+
+\subsubsection{系统指令、CSR 与异常停机}
+
+CSR、ECALL、MRET 等系统指令采用流水线排空串行化策略：位于 ID 的系统指令需等待 EX、MEM、WB 全部排空后才进入 EX；位于 EX/MEM/WB 的系统指令期间阻止年轻指令进入 EX。CSR 指令在 EX 阶段读出旧值并单次更新，旧值经 EX/MEM 传至 WB 写回。ECALL 在 EX 更新 \codebox{mepc} 为当前 PC、\codebox{mcause} 为 11，按规范更新 \codebox{mstatus} 的 MIE/MPIE 并跳转到 \codebox{mtvec}，但不作为普通指令退休；MRET 恢复状态并跳转到 \codebox{mepc}。\codebox{mcycle} 每个运行周期加 1，\codebox{minstret} 在 WB 正常退休时加 1；软件写计数器优先，进入 halt 后二者冻结。
+
+EBREAK 与硬件故障（非法指令、非对齐访存/跳转、非法 CSR 访问）在 EX 生成统一的停机标记，立即冲刷年轻指令并停止取指；停机标记沿流水线传递到 WB 后置位并保持 \codebox{halt}，同时锁存停机原因 \codebox{halt\_reason} 与指令 PC \codebox{halt\_pc}。触发停机的指令本身不得修改 GPR、CSR、DMEM 或更新分支预测器，年轻指令也不得产生任何副作用。控制信号之间遵循优先级：复位 > halt/stop\_pending > ex\_stop > 有效 EX 重定向 > EX 多周期等待 > 系统指令排空 > 结构/数据冒险 > 正常流动；各组段间寄存器内部 flush 优先于 stall。
+
+\subsection{CPU 模块架构}
+
+顶层 \codebox{cpu\_top} 按 IF、ID、EX、MEM、WB 顺序例化各级模块，四组段间寄存器 \codebox{if\_id\_reg}、\codebox{id\_ex\_reg}、\codebox{ex\_mem\_reg}、\codebox{mem\_wb\_reg} 定义在 \codebox{pipe\_regs.v} 中，统一携带数据、控制信号与有效位；\codebox{hazard\_unit}、\codebox{forwarding\_unit}、\codebox{stop\_control} 三个全局控制模块负责停顿/冲刷、前递选择和停机状态。整体结构可概括为下图（箭头为流水线数据通路，控制反馈在文字中说明）。
+
+\begin{verbatim}
+   +--------+   +--------+   +--------+   +--------+   +--------+
+-->|   IF   |-->|   ID   |-->|   EX   |-->|  MEM   |-->|   WB   |--> GPR
+   | pc_bpu |   | decode |   |  ALU   |   | DMEM/  |   | wb_sel |
+   | BTB/BHT|   | regfile|   | branch |   | lsu_   |   | retire |
+   +--------+   +--------+   | muldiv |   | align  |   +--------+
+       ^                     | CSR    |   +--------+
+       |                     +--------+        |
+       +------ redirect/BPU update             +---> DMEM/MMIO
+         IF/ID -> ID/EX -> EX/MEM -> MEM/WB（段间寄存器在级间）
+   hazard_unit / forwarding_unit / stop_control 贯穿各级
+\end{verbatim}
+
+各 CPU 核心与流水线控制模块及其对应文件如表~\ref{tab:cpu_modules} 所示。
+
+\begin{table}[H]
+    \centering
+    \caption{CPU 核心与流水线控制模块及对应文件}
+    \label{tab:cpu_modules}
+    \vspace{0.4em}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{@{}p{4.3cm} p{10.1cm}@{}}
+        \toprule
+        模块/文件 & 功能说明 \\
+        \midrule
+        core/cpu\_top.v & 五级流水线顶层连接；例化各级模块、段间寄存器与 全局控制单元；输出调试与停机接口 \\
+        core/pipe\_regs.v & 四组段间寄存器 \codebox{if\_id\_reg}、\codebox{id\_ex\_reg}、 \codebox{ex\_mem\_reg}、\codebox{mem\_wb\_reg}； 同步复位、flush 优先、stall 保持 \\
+        if\_stage/pc\_bpu.v & PC 维护与同步取指请求； 支持静态预测、BTB + 1/2 位 BHT 动态预测 \\
+        id\_stage/id\_stage.v & ID 级整合：译码、立即数生成、 寄存器堆读取与 ID/EX 寄存器 \\
+        id\_stage/decoder.v & 指令类型、寄存器号、立即数类型、 ALU/分支/访存/CSR 控制与非法编码检测 \\
+        id\_stage/imm\_gen.v & 生成 I/S/B/U/J/Z 型立即数 \\
+        id\_stage/regfile.v & 32$\times$32 通用寄存器堆，x0 恒零， 支持 WB 同拍读写旁路 \\
+        control/hazard\_unit.v & 全局 stall/flush 控制：Load-Use、 单端口结构冲突、系统指令串行化、 乘除等待、重定向与停机 \\
+        control/forwarding\_unit.v & 输出 EX/MEM 到 EX、 MEM/WB 到 EX、MEM/WB 到 MEM 的前递选择信号 \\
+        control/stop\_control.v & 汇总停机标记，锁存 sticky \codebox{halt}、 \codebox{halt\_reason} 与 \codebox{halt\_pc} \\
+        ex\_stage/ex\_stage.v & EX 级前递选择、执行单元协作、 访存地址与停机原因生成， 内置 EX/MEM 寄存器 \\
+        ex\_stage/alu.v & 32 位算术逻辑运算（ADD、SUB、 移位、比较、逻辑及 COPYB） \\
+        ex\_stage/branch\_resolve.v & 条件分支比较、跳转目标计算、 目标对齐检查、重定向与 BPU 更新使能 \\
+        ex\_stage/mul\_div.v & RV32M 多周期乘除单元， \codebox{start}/\codebox{busy}/\codebox{done} 握手 \\
+        system/csr\_file.v & Minimal M-Mode CSR、ECALL/MRET 状态更新 与 \codebox{mcycle}/\codebox{minstret} 计数器 \\
+        mem\_stage/mem\_stage.v & 单端口 DMEM 访问、Store 使能、 MEM 阶段前递与 MEM/WB 寄存器 \\
+        mem\_stage/lsu\_align.v & EX 阶段自然对齐检查，以及 MEM 阶段 字节写掩码、数据对齐与 Load 扩展 \\
+        wb\_stage/wb\_stage.v & 写回数据选择、指令退休事件 与 GPR 写使能门控 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+SoC 与板级模块如表~\ref{tab:soc_modules} 所示。
+
+\begin{table}[H]
+    \centering
+    \caption{SoC 与板级模块及对应文件}
+    \label{tab:soc_modules}
+    \vspace{0.4em}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{@{}p{4.3cm} p{10.1cm}@{}}
+        \toprule
+        模块/文件 & 功能说明 \\
+        \midrule
+        soc/rom\_sp.v & 指令存储器包装器：2048$\times$32 位 同步只读 ROM，\codebox{\$readmemh} 初始化 \\
+        soc/bram\_sp.v & 数据存储器包装器：4096$\times$32 位 单端口同步 RAM，支持 4 位字节写掩码 \\
+        soc/mmio.v & SWITCH/BUTTON/LED/SEG 寄存器映射、 读写译码、输入同步与按键消抖 \\
+        soc/debounce.v & 按键同步与计数消抖 \\
+        soc/seg\_scan.v & 四位七段数码管动态扫描与十六进制译码 \\
+        soc/soc\_top.v & SoC 顶层：连接 CPU、IMEM、DMEM、MMIO、 数码管扫描与地址译码 \\
+        fpga/basys3\_top.v & Basys3 板级顶层：MMCM 50 MHz 时钟生成与复位锁定 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{课程系统扩展设计（设计阶段）（待修改）}
+
+根据 12 月 23 日的系统设计规格，在原有五级流水线核心之上规划了串口引导与协作式多任务系统（TinyOS 为暂名）。该方案复用同一颗 CPU 核心，主要改变 SoC 的存储器、外设连接及核心参数；目标配置为 Basys3、50 MHz 时钟、\codebox{ENABLE\_FORWARDING=1}、\codebox{BPU\_MODE=0}、\codebox{ENABLE\_M=0}、\codebox{ENABLE\_CSR=1}。截至本报告撰写时，相关 RTL、固件和下载工具尚未集成到基线中，以下仅说明设计规划，完成状态以仓库中的系统文档和验收记录为准。
+
+\textbf{硬件与启动流程}：FPGA 位流中固化 4 KiB Boot ROM（地址 0x00010000--0x00010FFF，复位入口 0x00010000）。CPU 复位后执行 Boot 程序，主机通过 115200-8N1 串口发送 RV01 帧，帧内容为 12 字节帧头（包含“RV01”标识与两段长度）、8192 字节指令段、8192 字节数据段和 4 字节 CRC32，共 16400 字节。Boot 校验通过后锁定 IMEM 写窗口，发送 ACK 并跳转到地址 0 启动内核；失败时发送 NAK，静默后重新握手。待实现的硬件增量包括 UART 收发器与各 16 字节 FIFO、UART 与启动控制 MMIO（0x40000010--0x40000023）、应用 IMEM 的只写窗口（0x10000000--0x10001FFF）、取指与数据访问分开译码、IMEM 读写互斥以及软复位控制等。
+
+\textbf{软件与调度}：内核运行在 M 态，采用协作式轮转调度，设置 4 个任务槽，其中 PID 0 固定给 Shell，PID 1--3 分配给应用。任务通过 ECALL 请求服务，内核将上下文保存在任务栈上的 128 字节陷阱帧中，并用 MRET 恢复选中的任务；任务可以主动让出、睡眠、阻塞或退出。该方案不使用中断，不提供抢占式时间片和内存隔离。规划中的 Shell 命令包括 \codebox{help/info/ps/run blink/run sort/kill/sw/led/bench/reboot}，应用包括 \codebox{blink}、\codebox{sort} 以及 sort/syscall/switch/memory 基准；配套的构建与下载脚本 \codebox{build\_system.py}、\codebox{download.py} 也尚待实现。
+
+课程系统按 S1--S6 分阶段推进，各阶段内容与当前状态如表所示。
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{p{1.1cm}p{6.2cm}p{6.0cm}}
+        \toprule
+        阶段 & 内容 & 当前状态（基线 \codebox{d95afa4}） \\
+        \midrule
+        S1 & UART、FIFO、MMIO、时钟与引脚 & 待实现 \\
+        S2 & Boot ROM、IMEM 写窗口、主机下载工具 & 待实现 \\
+        S3 & 启动汇编、直接模式 \codebox{mtvec}、系统服务 & 已有硬件陷入路径，软件待实现 \\
+        S4 & 双任务切换 & 待实现 \\
+        S5 & 四槽轮转、休眠、串口阻塞、退出回收 & 待实现 \\
+        S6 & Shell、应用与性能测量 & 已有裸机排序演示，系统版待实现 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\section{关键模块核心代码}
+
+\noindent 本节按模块给出核心代码片段与说明（完整源码见工程文件），当前先列出组织结构，后续逐节补充代码。
+
+\subsection{CPU 顶层与段间寄存器}
+\textit{（待补充：\codebox{cpu\_top} 的流水线级例化与连线、\codebox{pipe\_regs} 的复位/停顿/冲刷控制。）}
+
+\subsection{取指与分支预测}
+\textit{（待补充：\codebox{pc\_bpu} 的同步取指时序与 BTB/BHT 预测逻辑。）}
+
+\subsection{译码、立即数与寄存器堆}
+\textit{（待补充：\codebox{decoder}、\codebox{imm\_gen}、\codebox{regfile}。）}
+
+\subsection{冒险与前递控制}
+\textit{（待补充：\codebox{hazard\_unit} 的停顿/冲刷条件与 \codebox{forwarding\_unit} 的选择逻辑。）}
+
+\subsection{执行、乘除与系统指令}
+\textit{（待补充：\codebox{ex\_stage}、\codebox{branch\_resolve}、\codebox{mul\_div}、\codebox{csr\_file}。）}
+
+\subsection{访存、写回与 SoC 集成}
+\textit{（待补充：\codebox{mem\_stage}、\codebox{lsu\_align}、\codebox{wb\_stage}、\codebox{bram\_sp}/\codebox{rom\_sp}、\codebox{soc\_top}、\codebox{mmio}。）}
+
+% TODO: 按以上小节补充各模块核心代码片段（listings）及说明。
+
+\section{仿真与实验结果}
+
+\subsection{模块与整核仿真}
+\textit{（待补充：16 个测试台的通过情况、典型冒险/边界用例的波形截图与结论。）}
+
+\subsection{程序级回归与差分比对}
+\textit{（待补充：rv32ui/rv32um、本地程序、随机依赖与 Spike DiffTest 的结果汇总表。）}
+
+\subsection{板上验证}
+\textit{（待补充：Basys3 上电、拨码排序演示与按键、LED、数码管现象记录。）}
+
+\noindent 结果汇总表暂按下表格式填写：
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{llll}
+        \toprule
+        测试类别 & 覆盖内容 / 配置 & 结果 & 证据/备注 \\
+        \midrule
+        模块与整核测试台 & 16 个测试台、四种整核配置 & 待填 & 待填 \\
+        程序级回归 & rv32ui、rv32um、本地程序、随机依赖 & 待填 & 待填 \\
+        DiffTest & rv32ui、rv32um、smoke 与 Spike 比对 & 待填 & 待填 \\
+        板上验证 & 50 MHz 排序演示 & 待填 & 待填 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+% TODO: 仿真验证（16 个测试台、rv32ui/rv32um、本地程序、随机依赖、DiffTest）
+% 与 Basys3 上板验证结果。
+
+\section{测试用程序及程序输入流程}
+
+\subsection{开发工具链与总体流程}
+
+裸机程序采用 RISC-V GCC 工具链构建（本地使用 xpack \codebox{riscv-none-elf-gcc}，自动回归环境使用 \codebox{gcc-riscv64-unknown-elf}），配合 Python 3 脚本完成镜像转换，仿真使用 Icarus Verilog 或 Vivado XSim，FPGA 实现使用 Vivado 2019.1。整体流程为：
+
+\begin{center}
+C/汇编源码 $\rightarrow$ GCC + 链接脚本 $\rightarrow$ ELF \\
+$\rightarrow$ \codebox{build\_program.py} 解析 ELF 节 $\rightarrow$ \codebox{imem.hex} / \codebox{dmem.hex} \\
+$\rightarrow$ \codebox{rom\_sp}/\codebox{bram\_sp} 中 \codebox{\$readmemh} 初始化 $\rightarrow$ CPU 运行
+\end{center}
+
+\noindent 标准启动代码 \codebox{tests/asm/start.S} 定义入口 \codebox{\_start}：设置栈指针 \codebox{sp = \_\_stack\_top}，将 \codebox{.bss} 区域逐字清零，调用 \codebox{main}，返回后执行 \codebox{ebreak}，从而约定测试程序以 EBREAK 停机。链接脚本 \codebox{tests/ld/link.ld} 定义 IMEM 从 0x00000000 开始、长度 8 KiB，DMEM 从 0x00002000 开始、长度 8 KiB；\codebox{.text} 放入 IMEM 并断言 \codebox{\_start} 地址为 0；\codebox{.rodata/.data/.bss} 放入 DMEM；栈顶符号 \codebox{\_\_stack\_top} 为 0x00004000，并断言 \codebox{.bss} 末尾与栈顶之间至少保留 0x100 字节栈空间。
+
+C 程序的编译选项包括：
+\begin{itemize}
+    \item \codebox{-march=rv32i} （M 扩展测试改为 \codebox{-march=rv32im}）
+    \item \codebox{-mabi=ilp32}
+    \item \codebox{-nostdlib -nostartfiles -ffreestanding}
+    \item \codebox{-fno-pic -fno-pie}
+    \item \codebox{-msmall-data-limit=0 -mno-relax}
+    \item \codebox{-O2}
+\end{itemize}
+链接选项为 \codebox{-Wl,--no-relax,--build-id=none}，链接脚本为 \codebox{-T tests/ld/link.ld}。程序仅使用裸机寄存器和自写启动代码，不依赖标准库、\codebox{printf} 或动态分配，从而避免引入未实现的系统调用或辅助函数。
+
+\subsection{镜像格式与装载（***文件路径可能需要考虑修改）}
+
+脚本 \codebox{scripts/build\_program.py} 负责生成可被存储器 \codebox{\$readmemh} 读取的两份镜像：
+
+\begin{enumerate}
+    \item 读取 ELF32 文件头与节表，要求为小端、RISC-V 32 位、入口地址 0 且不含压缩指令标志；
+    \item 创建 2048 字的 IMEM 镜像（每字初值为 NOP 编码 \codebox{0x00000013}，共 8 KiB）和 4096 字全零的 DMEM 镜像（共 16 KiB）；
+    \item 对 ELF 中具有分配属性的节进行归类：可执行节放入 IMEM，并检查地址、长度、4 字节对齐与是否越过 8 KiB；不可执行的已初始化节放入 DMEM，数据地址须落在 0x2000--0x3FFF 且不得挤占保留栈区；\codebox{.bss} 等 \codebox{SHT\_NOBITS} 节只占地址不写入文件，由启动代码清零；同时检查节区重叠与是否缺少复位入口；
+    \item 将 IMEM 与 DMEM 按小端 32 位字逐行输出为 8 位十六进制文本，每行一个字，无地址前缀，可直接作为 \codebox{\$readmemh} 的输入文件。
+\end{enumerate}
+
+生成的 \codebox{build/program/imem.hex} 共 2048 行，\codebox{dmem.hex} 共 4096 行。DMEM 文件以字节地址 0 为基址，因此地址 0x2000 处的数据位于文件第 2049 行；IMEM 第 $n$ 个字对应取指地址 $4n$。模块 \codebox{rom\_sp} 与 \codebox{bram\_sp} 在 \codebox{initial} 块中通过 \codebox{\$readmemh(INIT\_FILE, mem)} 加载镜像，Vivado 综合时这些初值被写入 BRAM/ROM 的初始化内容，因此同一份镜像既可用于 RTL 仿真，也可直接用于板级 bitstream。
+
+\noindent 初始化文件路径由 \codebox{rtl/include/mem\_init\_path.vh} 按仿真/综合场景统一选择：Vivado GUI 仿真、批处理仿真与综合环境分别解析到仓库内的 \codebox{tests/mem} 或 \codebox{build/program} 目录下的镜像。板级程序切换由工程脚本 \codebox{fpga/scripts/create\_project.tcl} 控制：设置 \codebox{use\_custom\_program = 1} 时定义宏 \codebox{CUSTOM\_PROGRAM} 并选用 \codebox{build/program/imem.hex} 与 \codebox{dmem.hex}；默认模式则使用仓库自带的 \codebox{tests/mem/prog.hex} 演示镜像。改变程序后必须重新综合、实现并下载 bitstream；下载 bitstream 时初始化发生在上电配置阶段，按下复位键盘只会重新执行启动代码，不会自动恢复被程序改写过的 \codebox{.data}。
+
+\noindent 测试程序的构建与运行命令示例如下：
+
+\begin{lstlisting}
+python3 scripts/build_program.py tests/c/data.c   # 生成 ELF 及双镜像
+python3 scripts/build_program.py demo             # 生成板级演示镜像
+python3 scripts/run_isa.py --program-expected 42  # 运行 data 并检查返回值
+python3 scripts/run_isa.py                        # 程序级自动回归
+python3 scripts/run_sim.py                        # 16 个模块/整核测试台
+\end{lstlisting}
+
+\noindent 仓库中的测试程序包括：\codebox{tests/asm/demo.S} （拨码开关经 LED 显示，高字节与低字节之和送数码管，循环运行并补齐到 2048 字）、\codebox{smoke.S} （ALU 与访存签名）、\codebox{hazards.S} （流水线冒险定向程序）、\codebox{tests/c/data.c} （C 数据初始化与 MMIO 检查，返回 42）以及 \codebox{sort\_demo.c} （板级排序演示）。程序级回归脚本 \codebox{scripts/run\_isa.py} 将上游 \codebox{riscv-tests} 的 RV32I/RV32M 用例适配到本项目的 EBREAK 停机协议，并包含本地定向程序与随机依赖测试；脚本按用例单独启动仿真，核对 EBREAK 前写回的 \codebox{a0} 与存储签名，并记录通过、失败、超时或跳过状态（跳过项附原因）。另提供 \codebox{scripts/difftest.py} 与 Spike 参考模型的比对入口，用于逐条核对退休 PC、GPR 写回与存储访问序列。
+
+\subsection{规划中的系统构建与下载流程（设计阶段）}
+
+系统扩展版不沿用裸机 \codebox{tests/asm/start.S} 中 main 返回后执行 EBREAK 的流程，而将 Boot 与内核/应用分别链接：Boot 入口为 0x10000，指令不超过 4 KiB，只读常量放在低 DMEM 的前 4 KiB，可写变量与栈共用 0x1000--0x1FFF、栈顶为 0x2000；系统镜像入口为 0，指令不超过 8 KiB，静态数据从 0x2000 开始且结束地址不大于 0x2C00。规划中的 \codebox{build\_system.py} 将分别产出 \codebox{boot\_rom.hex}/\codebox{boot\_dmem.hex} 以及 \codebox{tinyos.elf}/\codebox{imem.hex}/\codebox{dmem.hex}；\codebox{download.py} 通过串口发送 RV01 帧。上述脚本与固件目前尚未加入基线，具体约定以仓库中的系统设计文档为准。
+
+\section{时序与性能参数}
+
+综合与实现使用 Vivado 2019.1，目标器件为 Basys3 的 \codebox{xc7a35tcpg236-1}，约束文件为 \codebox{fpga/constraints/basys3.xdc}。板级顶层为 \codebox{basys3\_top}：板载 100 MHz 输入经 MMCM 分频产生 50 MHz 系统时钟（周期 20 ns），再送入 \codebox{soc\_top}。功能配置为 \codebox{ENABLE\_FORWARDING=1}、\codebox{BPU\_MODE=0}、\codebox{ENABLE\_M=0}、\codebox{ENABLE\_CSR=0}，程序镜像为双镜像版本的 \codebox{sort\_demo} 排序演示（工程中定义 \codebox{CUSTOM\_PROGRAM}）。
+
+\subsection{50 MHz 实现结果}
+
+在 50 MHz 配置下，Vivado 布线后的关键指标如表所示。
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{lc}
+        \toprule
+        指标 &  \codebox{basys3\_top} （双镜像 + \codebox{sort\_demo}） \\
+        \midrule
+        时钟频率 & 50 MHz \\
+        WNS / TNS & $+4.038$ ns / 0 \\
+        建立时间违例端点 / 总端点 & 0 / 4874 \\
+        WHS & $+0.049$ ns \\
+        DRC 违例 & 0 \\
+        LUT / FF & 1869 / 1767 \\
+        BRAM / DSP & 6 / 0 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\noindent 结论：该配置下建立时间与保持时间均满足约束，实现收敛。
+
+\subsection{面向时序的设计措施与当前基线（待修改）}
+
+为缩短访存相关的组合路径，设计在 EX 阶段设置 Load/Store 专用地址加法器 \codebox{lsu\_addr\_sum = rs1\_fwd + ex\_imm}，与通用 ALU 并行，Load 地址和对齐检查直接使用该加法器的结果；同时将 SoC 的读、写地址译码分离：Store 写译码使用 EX/MEM 寄存器直接输出的地址 \codebox{dmem\_st\_addr}，读地址 \codebox{dmem\_addr} 仅用于锁存一拍后的读数据源选择。这些设计措施减少了关键路径上的选择与译码级数，是当前 50 MHz 配置实现时序收敛的基础。
+
+后续功能改动、程序镜像变更与最终交付统一以 50 MHz \codebox{basys3\_top} 作为已验证的时序基线；每次改动 RTL、约束或固化在位流内的镜像后都需要重新实现并确认 WNS、WHS 为正。更详细的实现记录见仓库文档 \codebox{docs/Timing.md}。更高工作频率的探索留待后续工作，本报告不将其作为已完成结果；系统扩展版（启用 CSR、UART 等）也需在实现后独立验证时序。
+
+\noindent 除时序与资源外，CPU 还实现了 \codebox{mcycle}/\codebox{minstret} 计数器，可用于统计周期数、退休指令数、CPI、分支预测准确率与分类停顿周期；当前已完成时序与资源数据，完整的基准程序性能对比实验数据将在后续补充。
+
+\section{系统功能说明（待修改）}
+
+\noindent 以下说明现有裸机演示系统的功能；UART 引导与协作式多任务系统属于设计阶段扩展（见第 3.5 节），当前可运行的 bitstream 尚未包含该系统。
+
+\subsection{输入方式}
+
+\begin{itemize}
+    \item \textbf{时钟 clk}：板载 100 MHz 晶振输入；\codebox{basys3\_top} 内使用 \codebox{MMCME2\_BASE} 产生 50 MHz 系统时钟，CPU、RAM 与外设使用同一系统时钟；
+    \item \textbf{复位 rst（BTNC）}：高有效，经两级同步后转换为 CPU 内部低有效同步复位 \codebox{rst\_n}；MMCM 未锁定期间保持复位；
+    \item \textbf{拨码开关 SW[15:0]}：输入 4 位十六进制数（SW[15:12] 为最高位），同时将原值送 LED 显示；
+    \item \textbf{按键 BTN[3:0]}：高有效，经两级同步和消抖后供程序读取；演示程序中 BTN0（上键）切换是否排序，BTN2（左键）选择升序，BTN3（右键）选择降序，BTN1（下键）保留未用。
+\end{itemize}
+
+\subsection{输出方式}
+
+\begin{itemize}
+    \item \textbf{LED[15:0]}：由 MMIO 的 LED 寄存器低 16 位驱动；演示程序中始终显示拨码开关原值；
+    \item \textbf{数码管 seg[6:0]、位选 an[3:0]}：由 MMIO 的 SEG 寄存器低 16 位驱动，按四位十六进制显示；\codebox{seg\_scan} 采用动态扫描，\codebox{dp} 固定为关闭状态；演示程序中显示排序结果或开关原值；
+    \item \textbf{调试信号}：\codebox{halt}、\codebox{halt\_reason}、\codebox{halt\_pc}、\codebox{debug\_wb\_*} 与 \codebox{debug\_trap\_*} 仅用于仿真和验证，不占用板上引脚。
+\end{itemize}
+
+\noindent 板级默认演示程序运行在循环中：读取拨码开关并将原值写入 LED，按上键切换“原值 / 排序结果”显示，按左键或右键选择升序或降序，四位开关数值被拆成四个十六进制数字进行冒泡排序后写入 SEG。所有运算和排序均由 CPU 执行普通 Load/Store 指令完成，外设只负责存储与显示。仓库另提供默认 \codebox{prog.hex} 演示镜像（拨码原值送 LED，高低字节之和送数码管）用于 \codebox{tb\_soc} 验证。
+
+\section{实验总结（待修改）}
+
+\begin{enumerate}
+    \item 完整实现了一个可综合、可上板的 32 位 RV32IM\_Zicsr 教学级五级流水线处理器及其最小 SoC，覆盖 RV32I 基础指令、RV32M 乘除扩展、Zicsr 子集与最小 M-Mode 系统指令，并提供拨码开关、按键、LED 和数码管的可视化展示接口。
+    \item 数据冒险与控制冒险处理完整：实现了三类前递、寄存器堆同拍旁路、Load-Use 停顿与 Store 数据免停顿例外、单端口结构冲突气泡、静态/1 位/2 位动态分支预测、系统指令排空串行化以及多周期乘除握手；统一的停机机制保证故障指令及年轻指令无副作用。
+    \item 验证工作较为充分：16 个模块与整核测试台全部通过；程序级回归中，适配后的上游 RV32I/RV32M 用例 49 项通过、2 项按设计跳过，本地定向程序 3 项通过，8 组随机依赖测试通过，合计 60 项通过、2 项跳过；另实现了基于 Spike 的 DiffTest 比对脚本。所有在报告中声明的已实现指令均经过上述仿真测试验证后使用。
+    \item 时序与资源方面：在 MMCM 分频的 50 MHz \codebox{basys3\_top} 与双镜像排序演示配置下实现时序收敛，WNS 为 $+4.038$ ns、TNS 0、WHS $+0.049$ ns、DRC 0，资源为 1869 LUT、1767 FF、6 BRAM、0 DSP；时序结论对应明确的配置、顶层与程序镜像。
+    \item 在现有核心与裸机系统之外，已针对课程扩展完成串口引导与协作式多任务系统的设计规格（S1--S6：UART、Boot、系统调用、双任务、任务管理、Shell 与基准），并明确当前基线尚未集成验证；该扩展作为后续工作推进。
+    \item \textbf{不足与改进方向}：完整性能对比实验（四类基准程序的 Cycles/Retired、CPI、预测准确率与停顿分类）仍待补充；更高工作频率的探索以及课程系统扩展版（UART 引导与协作式多任务系统 S1--S6，设计阶段）尚未实现或验证，需在后续按计划推进；按设计边界不支持 FENCE.I、非对齐访存异常恢复及压缩/原子/浮点等扩展，后续如需完整合规可进一步实现。
+\end{enumerate}
+
+\section{心得体会（待填写）}
+……
+
+\section{AI 工具使用声明}
+
+实验过程中所使用AI工具为：（待补充）
+
+主要用途如下：
+（待补充：板级演示操作与系统扩展演示记录。）
+
+\section{附录}
+
+\subsection{工程文件目录}
+
+\begin{verbatim}
+荣誉课作业5_组员1_组员2_组员3/
++-- 工程/
+|   +-- risc_cpu.srcs/
+|   |   +-- sources_1/   # RTL 源文件、头文件与初始化镜像
+|   |   +-- sim_1/       # Testbench
+|   |   +-- constrs_1/   # 引脚约束 basys3.xdc
+|   +-- 其余 Vivado 自动生成目录
+|   +-- risc_cpu.xpr
++-- 荣誉课作业5实验报告.pdf
+\end{verbatim}
+
+\subsection{文件结构说明}
+\textit{（待补充：仓库目录与工程文件对应关系说明。）}
+
+\subsection{演示说明}
+\textit{（待补充：板级演示操作与系统扩展演示记录。）}
+
+% TODO: 附录内容待补充。
+
+\end{document}
