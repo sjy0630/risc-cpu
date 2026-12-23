@@ -1,7 +1,7 @@
 name: ISA regression
 on:
   push:
-    branches: [main, feat/isa-regression-images]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
