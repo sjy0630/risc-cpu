@@ -13,12 +13,16 @@ else:
 
 SOFTWARE = ROOT / "software"
 ROM_BASE = 0x10000
-FLAGS = [
+COMMON_FLAGS = [
     "-march=rv32i_zicsr", "-mabi=ilp32", "-Os", "-flto", "-ffreestanding",
     "-fno-builtin", "-nostdlib", "-nostartfiles", "-fno-pic", "-fno-pie",
-    "-mno-relax", "-msmall-data-limit=0", "-ffunction-sections", "-fdata-sections",
-    "-fstack-usage", "-Wall", "-Wextra", "-Wl,--no-relax,--gc-sections,--build-id=none",
+    "-msmall-data-limit=0", "-ffunction-sections", "-fdata-sections",
+    "-fstack-usage", "-Wall", "-Wextra", "-Wl,--gc-sections,--build-id=none",
 ]
+# Keep the deployed Boot ROM and standalone Rider byte-for-byte stable.
+# Only the OS uses short JAL calls in place of AUIPC/JALR pairs.
+FLAGS = [*COMMON_FLAGS, "-mno-relax", "-Wl,--no-relax"]
+OS_FLAGS = [*COMMON_FLAGS, "-mrelax", "-Wl,--relax"]
 
 
 def _sections(elf, entry):
@@ -124,7 +128,8 @@ def build(boot, root=ROOT / "build", boot_clock_hz=50_000_000, *, kernel_test=Fa
     with tempfile.TemporaryDirectory(dir=out) as folder:
         tmp = Path(folder)
         elf = tmp / (name + ".elf")
-        cmd = [cc, *FLAGS, "-I", str(SOFTWARE / "include"), "-T", str(linker),
+        flags = FLAGS if boot else OS_FLAGS
+        cmd = [cc, *flags, "-I", str(SOFTWARE / "include"), "-T", str(linker),
                "-Wl,-Map=" + name + ".map", "-o", elf.name]
         if boot:
             cmd.append(f"-DBOOT_CLOCK_HZ={boot_clock_hz}u")

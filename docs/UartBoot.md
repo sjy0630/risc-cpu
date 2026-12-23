@@ -35,14 +35,16 @@ flowchart TD
 | 执行阶段 | 电脑发往板子 | 板子发往电脑 |
 |---|---|---|
 | [Boot ROM](../software/boot/bootloader.c) | RV01 二进制帧 | READY、ACK 或 NAK |
-| [Rider](../tests/c/rider.c) | 单字符 `?` 或 `q`，无需回车 | 当前开关、LED、SEG 的十六进制值，或复位提示 |
-| [TinyOS Shell](../software/apps/shell.c) | 按行发送 `info`、`ps`、`bench switch` 等命令 | GPIO 快照、任务表、板上计算的计数和统计值 |
+| [独立 Rider 镜像](../tests/c/rider.c) | 单字符 `?` 或 `q`，无需回车 | 当前开关、LED、SEG 的十六进制值，或复位提示 |
+| [TinyOS Shell](../software/apps/shell.c) | 按行发送 `run rider`、`info`、`fib 30`、`run prime 30000` 等命令 | GPIO 快照、计算结果、后台任务完成通知 |
 
 **计算结果回传。** [排序任务](../software/apps/sort.c)把四个十六进制位排序后经 SEG 系统调用更新数码管。Shell 的 `info` 读取 SEG，格式化为十六进制后用 PUTC 发回终端。无需驱动显示器的计算任务可参照 [benchmark.c](../software/apps/benchmark.c)，先写入共享的 `results`，完成后置 `bench_done`。Shell 等待期间主动让出 CPU，随后读取结果、排序并打印。主机只显示接收到的文本。两条路径都由 FPGA 上的 RISC-V CPU 完成计算。
 
-**并发边界。** 当前内核最多有 4 个任务槽，其中 PID 0 是 Shell。[内核](../software/kernel/kernel.c)只允许 PID 0 通过 GETC、PUTC 使用串口，后台任务调用会返回 EPERM。任务共享 M 态，这项限制由系统调用实现。若多个任务各自直接读 RX，先读者会取走字节，直接写 TX 也可能导致输出交错。现有 `run` 只能创建已链接的 blink 和 sort，Boot 写窗口在交接前锁定，无法把第二个 ELF 动态载入正在运行的 TinyOS。
+**并发和完成通知。** [内核](../software/kernel/kernel.c)有 4 个任务槽。PID 0 的 Shell 统一收发，其他任务直接调用 GETC、PUTC 会返回 EPERM。所有任务共享 M 态，这项限制由系统调用实现。[后台素数任务](../software/apps/prime.c)把输入上限、答案和 PID 写入共享结果区并退出。GETC 可以返回字节 0…255，或返回内部事件 `JOB_DONE=256` 唤醒 Shell。事件不占用串口字节，发送结果后恢复提示符和未提交的输入行。当前仅允许一个后台素数任务，尚无多路独立终端协议。
 
-**移植思路（未实现）。** 若要让 Rider 作为内置任务运行，可把灯型更新逻辑注册为任务，改用 SLEEP_MS 或 YIELD 让出 CPU，并在启动和退出时处理 LED、SEG 与 blink、sort 的占用冲突。将 `?`、退出等操作交给 Shell，退出任务无需复位整机。多个任务可以各自维护结果区，由 Shell 按任务名查询。若要在一根串口上同时承载多路独立对话，板端和主机还需约定通道号、消息边界与分发方式。当前实测步骤见[板上复现](BoardResults.md#rider-demo)。
+**两种 Rider。** 在 TinyOS 提示符输入 `run rider`，Shell 通过 SPAWN 创建[内置任务](../software/apps/rider.c)。调度器从镜像中的函数地址启动它，每轮通过 SLEEP_MS 让出 CPU。用 `info` 查看灯型，用 `kill PID` 退出。另一个入口是[裸机下载](BoardResults.md#rider-demo)，在 Boot 的 READY 状态下从 PowerShell 运行 `.\uart.cmd COM12 rider`。该命令替换整份镜像，裸机版才使用 `?` 和 `q`。
+
+**运行中装载的限制。** UART 在 TinyOS 运行时仍可传输命令和数据。Boot 交接前已经锁定 IMEM 写窗口，现有 CPU 从指令存储器取指，不能从存放接收数据的 DMEM 直接执行新代码。Shell 也没有 ELF 解析、重定位和分区装载功能。扩展内置任务后需重新编译系统，执行 `reboot` 并下载整份镜像。仅增加应用无需重新综合 FPGA。
 
 ## 2. 取指与访存分开译码
 

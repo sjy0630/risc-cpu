@@ -11,6 +11,7 @@ typedef struct { u32 x[32]; } Frame;   /* x[0] is mepc, x[2] is pre-trap sp */
 _Static_assert(sizeof(Frame) == 128 && sizeof(void *) == 4, "requires RV32 ILP32");
 
 extern void shell(unsigned), blink(unsigned), sort(unsigned), benchmark(unsigned);
+extern void rider(unsigned), prime(unsigned);
 extern void task_return(void);
 extern u32 __stack_base[];
 
@@ -36,7 +37,18 @@ typedef struct {
 } Task;
 static Task tasks[NSLOT];
 static u32 current;
-static const Entry entries[] = { shell, blink, sort, benchmark };
+static const Entry entries[] = { shell, blink, sort, benchmark, rider, prime };
+volatile struct completion done;
+
+/* The benchmark needs exclusive access. Rider uses both display devices. */
+enum { LAMPS = 1, DIGITS = 2, JOB = 4 };
+static const unsigned char uses[] = {
+    [SHELL] = 0, [BLINK] = LAMPS, [SORT] = DIGITS,
+    [BENCH] = LAMPS | DIGITS | JOB, [RIDER] = LAMPS | DIGITS, [PRIME] = JOB,
+#ifdef KERNEL_TEST
+    [TEST_WORKER] = 0,
+#endif
+};
 
 #define READ_CSR(name, dest) __asm__ volatile ("csrr %0, " #name : "=r"(dest) :: "memory")
 static u64 cycles(void)
@@ -126,10 +138,10 @@ static void create(u32 pid, u32 type, Entry entry, u32 arg)
     t->state = READY;
 }
 
-static int active(u32 type)
+static int busy(u32 mask)
 {
     for (u32 p = 1; p < NSLOT; ++p)
-        if (tasks[p].state != FREE && tasks[p].type == type) return 1;
+        if (tasks[p].state != FREE && (uses[tasks[p].type] & mask)) return 1;
     return 0;
 }
 
@@ -140,14 +152,14 @@ static int spawn(u32 type, u32 arg)
     /* The S5 allocator test needs three independent, device-free workers.
      * The test-only type is deliberately absent in the production image. */
     extern void test_worker(unsigned);
-    if (type == 4) entry = test_worker;
+    if (type == TEST_WORKER) entry = test_worker;
     else
 #endif
     {
-        if (type < BLINK || type > BENCH || arg > (type == BENCH ? 3u : 0u))
+        if (type < BLINK || type > PRIME ||
+            arg > (type == BENCH ? 3u : type == PRIME ? PRIME_LIMIT : 0u))
             return EINVAL;
-        if (active(type) || active(BENCH) ||
-            (type == BENCH && (active(BLINK) || active(SORT)))) return EBUSY;
+        if (busy(uses[type]) || (type == PRIME && done.pid)) return EBUSY;
         entry = entries[type];
     }
     for (u32 p = 1; p < NSLOT; ++p) {
@@ -165,8 +177,8 @@ static int release(u32 pid)
     if (pid >= NSLOT) return EINVAL;
     Task *t = &tasks[pid];
     if (t->state == FREE) return ESRCH;
-    if (t->type == BLINK) MMIO(LED_OUT) = 0;
-    if (t->type == SORT) MMIO(SEG_OUT) = 0;
+    if (t->type == BLINK || t->type == RIDER) MMIO(LED_OUT) = 0;
+    if (t->type == SORT || t->type == RIDER) MMIO(SEG_OUT) = 0;
     t->wait = 0;
     t->start = 0;
     t->frame = 0;
@@ -185,8 +197,8 @@ static int info(u32 pid, u32 field)
     return field == 3 ? (int)t->runs : (int)t->yields;
 }
 
-/* A successful call consumes exactly one RX byte or sends exactly one TX
- * byte. WOULD_BLOCK is strictly internal and never returned to the task. */
+/* A completion wakes a blocked Shell even with an empty RX FIFO. Check it
+ * on the immediate GETC path too, including when a byte is already queued. */
 static int try_io(u32 state, u32 byte)
 {
     u32 s = MMIO(STATUS);
@@ -195,6 +207,7 @@ static int try_io(u32 state, u32 byte)
         MMIO(TX) = byte;
         return 0;
     }
+    if (done.pid) return JOB_DONE;
     if (s & 12) {
         MMIO(CTRL) = s & 12;
         return EIO;
@@ -241,8 +254,8 @@ static u32 syscall(Task *t, Frame *f)
     case SEG: {
         u32 owner = n == LED ? BLINK : SORT;
         if (a > 65535) return EINVAL;
-        if (current && t->type != owner) return EPERM;
-        if (!current && active(owner)) return EBUSY;
+        if (current && t->type != owner && t->type != RIDER) return EPERM;
+        if (!current && busy(uses[owner])) return EBUSY;
         MMIO(n == LED ? LED_OUT : SEG_OUT) = a;
         return 0;
     }

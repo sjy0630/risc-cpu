@@ -30,7 +30,7 @@ static inline u64 invoke(u32 n, u32 arg, u32 arg1)
 
 #define call(n,a,b) ((int)invoke((n),(a),(b)))
 
-/* Type 4 is only enabled in test builds. All three workers call the same
+/* TEST_WORKER is only enabled in test builds. All three workers call the same
  * code on distinct stacks, with one different local marker per PID. */
 void test_worker(u32 arg)
 {
@@ -50,6 +50,21 @@ void benchmark(u32 mode)
     CHECK(mode == 3);
     bench_done = 1;
     /* Return via task_return, unlike the explicit EXIT in sort. */
+}
+
+void rider(u32 arg)
+{
+    CHECK(!arg && call(LED, 0x8001, 0) == 0 && call(SEG, 0xcafe, 0) == 0);
+    (void)call(SLEEP_MS, 60000, 0);
+    fail(__LINE__);
+}
+
+void prime(u32 n)
+{
+    CHECK(n == 10);
+    done.limit = n;
+    done.count = 4;
+    done.pid = call(GETPID, 0, 0);
 }
 
 void blink(u32 arg)
@@ -114,13 +129,21 @@ void shell(u32 arg)
     CHECK(call(SPAWN, BENCH, 3) == 1 && call(SPAWN, SORT, 0) == EBUSY);
     CHECK(call(YIELD, 0, 0) == 0 && bench_done && call(TASKINFO, 1, 0) == ESRCH);
 
-    for (u32 p = 1; p <= 3; ++p) CHECK(call(SPAWN, 4, p) == (int)p);
-    CHECK(call(SPAWN, 4, 4) == ENOSPC);
+    CHECK(call(SPAWN, RIDER, 0) == 1 && call(SPAWN, SORT, 0) == EBUSY);
+    CHECK(call(SPAWN, BLINK, 0) == EBUSY && call(SPAWN, PRIME, 10) == 2);
+    CHECK(call(GETC, 0, 0) == JOB_DONE && done.pid == 2 && done.count == 4);
+    CHECK(call(SPAWN, PRIME, 10) == EBUSY && call(GETC, 0, 0) == JOB_DONE);
+    done.pid = 0;
+    CHECK(IO(8) == 0x8001 && IO(12) == 0xcafe);
+    CHECK(call(KILL, 1, 0) == 0 && IO(8) == 0 && IO(12) == 0);
+    CHECK(call(SPAWN, PRIME, PRIME_LIMIT+1) == EINVAL);
+    for (u32 p = 1; p <= 3; ++p) CHECK(call(SPAWN, TEST_WORKER, p) == (int)p);
+    CHECK(call(SPAWN, TEST_WORKER, 4) == ENOSPC);
     for (u32 round = 1; round <= 3; ++round) {
         CHECK(call(YIELD, 0, 0) == 0);
         CHECK(progress[1] == round && progress[2] == round && progress[3] == round);
     }
-    CHECK(call(KILL, 2, 0) == 0 && call(SPAWN, 4, 2) == 2);
+    CHECK(call(KILL, 2, 0) == 0 && call(SPAWN, TEST_WORKER, 2) == 2);
     CHECK(call(TASKINFO, 2, 3) == 0 && call(KILL, 2, 0) == 0);
     CHECK(call(YIELD, 0, 0) == 0 && call(TASKINFO, 1, 0) == ESRCH);
     CHECK(call(TASKINFO, 3, 0) == ESRCH);

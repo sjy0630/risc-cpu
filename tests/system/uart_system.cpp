@@ -128,11 +128,61 @@ struct Board {
         check(false, "timeout waiting for " + s);
         return {};
     }
-    void cmd(const std::string &line, const std::string &match) {
+    void cmd(const std::string &line, const std::string &match, unsigned limit = 3000000) {
         for (auto ch : line + "\r") send(ch);
-        auto s = wait_for("tinyos > ");
+        auto s = wait_for("tinyos > ", limit);
         std::cout << s << std::flush;
         check(s.find(match) != std::string::npos, "bad reply to " + line);
+    }
+    void test_apps() {
+        cmd("fib 30", "832040\r\n");
+        cmd("fib 47", "2971215073\r\n");
+        cmd("fib 48", "EINVAL");
+        cmd("fib 3x", "EINVAL");
+        cmd("prime 1000", "168\r\n", 50000000);
+        cmd("sort 9 3 7 1", "1 3 7 9\r\n");
+        cmd("matmul", "19 22\r\n43 50\r\nCycles: ");
+        cmd("matmul 1001 9876", "9 8\r\n7 6\r\n");
+        cmd("run prime 300 2", "EINVAL");
+        cmd("run prime 1000001", "EINVAL");
+
+        dut.btn = 0;
+        cmd("run rider", "PID 1");
+        cmd("run blink", "EBUSY");
+        cmd("run sort", "EBUSY");
+        cmd("led 0xAAAA", "EBUSY");
+        cmd("bench switch", "EBUSY");
+        // The wrapper's A372 input enables SW1 only among SW0..2.
+        // Accept any phase, but require exactly two mirror-image bits.
+        auto mirror = [](unsigned mask) {
+            for (unsigned i = 0; i < 8; ++i)
+                if (mask == ((1u << i) | (1u << (15-i)))) return true;
+            return false;
+        };
+        check(dut.display == 0xcafe && mirror(dut.led), "Rider start");
+        dut.btn = 1; run(1400000);
+        unsigned paused = dut.led;
+        check(mirror(paused) && dut.display == paused, "Rider pause");
+        dut.btn = 0; run(1400000);
+
+        // A new prompt must appear first. No input, including a newline, may
+        // be necessary for the worker's completion to reach a blocked Shell.
+        cmd("run prime 1000", "PID 2");
+        auto done = wait_for("tinyos > ", 50000000);
+        std::cout << done << std::flush;
+        check(done.find("[PID 2] prime 1000 = 168\r\n") != std::string::npos,
+              "missing asynchronous prime result");
+        cmd("kill 2", "ESRCH");
+        cmd("ps", "1 rider ");
+        check(dut.led == paused && dut.display == paused, "lost paused lamp pattern");
+        dut.btn = 1; run(1400000);
+        check(dut.display == 0xcafe, "Rider resume");
+        dut.btn = 0;
+        // Allow the 200 ms step and scheduling overhead, stop at first move.
+        for (unsigned n = 0; n < 12000000 && dut.led == paused; n += 100) run(100);
+        check(dut.led != paused && mirror(dut.led), "Rider did not move");
+        cmd("kill 1", "OK");
+        check(!dut.led && !dut.display, "Rider retained LED or SEG");
     }
     void test(bool negative) {
         run(8); dut.rst = 0;
@@ -163,8 +213,10 @@ struct Board {
         dut.btn = 4; run(1400000);
         check(dut.display == 0x237a, "left key");
         cmd("led 0x1234", "EBUSY");
+        cmd("run rider", "EBUSY");
         cmd("kill 1", "OK");
         check(!dut.led && dut.display == 0x237a, "device ownership");
+        cmd("run rider", "EBUSY");
         cmd("kill 2", "OK");
         check(!dut.display, "SEG not released");
         measuring = true;
@@ -172,6 +224,7 @@ struct Board {
         measuring = false;
         check(paired == 5*64+4, "expected 320 timed and four between-round pairs");
         std::cout << "Verified " << paired << " worker/Shell round trips" << std::endl;
+        test_apps();
         for (auto c : std::string("reboot\r")) send(c);
         wait_for("Rebooting\r\nREADY\r\n");
         check(!dut.locked && !dut.led && !dut.display, "reset failed");

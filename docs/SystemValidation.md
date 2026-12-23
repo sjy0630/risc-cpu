@@ -1,6 +1,6 @@
 # 系统扩展验收与实验报告同步
 
-> **当前状态**　[实测与复现](BoardResults.md)区分自动验收和人工上板两轮记录。人工确认了按键排序、LED 闪烁与交错灯型、Rider 暂停及镜像显示。两次切换镜像的握手、板上返回值和任务计数见[会话摘录](evidence/rider-session.txt)。下表还包括设计验收用例，实际覆盖以记录为准。
+> **当前状态**　[实测与复现](BoardResults.md)按镜像和验证方式列出结果。手工确认了按键排序、LED 闪烁、两种 Rider、异步输入行恢复和百万范围素数统计后的任务回收。下表还包括设计验收用例，实际覆盖以记录为准。
 
 [设计总览](System.md) · [引导](UartBoot.md) · [内核](Kernel.md) · [时序](Timing.md)
 
@@ -11,7 +11,8 @@
 | [原有回归](Programs.md) | 基线 16 个常规测试台和新增 UART 测试台已用 Icarus 复跑通过。程序回归另计 60 项通过、2 项跳过 | 保留 `fence_i`、`ma_data` 的跳过原因。修改 SoC 后重跑，单列扩展测试 |
 | [双镜像布线](Timing.md) | `4e4434b` 的排序演示在 100 MHz 下 WNS 为 −3.867 ns，改用 50 MHz 后为 +4.038 ns，已生成位流，实板结果待记录 | 仅适用于该次实现。系统版须重新布线、测量和上板，不能沿用排序演示数据 |
 | [内核测试](../scripts/test_kernel.py) | 四组仿真覆盖寄存器恢复、栈哨兵、帧损坏与阻塞收发 | 预置镜像。实际下载另用 [端到端测试](../scripts/test_system.py)验证 |
-| [同一位流更换应用](BoardResults.md#rider-demo) | TinyOS、Rider、TinyOS 依次运行。后两次下载均首次 ACK，回到系统后重新创建两个后台任务 | Boot 执行整帧装载，TinyOS 中的任务和原有运行现场不保留。Rider 未作为内核任务测试 |
+| [同一位流更换应用](BoardResults.md#rider-demo) | TinyOS、裸机 Rider、TinyOS 依次运行。后两次下载均首次 ACK，回到系统后重新创建两个后台任务 | Boot 执行整帧装载，原有任务现场不保留 |
+| [新版 OS 内置应用](BoardResults.md#four-tasks) | `run rider` 通过任务调度运行。另用 Shell、blink、sort、prime 占满四槽，前台矩阵乘法成功，后台返回 78498 后任务表恢复三行 | [自动测试](evidence/apps-session.txt)提前取消百万任务，[手工复测](evidence/four-tasks.txt)等其自然退出。两次 ps 仅可比较各行计数 |
 
 系统版目标为 Basys3、50 MHz、`ENABLE_FORWARDING=1`、`BPU_MODE=0`、`ENABLE_M=0`、`ENABLE_CSR=1`。提交号、顶层、参数、约束、工具版本与下载镜像须对应同一次构建。仿真、布线、烧录实测和现场验收分别记录。
 
@@ -30,7 +31,7 @@
 | S5 四槽轮转 | 保留 PID 0，分配器单测创建三个测试任务占满 1–3。检查睡眠到期、RX 有数据及 TX 有空位后的唤醒 | 满槽拒绝创建，释放后复用最小空号。全阻塞后注入输入，验证恢复。用不让出任务演示协作式限制 | 当前 PID、各槽状态、唤醒时刻、FIFO 状态、栈底哨兵 |
 | S6 终端与性能 | 跑完下节流程，四项基准输出可核对，重启后重新下载 | 未知命令、越界 LED 值、保护 PID 0、忙时请求，报错后仍能执行 `ps` | 串口收发、LED/SEG 写入者、计数器快照、任务退出与回收 |
 
-S5 的满槽测试用测试专用任务类型进入分配器。正式 Shell 限制 blink 和 sort 各一个，bench 要求独占，重复启动只能验证 EBUSY。常驻 Shell 不会主动停机，系统测试台应在收到预期串口回复并核对外设后结束，不等待裸机测试用的 EBREAK。
+正式镜像可用 Shell、blink、sort 和 prime 占满四槽，见[实板记录](evidence/apps-session.txt)。同类重复启动或设备冲突返回 EBUSY。ENOSPC 另用测试专用任务类型进入分配器验证。常驻 Shell 不会主动停机，系统测试台应在收到预期串口回复并核对外设后结束，不等待裸机测试用的 EBREAK。
 
 ## 3. Basys3 现场演示脚本
 

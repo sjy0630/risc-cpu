@@ -21,5 +21,6 @@ struct sample { unsigned cycles, retired, overhead, check; };
 extern struct sample results[ROUNDS];
 extern volatile unsigned bench_done;
 unsigned sort_digits(unsigned input, unsigned desc);
+unsigned count_primes(unsigned limit);
 
 #endif

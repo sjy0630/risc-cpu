@@ -1,6 +1,6 @@
 # 裸机程序和指令回归
 
-> 第 1–4 节适用于现有裸机代码。串口系统需要两套独立的链接布局和启动入口，见[第 5 节](#system-build)。
+> 第 1–4 节用于固定程序和指令回归。Boot、TinyOS 和经串口下载的独立 Rider 见[第 5 节](#system-build)。
 
 以下命令从仓库根目录执行。程序回归使用 [真实 SoC](../rtl/soc/soc_top.v) 的同步 ROM、单端口 RAM 和 MMIO，每个用例单独启动仿真。现有 17 个测试台仍用 [run_sim.py](../scripts/run_sim.py) 运行。
 
@@ -81,15 +81,16 @@ python3 scripts/run_isa.py --suite random --sim verilator
 
 ## 5. Boot 与系统程序的构建约定
 
-Boot 驻留在位流中。系统镜像把内核、Shell 和所有应用链接在一起。两者分别编译，分别定义 `_start`，不链接裸机测试的 `tests/asm/start.S`。系统启动后由调度器接管，不能在 `main` 返回时执行 EBREAK。
+Boot 驻留在位流中。主机每次下载一份完整镜像。TinyOS 将内核、Shell 和五个后台入口静态链接在一起，`run rider` 直接启动[内置任务](../software/apps/rider.c)。另行下载[裸机 Rider](../tests/c/rider.c)会覆盖 TinyOS。两种用法见[系统命令](System.md)和[切换流程](BoardResults.md#rider-demo)。
 
 | 构建目标 | 输入与链接规则 | 输出文件 |
 |---|---|---|
 | Boot | `software/boot/boot_start.S`、`bootloader.c`、所需驱动，使用同目录 `boot.ld`。入口 `0x10000`，指令不超过 4 KiB，常量在低 DMEM 前 4 KiB，拒绝非空的已初始化可写段。`.bss` 和向下增长的栈共用 `0x1000–0x1FFF`，栈顶 `0x2000` | `build/boot/boot.elf`、`boot_rom.hex`（1024 字）、`boot_dmem.hex`（4096 字，未用区域补零） |
 | 系统 | `software/kernel/start.S`、`trap.S`、内核、驱动、库及应用，使用 `software/link.ld`。入口为 0，指令不超过 8 KiB，静态数据自 `0x2000` 起，结束地址不大于 `0x2C00`（不含该地址） | `build/system/tinyos.elf`、`imem.hex`（2048 字）、`dmem.hex`（4096 字）。两份 hex 用于预置仿真，下载器读取 ELF |
+| 裸机 Rider | `tests/c/rider.c`、`tests/asm/start.S` 和 `tests/ld/link.ld`，从 0 进入常驻程序。使用 Zicsr 读 `mcycle`，由[专用脚本](../scripts/build_rider.py)构建 | `build/rider/rider.elf`，不改动系统镜像 |
 
-1. 共用编译选项 `-flto -fno-builtin -march=rv32i_zicsr -mabi=ilp32 -Os -ffreestanding -mno-relax -msmall-data-limit=0 -fno-pic -fno-pie -ffunction-sections -fdata-sections -fstack-usage`。链接使用 `-nostdlib -nostartfiles -Wl,--no-relax,--gc-sections,--build-id=none`。两个目标各自输出链接映射与反汇编。
-2. 链接脚本用 `ENTRY(_start)` 和 `KEEP` 保留入口及必要的汇编段，按 4 字节对齐指令和清零区。将只读数据放在各自 DMEM。用符号标出各栈上下界和哨兵位置，栈不生成可分配 ELF 段。检查所有可分配段，拒绝地址重叠、越界和意外的孤立段。
+1. 三个目标共用 `-march=rv32i_zicsr -mabi=ilp32 -Os -flto -ffreestanding -msmall-data-limit=0 -nostdlib -nostartfiles` 等选项。仅 TinyOS 及内核测试使用 `-mrelax -Wl,--relax`，把可缩短的 AUIPC/JALR 调用替换为 JAL。Boot 与裸机 Rider 继续使用 `-mno-relax -Wl,--no-relax`。Boot 与系统分别输出链接映射与反汇编。
+2. 各链接脚本用 `ENTRY(_start)` 指定入口，按 4 字节对齐指令和清零区。只读数据放在各自的 DMEM。栈不生成可分配 ELF 段。检查所有可分配段，拒绝地址重叠、越界和意外的孤立段。
 3. 检查未定义符号、反汇编和 `.su` 栈使用报告。禁止生成依赖 M 扩展或压缩扩展的指令。检查变量乘除、结构体复制和格式化是否引入未链接的运行库函数。沿最深调用路径累加栈占用，并核对[陷阱帧与哨兵预算](Kernel.md)。
 4. Boot 专用导出器把取指地址减 `0x10000` 后写 ROM 文件，常量按字节地址写入 DMEM。系统目标沿用裸机 ELF32 小端和双镜像约定，独立检查段名、属性、尺寸及指令编码，另加 `0x2C00` 的严格数据上界。只下载 `rom + ram[0x2000:0x4000]`，保留 Boot 的常量和栈。载荷格式和测试向量见[下载协议](UartBoot.md)。
 
@@ -101,4 +102,6 @@ python3 scripts/build_system.py
 python3 scripts/download.py --port COM5 build/system/tinyos.elf
 ```
 
-只改系统软件时可复用与之兼容的位流。归档时分别记录位流版本、ELF 版本、代码与数据占用、栈余量和帧 CRC。程序链接成功、串口收到 ACK、内核首次打印和任务切换成功是四项不同的检查。
+只改内核或内置应用时运行 `python3 scripts/build_system.py --system-only`，在 TinyOS 执行 `reboot`，看到 READY 后按 Ctrl+] 退出终端，重新下载系统镜像即可。只改独立 Rider 时运行 `python3 scripts/build_rider.py`，下载时选 `build/rider/rider.elf`。两者均可复用当前 UART 位流。
+
+本次 TinyOS（帧 CRC32 为 `83F713EB`）的 `tinyos.map` 显示 `.text` 占 7684 / 8192 B，余 508 B。`.rodata`、`.data` 和 `.bss` 分别为 1012、4、496 B，`__bss_end=0x25E8`，距任务栈区域尚有 1560 B。归档或比较性能时同时记录编译选项与镜像标识。

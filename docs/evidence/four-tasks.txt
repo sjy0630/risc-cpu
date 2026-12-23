@@ -1,0 +1,85 @@
+Basys3 / TinyOS / 50 MHz / 115200 8N1 / 2026-12-23
+RV01 帧 CRC32 83F713EB
+
+人工上板记录。以下按实验顺序区分板端输出摘录和操作者确认。
+原始摘录未附时间戳。方括号中的小标题为编辑说明。
+
+[OS 内置 Rider，操作者确认]
+ps 同时列出 shell 和 rider。计算命令返回正确结果。
+按上键暂停后，info 中 SEG 和 LED 的值相同。
+
+[重新接线后，主机和板端输出摘录]
+PROGRAMMED xc7a35t_0 DONE=1
+TinyOS 83F713EB, ACK after 1 attempts
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+tinyos > run rider
+PID 1
+tinyos > ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 105 9
+1 rider SLEEP 15 0
+tinyos > info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0007 BTN=0x0000 LED=0xE007 SEG=0xCAFE
+tinyos > fib 30
+832040
+tinyos > ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 315 24
+1 rider SLEEP 53 0
+tinyos > info
+TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM
+4 slots, cooperative round-robin
+SW=0x0007 BTN=0x0000 LED=0x03C0 SEG=0xCAFE
+
+[后台计算与输入行恢复，操作者确认]
+run prime 100000 的结果为 9592。通知后仍有 fi，补入 b 30 并回车得到 832040。
+
+[从 Rider 切换至 blink 和 sort，操作者提供的终端摘录]
+tinyos > kill 1
+OK
+tinyos > run blink
+PID 1
+tinyos > run sort
+PID 2
+
+[参数范围测试，摘录之间省略帮助文本及重复尝试]
+tinyos > run prime 10000000
+EINVAL
+tinyos > prime 1000000
+EINVAL
+tinyos > run prime 10000
+PID 3
+tinyos >
+[PID 3] prime 10000 = 1229
+
+[后台任务上限为 1000000 时，两次 ps 和前台计算的完整摘录]
+tinyos > ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 6512 489
+1 blink SLEEP 338 0
+2 sort SLEEP 15520 0
+3 prime READY 523640 523640
+tinyos > ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 6626 498
+1 blink SLEEP 339 0
+2 sort SLEEP 15580 0
+3 prime READY 532305 532305
+tinyos > matmull
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos > matmul
+19 22
+43 50
+Cycles: 977
+tinyos >
+
+[自然完成，操作者确认]
+终端显示结果 78498。再次执行 ps 后只剩三个任务。
+未保留最后一次 ps 的逐行输出和计数。

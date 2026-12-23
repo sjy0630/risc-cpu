@@ -75,7 +75,25 @@ def run(port, frame, demo):
     command(b"run blink extra", b"EINVAL")
     command(b"run blink" + b" " * 55, b"EINVAL")
     command(b"unknown", b"EINVAL")
+    for expr, answer in (
+        (b"fib 0", b"0"), (b"fib 30", b"832040"), (b"fib 47", b"2971215073"),
+        (b"prime 1", b"0"), (b"prime 2", b"1"), (b"prime 1000", b"168"),
+        (b"prime 10000", b"1229"), (b"sort 9 3 7 1", b"1 3 7 9"),
+        (b"matmul", b"19 22\r\n43 50"), (b"matmul 1001 9876", b"9 8\r\n7 6"),
+    ):
+        command(expr, b"\r\n" + answer + b"\r\n")
+    for expr in (b"fib 48", b"fib -1", b"prime 10001", b"run prime 1000001",
+                 b"run prime 1 2", b"run prime 99999999999999999", b"sort 1 2 3",
+                 b"matmul 1234 56x8", b"matmul 0 1234"):
+        command(expr, b"EINVAL")
     first = launch()
+    command(b"run rider", b"EBUSY")
+    command(b"run prime 1000000", b"PID 3\r\n")
+    full = command(b"ps", b"3 prime ")
+    require(b"1 blink " in full and b"2 sort " in full, "not all four slots active")
+    command(b"run prime", b"EBUSY")
+    command(b"kill 3", b"\r\nOK\r\n")
+    command(b"kill 3", b"ESRCH")
     command(b"run blink", b"EBUSY")
     command(b"led 0x1234", b"EBUSY")
     command(b"bench sort", b"EBUSY")
@@ -102,6 +120,22 @@ def run(port, frame, demo):
         command(b"kill " + pid, b"\r\nOK\r\n")
     empty = command(b"ps", b"0 shell RUNNING")
     require(b"blink" not in empty and b"sort" not in empty, "leaked task")
+    command(b"info", b"LED=0x0000 SEG=0x0000")
+    command(b"run rider", b"PID 1\r\n")
+    command(b"run blink", b"EBUSY")
+    command(b"run sort", b"EBUSY")
+    command(b"led 0x1234", b"EBUSY")
+    command(b"info", b"SEG=0xCAFE")
+    command(b"run prime 30000", b"PID 2\r\n")
+    command(b"bench switch", b"EBUSY")
+    command(b"fib 30", b"832040\r\n")
+    # Completion must wake a blocked reader and restore its unfinished line.
+    send(b"fi")
+    notice = expect(PROMPT + b"fi", timeout=10)
+    require(b"fi\r\n[PID 2] prime 30000 = 3245\r\n" in notice, "completion or redraw")
+    command(b"b 30", b"832040\r\n")
+    command(b"kill 2", b"ESRCH")
+    command(b"kill 1", b"\r\nOK\r\n")
     command(b"info", b"LED=0x0000 SEG=0x0000")
     for test in (b"sort", b"syscall", b"switch", b"memory"):
         k = 128 if test == b"switch" else 64

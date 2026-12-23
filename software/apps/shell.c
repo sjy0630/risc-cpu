@@ -1,11 +1,13 @@
 #include "apps.h"
 
-static const char *const names[] = { "shell", "blink", "sort", "bench" };
+static const char *const names[] = { "shell", "blink", "sort", "bench", "rider", "prime" };
 static const char *const states[] = { "FREE", "READY", "RUNNING", "SLEEP", "WAIT_RX", "WAIT_TX" };
 static const char *const errors[] = { "OK", "EPERM", "ESRCH", "EINVAL", "EBUSY",
                                       "ENOSPC", "ENOSYS", "EIO" };
 static const char *const modes[] = { "sort", "syscall", "switch", "memory" };
-static const char usage[] = "help  info  ps  sw  led 0x1234  run blink|sort  kill PID  reboot\r\n"
+static const char usage[] = "help  info  ps  sw  led 0x1234  kill PID  reboot\r\n"
+                            "run blink|sort|rider  run prime [0..1000000]\r\n"
+                            "fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]\r\n"
                             "bench sort|syscall|switch|memory\r\n";
 static const char banner[] = "TinyOS RV32I+Zicsr 50MHz 8KiB IMEM 16KiB DMEM\r\n"
                              "4 slots, cooperative round-robin\r\n";
@@ -44,6 +46,18 @@ static int equal(const char *a, const char *b)
 {
     while (*a && *a == *b) { ++a; ++b; }
     return *a == *b;
+}
+
+/* Bounded before multiplication, including on 63-digit input. */
+static unsigned decimal(const char *p)
+{
+    unsigned n = 0;
+    while (*p) {
+        unsigned digit = *p++ - '0';
+        if (digit > 9 || n > PRIME_LIMIT/10) return ~0u;
+        n = 10*n + digit;
+    }
+    return n;
 }
 
 static void hex16(unsigned word)
@@ -91,10 +105,13 @@ static void list_tasks(void)
     for (unsigned p = 0; p < 4; ++p) {
         int kind = call(TASKINFO, p, 1);
         if (kind < 0) continue;
+        /* Snapshot before put() can block and let a finite task exit. */
+        unsigned state = call(TASKINFO, p, 2);
+        unsigned runs = call(TASKINFO, p, 3), yields = call(TASKINFO, p, 4);
         number(p); put(' '); text(names[kind]); put(' ');
-        text(states[call(TASKINFO, p, 2)]); put(' ');
-        number(call(TASKINFO, p, 3)); put(' ');
-        number(call(TASKINFO, p, 4)); text("\r\n");
+        text(states[state]); put(' ');
+        number(runs); put(' ');
+        number(yields); text("\r\n");
     }
 }
 
@@ -129,21 +146,67 @@ static int bench(unsigned mode)
     return 1;
 }
 
+/* Two row-major 2x2 matrices of decimal digits. Shift and add on RV32I. */
+static int matrix(const char *a, const char *b)
+{
+    for (unsigned i = 0; i < 4; ++i)
+        if ((unsigned)(a[i]-'0') > 9 || (unsigned)(b[i]-'0') > 9) return EINVAL;
+    if (a[4] || b[4]) return EINVAL;
+    unsigned out[4];
+    unsigned start = req(CYCLE, 0);
+    for (unsigned i = 0; i < 4; ++i) {
+        unsigned sum = 0;
+        for (unsigned k = 0; k < 2; ++k) {
+            unsigned x = a[(i & 2)+k] - '0';
+            for (unsigned y = b[2*k+(i & 1)]-'0'; y; y >>= 1, x <<= 1)
+                if (y & 1) sum += x;
+        }
+        out[i] = sum;
+    }
+    unsigned ticks = (unsigned)req(CYCLE, 0) - start;
+    for (unsigned i = 0; i < 4; ++i) {
+        number(out[i]);
+        text(i & 1 ? "\r\n" : " ");
+    }
+    text("Cycles: "); number(ticks); text("\r\n");
+    return 1;
+}
+
 /* Positive means the command already printed its response. */
 static int command(char *p)
 {
-    char *argv[2];
+    char *argv[5];
     unsigned argc = 0;
     for (;;) {
         while (*p == ' ' || *p == '\t') ++p;
         if (!*p) break;
-        if (argc == 2) return EINVAL;
+        if (argc == 5) return EINVAL;
         argv[argc++] = p;
         while (*p && *p != ' ' && *p != '\t') ++p;
         if (*p) *p++ = 0;
     }
     if (!argc) return 1;
     const char *cmd = argv[0];
+    if (equal(cmd, "sort") && argc == 5) {
+        unsigned v = 0;
+        for (unsigned i = 1; i <= 4; ++i) {
+            unsigned d = decimal(argv[i]);
+            if (d > 9) return EINVAL;
+            v = (v << 4) | d;
+        }
+        v = sort_digits(v, 0);
+        for (int shift = 12; shift >= 0; shift -= 4) {
+            if (shift != 12) put(' ');
+            put('0' + ((v >> shift) & 15));
+        }
+        text("\r\n");
+        return 1;
+    }
+    if (equal(cmd, "matmul")) {
+        if (argc == 1) return matrix("1234", "5678");
+        if (argc == 3) return matrix(argv[1], argv[2]);
+        return EINVAL;
+    }
     if (argc == 1) {
         if (equal(cmd, "help")) text(usage);
         else if (equal(cmd, "info")) show_info();
@@ -159,21 +222,31 @@ static int command(char *p)
     }
 
     const char *arg = argv[1];
-    if (equal(cmd, "led")) return led_command(arg);
-    if (equal(cmd, "kill")) {
-        /* PID is a decimal number in [0,3], leading zeroes allowed. */
-        while (arg[0] == '0' && arg[1]) ++arg;
-        if (arg[1] || *arg < '0' || *arg > '3') return EINVAL;
-        return req(KILL, *arg - '0');
-    }
     if (equal(cmd, "run")) {
-        for (unsigned id = BLINK; id <= SORT; ++id) {
-            if (!equal(arg, names[id])) continue;
-            int pid = req(SPAWN, id);
-            if (pid < 0) return pid;
-            text("PID "); number(pid); text("\r\n");
-            return 1;
-        }
+        unsigned id, param = 0;
+        for (id = BLINK; id <= PRIME; ++id)
+            if (id != BENCH && equal(arg, names[id])) break;
+        if (id > PRIME) return EINVAL;
+        if (id == PRIME && argc <= 3) param = argc == 3 ? decimal(argv[2]) : 100000;
+        else if (argc != 2) return EINVAL;
+        int pid = call(SPAWN, id, param);
+        if (pid < 0) return pid;
+        text("PID "); number(pid); text("\r\n");
+        return 1;
+    }
+    if (argc != 2) return EINVAL;
+    if (equal(cmd, "led")) return led_command(arg);
+    unsigned n = decimal(arg);
+    if (equal(cmd, "kill")) return req(KILL, n);
+    if (equal(cmd, "fib") && n <= 47) {
+        unsigned a = 0, b = 1;
+        while (n--) { unsigned sum = a + b; a = b; b = sum; }
+        number(a); text("\r\n");
+        return 1;
+    }
+    if (equal(cmd, "prime") && n <= 10000) {
+        number(count_primes(n)); text("\r\n");
+        return 1;
     }
     if (equal(cmd, "bench"))
         for (unsigned m = 0; m < 4; ++m)
@@ -193,6 +266,15 @@ void shell(unsigned unused)
         int bad = 0;
         for (;;) {
             int c = req(GETC, 0);
+            if (c == JOB_DONE) {
+                text("\r\n[PID "); number(done.pid);
+                text("] prime "); number(done.limit);
+                text(" = "); number(done.count);
+                done.pid = 0;
+                line[len] = 0;
+                text("\r\ntinyos > "); text(line);
+                continue;
+            }
             if (!(++received & 15)) yield();
             if (c == '\n' && after_cr) { after_cr = 0; continue; }
             after_cr = c == '\r';

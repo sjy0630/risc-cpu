@@ -35,6 +35,8 @@ SECTIONS
     __stack_top = ORIGIN(DMEM) + LENGTH(DMEM);
     __stack_base = __stack_top - 5 * 1024;
     ASSERT(_start == 0, "kernel must start at PC zero")
+    /* Tasks do not initialize gp. Never relax data loads relative to gp. */
+    ASSERT(!DEFINED(__global_pointer$), "TinyOS requires gp-independent addressing")
     ASSERT(SIZEOF(.text) <= LENGTH(IMEM), "kernel exceeds 8 KiB IMEM")
     ASSERT(__bss_end <= __stack_base, "kernel static data overlaps task stacks")
     /DISCARD/ : { *(.comment .note* .eh_frame* .riscv.attributes) }
