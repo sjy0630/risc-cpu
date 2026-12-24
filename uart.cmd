@@ -37,8 +37,8 @@ if /i "%MODE%"=="check" (
     )
     "%PY%" %PY_OPT% scripts\download.py --port "%PORT%" --load "%APP_FILE%"
 ) else if /i "%MODE%"=="attach" (
-    echo TinyOS: press Enter. Rider: press ? for status. Ctrl+] disconnects.
-    echo Ctrl+L at an empty TinyOS prompt loads a local .c or .app file.
+    echo TinyOS: press Enter. Type exit at tinyos ^> to disconnect. Rider: press ? for status.
+    echo At an empty TinyOS prompt, type load ^<path^> to upload a local .c or .app file.
     echo At READY, disconnect and run uart.cmd %PORT% download for TinyOS or uart.cmd %PORT% rider for Rider.
     "%PY%" %PY_OPT% scripts\download.py --port "%PORT%" --attach
 ) else (

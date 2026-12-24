@@ -61,7 +61,7 @@ def run(port, frame, demo):
         log(f"ACK attempts={attempts} crc32={int.from_bytes(frame[-4:], 'little'):08X}")
         banner = expect()
         require(b"TinyOS" in banner, "missing system banner")
-        return b"TinyOS Live v1.1" in banner
+        return b"TinyOS Live v1." in banner
 
     def tasks(*names):
         return read_tasks(command(b"ps", b"PID"), (b"shell", *names), modern)
@@ -83,7 +83,7 @@ def run(port, frame, demo):
     # Keep the original course image testable via the optional ELF argument.
     modern = load()
     if modern:
-        command(b"version", b"TinyOS Live v1.1")
+        command(b"version", b"TinyOS Live v1.")
         command(b"help", b"appinfo")
         require(b"1000000" in command(b"help prime", b"run prime"), "prime limits")
         require(b"matmul" in command(b"matmull", b"EINVAL").split(b"EINVAL", 1)[1],

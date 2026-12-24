@@ -10,11 +10,11 @@
 
 1. 在已经运行 TinyOS Live 的板上用 `.\uart.cmd COM12` 连接。回车看到 `tinyos >`。端口号按实际情况替换。一个串口只开一个窗口。
 2. 输入 `ps`。如果只有 Shell，依次输入 `run blink` 和 `run sort`。若它们已经在跑，直接继续。
-3. 在空提示符按 `Ctrl+L`，在本地路径提示处输入 `software/live/sum.c`，回车。看到 `APP OK` 后输入 `run app`。先看到 PID，再看到 `[PID 3] app = 55`。PID 按空闲槽位分配，可能不同。可反复运行，无须再下载。
-4. 拨上 SW3、SW1，其他开关拨下。`sw` 应显示 `0x000A`。在空提示符按 `Ctrl+L`，输入 `software/live/triangular.c`。执行 `run app` 得到 55。拨下 SW3，保留 SW1，再执行 `run app` 得到 3。第二次调用使用同一段机器码，改变的是硬件输入。
+3. 在空提示符输入 `load software/live/sum.c`，回车（路径可 Tab 补全）。看到 `APP OK` 后输入 `run app`。先看到 PID，再看到 `[PID 3] app = 55`。PID 按空闲槽位分配，可能不同。可反复运行，无须再下载。
+4. 拨上 SW3、SW1，其他开关拨下。`sw` 应显示 `0x000A`。在空提示符输入 `load software/live/triangular.c`。执行 `run app` 得到 55。拨下 SW3，保留 SW1，再执行 `run app` 得到 3。第二次调用使用同一段机器码，改变的是硬件输入。
 5. 用同一操作加载 `software/live/wait.c` 并执行 `run app`。输入两次 `ps`，检查四个任务和 `app` 的 `YIELDS`。这时 `load` 和第二次 `run app` 均返回 `EBUSY`。用 `kill 3` 停止它，编号按 `ps` 为准。`blink` 和 `sort` 继续运行。
 
-快捷键由[电脑端终端](../scripts/download.py)处理。它会先在本机完成编译和检查，随后发出 `load`，收到板端 `APP READY` 才发送二进制。增强终端拦截手输的 `load` 并提示按 Ctrl+L。使用原始串口工具时，若手动发出 `load` 后不发包，超时会得到 `EIO`，旧应用会失效。不要在 `READY` 引导提示符下使用热加载。输入半行时请先结束该行。
+上传由[电脑端终端](../scripts/download.py)处理。它会先在本机完成编译和检查，随后发出 `load`，收到板端 `APP READY` 才发送二进制。增强终端把空提示符下输入的 `load 路径`（支持 Tab 补全本地路径）当作本机上传动作；`Ctrl+L` 现在用于清屏。使用原始串口工具时，若手动发出 `load` 后不发包，超时会得到 `EIO`，旧应用会失效。不要在 `READY` 引导提示符下使用热加载。输入半行时请先结束该行。
 
 ## 写自己的程序
 
@@ -108,9 +108,9 @@ Linux 主机有串口访问权限时，可安装 `python3-serial` 后执行 `pyt
 
 ### 5. 在运行中的系统里更换应用
 
-`Ctrl+L` 由[本机编译入口](../scripts/compile_local.py)和终端配合完成。优先使用本机可用的 RISC-V 裸机 GCC。Windows 找不到原生编译器时调用默认 WSL 发行版。若没有可用的交叉编译器，可用另一台电脑先生成 `.app`。本地编译失败不会向板子发送 `load`，此前的可执行程序仍可运行。
+`load 路径` 的上传由[本机编译入口](../scripts/compile_local.py)和终端配合完成。优先使用本机可用的 RISC-V 裸机 GCC。Windows 找不到原生编译器时调用默认 WSL 发行版。若没有可用的交叉编译器，可用另一台电脑先生成 `.app`。本地编译失败不会向板子发送 `load`，此前的可执行程序仍可运行。
 
-仅重新连接已运行的系统时用 `.\uart.cmd COM12`。路径支持项目相对路径和绝对路径。按 `Ctrl+]` 可退出终端并保留板上任务。也可在板上处于空提示符且端口已释放时，单独执行以下命令。
+仅重新连接已运行的系统时用 `.\uart.cmd COM12`。路径支持项目相对路径和绝对路径。在 `tinyos >` 输入 `exit` 可退出终端并保留板上任务（Boot/Rider 状态按 `Ctrl+]`）。也可在板上处于空提示符且端口已释放时，单独执行以下命令。
 
 ```powershell
 .\uart.cmd COM12 load .\software\live\sum.c
@@ -124,8 +124,8 @@ Linux 主机有串口访问权限时，可安装 `python3-serial` 后执行 `pyt
 
 | 现象 | 检查或恢复操作 |
 | --- | --- |
-| 串口打开失败 | 关闭占用同一端口的监视器。在当前终端中直接用 `Ctrl+L`，另开命令行前先按 `Ctrl+]` 断开。 |
-| `Ctrl+L` 无反应 | 使用当前主线的 `uart.cmd` 或 `download.py` 终端，按回车取得空提示符。普通串口助手不会处理这个快捷键。 |
+| 串口打开失败 | 关闭占用同一端口的监视器。在当前终端中直接用 `load 路径` 重新上传，另开命令行前先在 `tinyos >` 输入 `exit` 断开（Boot/Rider 按 `Ctrl+]`）。 |
+| `load 路径` 无反应 | 使用当前主线的 `uart.cmd` 或 `download.py` 终端（命令由电脑端编辑器拦截）；普通串口助手请先输入 `load` 再发 AP01 包，或使用 `.\uart.cmd COM4 load 文件`。`Ctrl+L` 现在是清屏，不再触发上传。 |
 | `load` 返回 `EBUSY` | 输入 `ps`。等原 app 结束或按实际 PID 执行 `kill`，再加载。 |
 | `EIO`，随后 `run app` 返回 `EINVAL` | 已进入接收模式但未收齐有效帧。等待提示符后重发整个包。 |
 | `ENOSPC` | 四槽已满。先结束一个后台任务，再执行 `run app`。 |

@@ -1,8 +1,10 @@
-# TinyOS Live v1.1 串口操作与上板验收
+# TinyOS Live v1.2 串口操作与上板验收
+
+v1.2 的变更见 [CHANGELOG.md](CHANGELOG.md)；下面的操作步骤已按 v1.2 更新。实验记录一节中的实板记录与镜像 CRC/尺寸保持 v1.1 数据（沿用同一份 Basys3 位流；v1.2 重新构建后的数据待重新记录）。
 
 从增强前的 [TinyOS Live 基线 08dc731](https://github.com/sjy0630/risc-cpu/commit/08dc7316d75c9826b5c63d651d04d395becc6fef) 升级时，沿用同一份 Basys3 位流、Boot ROM 和四槽协作式调度。电脑负责键盘编辑、终端显示和编译 C，板上的 [Shell](../software/apps/shell.c) 解析命令、管理任务和输出计算结果。普通串口工具可以用板上命令，增强快捷键和 `top` 等本机功能需要用项目自带终端。
 
-## 2026-12-23 实测记录
+## 2026-12-23 实测记录（v1.1）
 
 Basys3 沿用原位流。新版 RV02 下载帧 CRC32 为 `2687DF4A`。指令占 12,540 / 16,384 B，系统静态数据含对齐占 2,824 / 3,072 B。四个任务栈与内核栈仍各为 1 KiB。上述数据是软件镜像占用，硬件资源与时序仍见 [TinyOS Live 实现报告](Timing.md#live-timing)。
 
@@ -30,22 +32,26 @@ Basys3 沿用原位流。新版 RV02 下载帧 CRC32 为 `2687DF4A`。指令占 
 | 仍在运行旧版 TinyOS Live | 在 Ubuntu 或 WSL 执行 `python3 scripts/build_system.py --system-only`。回到旧 Shell 输入 `reboot`，看到 `READY` 后按 `Ctrl+]` 释放串口，按下一行下载。 |
 | Boot 正在输出 `READY` | 确认已生成新版 `build/system/tinyos.elf`，在 PowerShell 执行 `.\uart.cmd COM12 download`。收到 ACK 后自动接入终端。 |
 
-**`reboot` 会结束当前任务并清除已加载应用。** 如果只想关闭窗口，按 `Ctrl+]` 断开即可。用 `.\uart.cmd COM12 check` 可以检查 Python 和 pySerial，这一步不会打开串口。
+**`reboot` 会结束当前任务并清除已加载应用。** 如果只想关闭窗口，在 `tinyos >` 输入 `exit` 断开即可（Boot/Rider 状态仍可按 `Ctrl+]`）。用 `.\uart.cmd COM12 check` 可以检查 Python 和 pySerial，这一步不会打开串口。
 
 ## 键盘与本机命令
 
-用英文输入法逐行操作。每行最多 63 个 ASCII 字符，粘贴多行时按提示符逐条提交。见到板上提示符后，电脑先在本地编辑，回车时才提交命令。`help keys` 可查快捷键。终端用颜色区分提示符、状态和错误。如需关闭配色，在 PowerShell 启动终端前执行 `$env:NO_COLOR='1'`，光标移动仍然可用。
+用英文输入法逐行操作。普通命令每行最多 63 个 ASCII 字符；`load PATH`（电脑端本地处理）和 `matmul N A B`（板端命令）可到 255 字符。粘贴多行时按提示符逐条提交。见到板上提示符后，电脑先在本地编辑，回车时才提交命令。`help keys` 可查快捷键。终端用颜色区分提示符、状态和错误。如需关闭配色，在 PowerShell 启动终端前执行 `$env:NO_COLOR='1'`，光标移动仍然可用。
+
+> 退格、Tab 补全、方向键与历史都由电脑端终端 `scripts/shell_terminal.py` 实现，需用 `.\uart.cmd COMx`（或 `download.py --attach`）连接。普通串口助手直接连板子时，板端 Shell 只做最基础的字符输入：Tab 当空白、方向键会被判为非法字符，退格回显依赖该工具对 `\b` 的解释（显示成 `^H` 就是工具没有处理退格）。
 
 | 按键或命令 | 作用 |
 | --- | --- |
 | ↑ / ↓ | 查历史。先输入 `run` 再按 ↑，只查以 `run` 开头的命令。按 ↓ 回到最新位置可恢复原来的草稿。 |
 | ← / →、Home / End | 左右移动、跳到行首或行尾。Backspace 删除左边字符，Delete 删除光标处字符。 |
 | Ctrl+W、Ctrl+U、Ctrl+C | 删除前一个词、清空当前行、取消当前输入。Ctrl+C 不会结束板上任务，停止后台任务用 `kill`。 |
-| Tab | `ru` 后按一次补成 `run `，再输入 `pr` 并按一次补成 `run prime `。`run ` 后连按两次列出候选。 |
+| Tab | `ru` 后按一次补成 `run `，再输入 `pr` 并按一次补成 `run prime `。`run ` 后连按两次列出候选。`load ` 后按 Tab 补全本地路径（只补目录和 `.c`/`.app` 文件），连按两次列出候选。 |
 | Ctrl+R | 输入片段后反向搜索，再按 Ctrl+R 找更早一条。第一次回车取回命令，第二次回车执行。Esc 或 Ctrl+C 取消搜索并恢复草稿。 |
 | `history` | 列出当前终端会话最近 100 条非空命令，连续重复的命令只记一次。 |
+| `mm` | 交互式矩阵乘法：先输入三个维数 `M K N`，再逐行输入矩阵 A（M 行，每行 K 个整数）和 B（K 行，每行 N 个整数）；整数可带负号，空格或逗号分隔。终端在本地收集输入后自动发送一行 `matmul M K N A B` 给板子计算并显示结果。 |
 | `clear`、`top` | 清屏、约每秒向板子查询一次 `ps`。按 `q` 或 Ctrl+C 退出刷新。 |
-| Ctrl+L、Ctrl+] | 空提示符下选择本地 `.c` 或 `.app` 文件上传、断开串口。 |
+| Ctrl+L | 清屏（清空终端并重画提示符和当前输入行）。上传本地文件请用 `load 路径` 或 `.\uart.cmd COM4 load 文件`。 |
+| `exit` | 断开终端并回到 PowerShell；板上任务继续运行。Boot/Rider 状态仍可用 `Ctrl+]`。 |
 
 ## 上板验收
 
@@ -53,7 +59,7 @@ Basys3 沿用原位流。新版 RV02 下载帧 CRC32 为 `2687DF4A`。指令占 
 
 ### 1. 看帮助，试一次输错命令
 
-逐条执行 `help`、`help prime`、`info`、`uptime`。应看到分类命令、素数统计的两种用法、系统与设备信息，以及本次 Shell 启动以来的整秒数。再试下面三条。
+逐条执行 `help`、`help prime`、`info`、`uptime`。`help` 现在按分类、每条命令单独一行列出，命令名与用法两列对齐；`help prime` 同样对齐显示素数统计的两种用法。还会看到系统与设备信息，以及本次 Shell 启动以来的整秒数。再试下面三条。
 
 | 输入 | 预期 |
 | --- | --- |
@@ -81,6 +87,6 @@ Basys3 沿用原位流。新版 RV02 下载帧 CRC32 为 `2687DF4A`。指令占 
 
 ### 5. 上传一个 C 程序
 
-在空提示符下按 Ctrl+L，输入 `software/live/sum.c` 并回车。也可使用预编译好的 `build/sum.app`。看到 `APP OK` 后依次输入 `apps`、`appinfo`、`run app`。检查内置任务与已加载应用、指令和初始数据字节数及 CRC32，最后应收到 `[PID n] app = 55`。再次运行 `run app` 可复算，blink 和 sort 保持运行。
+在空提示符下输入 `load software/live/sum.c` 并回车（路径可用 Tab 补全）。预编译好的 `build/sum.app` 同样可用。看到 `APP OK` 后依次输入 `apps`、`appinfo`、`run app`。检查内置任务与已加载应用、指令和初始数据字节数及 CRC32，最后应收到 `[PID n] app = 55`。再次运行 `run app` 可复算，blink 和 sort 保持运行。
 
 `run app` 提示缺少镜像时先上传。若四个槽都在用，输入 `ps`，等有限任务结束或用 `kill` 释放一个后台槽。上传期间请勿另开串口工具。应用格式、编译依赖和失败恢复见 [LiveC.md](LiveC.md)。该文档中的原版镜像大小、CRC 和验收日志保留作历史记录。

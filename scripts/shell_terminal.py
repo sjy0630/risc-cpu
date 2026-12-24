@@ -10,8 +10,40 @@ import time
 PROMPT = b"tinyos > "
 BANNER = b"TinyOS Live "
 MAX_LINE = 63                     # char line[64] on the board
-COMMANDS = ("appinfo apps bench clear echo fib gpio help history info kill led "
-            "load matmul prime ps reboot restart run sort sw time top uptime version").split()
+PATH_PROMPT = "Local .c or .app path (Tab completes, Enter to cancel): "
+PATH_SUFFIXES = (".c", ".app")
+
+
+def _path_match(text):
+    """Return local completions for a path prefix (directories and .c/.app files)."""
+    sep = "\\" if "\\" in text and "/" not in text else ("/" if "/" in text else os.sep)
+    cut = max(text.rfind("/"), text.rfind("\\"))
+    prefix, base = text[:cut + 1], text[cut + 1:]
+    directory = os.path.expanduser(prefix) if prefix else "."
+    try:
+        entries = list(os.scandir(directory))
+    except OSError:
+        return []
+    ignore_case = os.name == "nt"
+    needle = base.lower() if ignore_case else base
+    matches = []
+    for entry in entries:
+        name = entry.name
+        if name.startswith(".") and not base.startswith("."):
+            continue
+        probe = name.lower() if ignore_case else name
+        if not probe.startswith(needle):
+            continue
+        try:
+            is_dir = entry.is_dir()
+        except OSError:
+            continue
+        if not is_dir and not name.lower().endswith(PATH_SUFFIXES):
+            continue
+        matches.append(prefix + name + (sep if is_dir else ""))
+    return sorted(matches)
+COMMANDS = ("appinfo apps bench clear echo exit fib gpio help history info kill led "
+            "load matmul mm prime ps reboot restart run sort sw time top uptime version").split()
 APPS = "app blink prime rider sort".split()
 ARGUMENTS = {
     "run": APPS, "restart": APPS, "kill": APPS,
@@ -23,12 +55,16 @@ LOCAL_HELP = {
     "top": "top       Refresh ps every second. Press q or Ctrl+C to exit.",
     "history": "history   Last 100 commands in this terminal session.",
     "clear": "clear     Clear this screen, keeping the command history.",
+    "mm": "mm        Interactive M x K * K x N matrix multiply; prompts for each row and sends data to the board.",
+    "exit": "exit      Disconnect this terminal; board tasks keep running. Ctrl+] also works in Boot/Rider.",
     "keys": ("Up/Down   Recall matching prefixes. Down restores the draft.\r\n"
              "Left/Right  Home/End  Backspace/Delete  Ctrl+W delete word\r\n"
              "Tab       Complete a word. Tab twice lists alternatives.\r\n"
              "Ctrl+R    Search history. Repeat for older matches, Enter to edit.\r\n"
              "Ctrl+C    Cancel editing or search. Ctrl+U clears the line.\r\n"
-             "Ctrl+L    Load a .c or .app at an empty prompt. Ctrl+] disconnects."),
+             "Ctrl+L    Clear the screen.\r\n"
+             "load PATH Upload a local .c/.app; Tab completes the local path.\r\n"
+             "exit      Disconnect this terminal; board tasks keep running."),
 }
 
 
@@ -95,7 +131,33 @@ class Editor:
         self.match = next((i for i in range(stop - 1, -1, -1)
                            if self.search in self.history[i]), -1)
 
+    def capacity(self):
+        # "load PATH" is handled on this computer, and "matmul N A B" can be
+        # longer than 63 characters; the board line buffer now accepts 255.
+        head = self.line.lstrip(" ")
+        return 255 if head.startswith(("load ", "matmul ")) else MAX_LINE
+
     def complete(self):
+        lead = len(self.line) - len(self.line.lstrip(" "))
+        head = self.line[lead:]
+        if head.startswith("load") and len(head) > 4 and head[4] in " \t":
+            # The whole remainder is a local path (it may contain spaces).
+            cut = lead + 4
+            while cut < len(self.line) and self.line[cut] in " \t":
+                cut += 1
+            matches = _path_match(self.line[cut:])
+            if not matches:
+                return
+            if len(matches) > 1 and self.tabbed:
+                return "  ".join(matches)
+            self.tabbed = len(matches) > 1
+            common = os.path.commonprefix(matches)
+            if len(matches) == 1 and not common.endswith(("/", "\\")):
+                common += " "
+            if cut + len(common) <= self.capacity():
+                self.line = self.line[:cut] + common
+                self.cursor = len(self.line)
+            return
         before, after = self.line[:self.cursor], self.line[self.cursor:]
         start = before.rfind(" ") + 1
         args = before[:start].split()
@@ -150,9 +212,11 @@ class Editor:
             self.cursor = start
             self.overflow = False
         elif len(key) == 1 and " " <= key <= "~":
-            if len(self.line) == MAX_LINE:
+            if len(self.line) == self.capacity():
                 self.overflow = True
-                return "63 characters max. Shorten the line before submitting."
+                return ("255 characters max."
+                        if self.line.lstrip(" ").startswith(("load ", "matmul "))
+                        else "63 characters max. Shorten the line before submitting.")
             self.line = self.line[:pos] + key + self.line[pos:]
             self.cursor += 1
 
@@ -299,6 +363,24 @@ class ShellTerminal:
         command = self.editor.submit()
         self.output("\r\n")
         words = command.split()
+        if words == ["mm"]:
+            return ("mm", None)
+        if words and words[0] == "mm":
+            self.show("mm starts interactive matrix multiply; type mm with no arguments.")
+            return self.redraw()
+        if words and words[0] == "exit":
+            if len(words) == 1:
+                return ("exit", None)
+            self.show("exit takes no arguments.")
+            return self.redraw()
+        if words and words[0] == "load":
+            path = command.strip()[4:].strip()
+            if len(path) >= 2 and path[0] == path[-1] and path[0] in "\"'":
+                path = path[1:-1]
+            if path:
+                return ("upload", path)
+            self.show("Type 'load <path>' to upload a local .c or .app file.")
+            return self.redraw()
         if words == ["clear"]:
             self.output("\x1b[2J\x1b[H")
         elif words == ["history"]:
@@ -309,21 +391,16 @@ class ShellTerminal:
             return
         elif len(words) == 2 and words[0] == "help" and words[1] in LOCAL_HELP:
             self.show(LOCAL_HELP[words[1]])
-        elif words == ["load"]:
-            self.show("Ctrl+L at an empty prompt loads a local .c or .app.")
         else:
             return self.request(command)
         self.redraw()
 
     def key(self, key):
-        """A true result requests a local file dialog at an idle Shell prompt."""
+        """Handle one key. Returns an optional local action tuple."""
         if not self.enhanced:
-            if key == "\x0c":
-                self.output("\r\nPress Enter for an empty TinyOS prompt first.\r\n")
-            else:
-                # CR always submits, including after reattaching just after
-                # another terminal sent CR (TinyOS coalesces CR followed by LF).
-                self.send(b"\r" if key == "\n" else key.encode("utf-8"))
+            # CR always submits, including after reattaching just after
+            # another terminal sent CR (TinyOS coalesces CR followed by LF).
+            self.send(b"\r" if key == "\n" else key.encode("utf-8"))
         elif self.top:
             if key in ("q", "Q", "\x03"):
                 self.top = False
@@ -334,13 +411,17 @@ class ShellTerminal:
             # defer a file transfer or send a second command before its prompt.
             if key == "\x03":
                 self.queued.clear()
-            elif key != "\x0c":
+            elif key == "\x0c":
+                self.output("\x1b[2J\x1b[H")
+            else:
                 self.queued.append(key)
         else:
-            if key == "\x0c":
-                if not self.editor.line and self.editor.search is None and not self.rx:
-                    return True
-                hint = "Ctrl+L needs an empty line. Ctrl+U clears it."
+            hint = None
+            if key == "\x03":
+                self.output("^C\r\n")
+                self.editor.edit(key)
+            elif key == "\x0c":
+                self.output("\x1b[2J\x1b[H")
             elif key in ("\r", "\n") and self.editor.search is None:
                 return self.submit()
             else:
@@ -400,11 +481,200 @@ def read_key(console):
     return key.decode("ascii", "replace")
 
 
+def read_local_path(term):
+    """Read one local path with Tab completion for the upload prompt."""
+    console = term.console
+    write = console.write_bytes
+    line, pos, tabbed = "", 0, False
+
+    def draw():
+        write(("\r\x1b[K" + PATH_PROMPT + line).encode("utf-8"))
+        back = len(line) - pos
+        if back:
+            write(("\x1b[%dD" % back).encode("ascii"))
+
+    write(("\r\n" + PATH_PROMPT).encode("utf-8"))
+    while True:
+        key = read_key(console)
+        if key is None:
+            time.sleep(0.005)
+            continue
+        if key != "\t":
+            tabbed = False
+        if key in ("\r", "\n"):
+            write(b"\r\n")
+            return line.strip()
+        if key == "\x03":
+            write(b"^C\r\n")
+            return ""
+        if key == "\x0c":
+            write(b"\x1b[2J\x1b[H")
+            draw()
+            continue
+        if key == "\t":
+            matches = _path_match(line[:pos])
+            if matches:
+                if len(matches) > 1 and tabbed:
+                    write(("\r\n" + "  ".join(matches) + "\r\n").encode("utf-8"))
+                    draw()
+                    continue
+                tabbed = len(matches) > 1
+                common = os.path.commonprefix(matches)
+                if len(matches) == 1 and not common.endswith(("/", "\\")):
+                    common += " "
+                if len(common) <= 255:
+                    line = common + line[pos:]
+                    pos = len(common)
+            draw()
+            continue
+        if key in ("\x08", "\x7f"):
+            if pos:
+                line = line[:pos - 1] + line[pos:]
+                pos -= 1
+        elif key == "\x15":
+            line, pos = "", 0
+        elif key == "\x1b[D":
+            pos = max(pos - 1, 0)
+        elif key == "\x1b[C":
+            pos = min(pos + 1, len(line))
+        elif key in ("\x01", "\x1b[H", "\x1bOH", "\x1b[1~", "\x1b[7~"):
+            pos = 0
+        elif key in ("\x05", "\x1b[F", "\x1bOF", "\x1b[4~", "\x1b[8~"):
+            pos = len(line)
+        elif key == "\x1b[3~":
+            line = line[:pos] + line[pos + 1:]
+        elif len(key) == 1 and " " <= key <= "~" and len(line) < 255:
+            line = line[:pos] + key + line[pos:]
+            pos += 1
+        draw()
+
+
+def read_input_line(term, prompt):
+    """One editable ASCII line for local interactive prompts. Enter accepts
+    (returns the stripped line), Ctrl+C cancels (returns None)."""
+    console = term.console
+    write = console.write_bytes
+    line, pos = "", 0
+
+    def draw():
+        write(("\r\x1b[K" + prompt + line).encode("utf-8"))
+        back = len(line) - pos
+        if back:
+            write(("\x1b[%dD" % back).encode("ascii"))
+
+    draw()
+    while True:
+        key = read_key(console)
+        if key is None:
+            time.sleep(0.005)
+            continue
+        if key in ("\r", "\n"):
+            write(b"\r\n")
+            return line.strip()
+        if key == "\x03":
+            write(b"^C\r\n")
+            return None
+        if key == "\x0c":
+            write(b"\x1b[2J\x1b[H")
+            draw()
+            continue
+        if key in ("\x08", "\x7f"):
+            if pos:
+                line = line[:pos - 1] + line[pos:]
+                pos -= 1
+        elif key == "\x15":
+            line, pos = "", 0
+        elif key == "\x1b[D":
+            pos = max(pos - 1, 0)
+        elif key == "\x1b[C":
+            pos = min(pos + 1, len(line))
+        elif key in ("\x01", "\x1b[H", "\x1bOH", "\x1b[1~", "\x1b[7~"):
+            pos = 0
+        elif key in ("\x05", "\x1b[F", "\x1bOF", "\x1b[4~", "\x1b[8~"):
+            pos = len(line)
+        elif key == "\x1b[3~":
+            line = line[:pos] + line[pos + 1:]
+        elif len(key) == 1 and " " <= key <= "~" and len(line) < 255:
+            line = line[:pos] + key + line[pos:]
+            pos += 1
+        draw()
+
+
+def _parse_ints(text, count):
+    parts = text.replace(",", " ").split()
+    if len(parts) != count:
+        return None
+    values = []
+    for part in parts:
+        try:
+            value = int(part, 10)
+        except ValueError:
+            return None
+        if value < -2147483648 or value > 2147483647:
+            return None
+        values.append(str(value))
+    return values
+
+
+def read_matrix_command(term):
+    """Interactively collect M K N and both matrices, then return the
+    one-line board command ``matmul M K N A B`` (or None on cancel)."""
+    write = term.console.write_bytes
+
+    def fail(message):
+        write(("\r\n" + message + "\r\n").encode("utf-8"))
+
+    while True:
+        line = read_input_line(term, "Matrix multiply: M K N (Enter cancels): ")
+        if line is None or not line.strip():
+            return None
+        dims = _parse_ints(line, 3)
+        if dims is not None:
+            m, k, n = (int(x) for x in dims)
+            if 1 <= m <= 32 and 1 <= k <= 32 and 1 <= n <= 32:
+                break
+            fail("error: dimensions must be 1..32")
+        else:
+            fail("error: enter three integers: rows A, shared dim, cols B")
+
+    a_vals = []
+    for i in range(m):
+        while True:
+            line = read_input_line(term, f"A[{i}] ({k} ints): ")
+            if line is None or not line.strip():
+                return None
+            row = _parse_ints(line, k)
+            if row is None:
+                fail(f"error: enter {k} integers separated by spaces or commas")
+                continue
+            a_vals.extend(row)
+            break
+    b_vals = []
+    for i in range(k):
+        while True:
+            line = read_input_line(term, f"B[{i}] ({n} ints): ")
+            if line is None or not line.strip():
+                return None
+            row = _parse_ints(line, n)
+            if row is None:
+                fail(f"error: enter {n} integers separated by spaces or commas")
+                continue
+            b_vals.extend(row)
+            break
+    command = f"matmul {m} {k} {n} " + ",".join(a_vals) + " " + ",".join(b_vals)
+    if len(command) > 255:
+        fail("error: matrices do not fit in one 255-character board line")
+        return None
+    write(("\r" + command + "\r\n").encode("utf-8"))
+    return command
+
+
 def interact(term, keys, write_all):
     """One serial reader. Never race the AP01 handshake or poll ps mid-reply."""
     port, console = term.serial, term.console
     ui = ShellTerminal(console.write_bytes, lambda data: write_all(port, data))
     keys.display = ui.receive
+    keys.read_path = lambda: read_local_path(term)
     with console_mode(console):
         while True:
             count = port.in_waiting
@@ -417,5 +687,17 @@ def interact(term, keys, write_all):
                 break
             if key is None:
                 time.sleep(.005)
-            elif ui.key(key):
-                keys.upload(threaded=False)
+            else:
+                action = ui.key(key)
+                if action:
+                    kind, path = action if isinstance(action, tuple) else ("upload", None)
+                    if kind == "upload":
+                        keys.upload(threaded=False, path=path)
+                    elif kind == "mm":
+                        command = read_matrix_command(term)
+                        if command is None:
+                            ui.redraw()
+                        else:
+                            ui.request(command)
+                    elif kind == "exit":
+                        break

@@ -11,6 +11,7 @@
 | 课程版 RV01，系统 CRC `83F713EB` | `run` 选择已静态链接的任务。换成新的整机镜像需要回到 Boot。 | Shell、blink、sort、prime。`run prime 1000000` 最终返回 78498，见[课程版人工记录](evidence/four-tasks.txt)。 |
 | Live 版 RV02，系统 CRC `B62E68B0` | 首次启动系统后，用 AP01 单独传入一个程序，再执行 `run app`。可重复运行，换包时无需重启 OS。 | Shell、blink、sort、app。用 `wait.c` 观察任务交替推进，终止后可重新加载，见[自动验收日志](evidence/live-board.txt)。 |
 | Live v1.1 RV02，系统 CRC `2687DF4A` | 沿用 Live 位流和 AP01。支持 `appinfo` 检查镜像，按名称管理任务。 | [实板命令与外设](evidence/shell-v11-board.txt)、[实板加载](evidence/shell-v11-live.txt)、[终端操作与计时口径](Shell.md)。 |
+| Live v1.2（当前） | 沿用 Live 位流、RV02 与 AP01；上传改为 `load 路径`（支持 Tab 补全），`Ctrl+L` 改为清屏。 | 新增交互式 `mm`、任意维/含负数 `matmul`、`exit` 与 Ctrl+C/U/L；待本轮重新构建后实板验收，变更见[更新日志](CHANGELOG.md)。 |
 
 ### 可直接用于报告的实验结论
 
@@ -20,7 +21,7 @@
 
 | 主题 | 操作与观测 | 报告引用 |
 | --- | --- | --- |
-| 运行时加载 | 在空提示符按 `Ctrl+L` 选 `software/live/sum.c`，看到 `APP OK` 后运行。示例 `state.c` 修改全局变量，重跑仍为 42。 | [加载与数据恢复](LiveC.md#protocol)、[板端结果与主机标注](evidence/live-board.txt) |
+| 运行时加载 | 在空提示符输入 `load software/live/sum.c`，看到 `APP OK` 后运行。示例 `state.c` 修改全局变量，重跑仍为 42。 | [加载与数据恢复](LiveC.md#protocol)、[板端结果与主机标注](evidence/live-board.txt) |
 | 资源互斥和异常恢复 | 运行中的 app 拒绝覆盖和重复启动，均为 `EBUSY`。损坏的 CRC 和接收超时各返回一次 `EIO`，之后 `fib 30` 返回 832040。 | [验收脚本](../scripts/check_live.py)、[异常路径及恢复](LiveC.md#results) |
 | 调度与计算 | 实板四任务下 `matmul` 输出 `19 22 / 43 50` 和 977 周期。引脚级仿真中同一默认输入为 921 周期。两者运行条件不同，差值不能直接作为一次任务切换开销。 | [实板验收](evidence/live-board.txt)、[仿真日志](evidence/live-sim.txt) |
 | 资源和时序 | 对比同一器件上两次 50 MHz 实现，列出指令容量、LUT、FF、BRAM、WNS 与 WHS。 | [实现对照和时序约束范围](Timing.md#live-timing)、[Vivado 摘录](evidence/live-implementation.txt) |
@@ -73,7 +74,7 @@ py -3 -m pip install --target .\build\host pyserial==3.5
 | 板上反复发送 READY | PowerShell 执行 `.\uart.cmd COM12 download` 下载 TinyOS，或 `.\uart.cmd COM12 rider` 下载 Rider。成功后自动进入终端 |
 | 板上已有程序 | `.\uart.cmd COM12` 只接入。TinyOS 按回车，Rider 按 `?`。也可双击脚本自动选择唯一 FT2232H 端口 |
 | 需重新下载 | TinyOS 输入 `reboot` 并回车，Rider 只按 `q`。等 READY 后用 Ctrl+] 退出终端。程序无响应时可按中央 BTNC 强制复位 |
-| 只想退出终端 | Ctrl+]。任务继续运行，重新接入无需下载 |
+| 只想退出终端 | 在 TinyOS 提示符输入 `exit`（Boot/Rider 状态按 Ctrl+]）。任务继续运行，重新接入无需下载 |
 | 仅更改 TinyOS 任务或内核 | `python3 scripts/build_system.py --system-only`，再复位下载 |
 | 仅更改 Rider | `python3 scripts/build_rider.py`，再复位下载 |
 | 修改 Boot、RTL 或约束，或 FPGA 断电 | 修改固化内容后重建位流。仅断电时复用现有位流重新配置，再下载软件 |

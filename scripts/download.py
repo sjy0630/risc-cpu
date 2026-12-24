@@ -160,7 +160,7 @@ def download(port, frame, *, ready_timeout=10.0, reply_timeout=3.0):
 
 
 class AppKeys:
-    """Intercept Ctrl+L locally, while retaining Miniterm's other key bindings."""
+    """Host-side terminal helper: key passthrough, display, and AP01 upload."""
 
     def __init__(self, term):
         self.term = term
@@ -168,33 +168,31 @@ class AppKeys:
         self.display = term.console.write_bytes
         self.tail = b""
         self.pending = False
+        self.read_path = None
 
     def receive(self, data):
         self.tail = (self.tail + data)[-len(PROMPT):]
         self.display(data)
 
     def getkey(self):
-        while True:
-            key = self.key()
-            if key != "\x0c":
-                self.pending = key not in ("\r", "\n")
-                self.tail = b""
-                return key
-            if self.pending or self.tail != PROMPT:
-                self.term.console.write("\r\nCtrl+L needs an empty tinyos > prompt. "
-                                        "Finish the current line first.\r\n")
-                continue
-            self.upload()
+        key = self.key()
+        self.pending = key not in ("\r", "\n")
+        self.tail = b""
+        return key
 
-    def upload(self, *, threaded=True):
+    def upload(self, *, threaded=True, path=None):
         term = self.term
         try:
-            with term.console:
-                path = input("\nLocal .c or .app path (Enter to cancel): ").strip()
-            if not path:
-                self.display(PROMPT)
-                return
-            if path[0] in ("'", '"') and path[-1] == path[0]:
+            if path is None:
+                if self.read_path is not None:
+                    path = self.read_path()
+                else:
+                    with term.console:
+                        path = input("\nLocal .c or .app path (Enter to cancel): ").strip()
+                if not path:
+                    self.display(PROMPT)
+                    return
+            if len(path) >= 2 and path[0] in ("'", '"') and path[-1] == path[0]:
                 path = path[1:-1]
             frame = read_app(Path(path).expanduser())
         except (OSError, RuntimeError, ValueError, ImportError, EOFError) as err:
@@ -229,8 +227,10 @@ class AppKeys:
 def terminal(port, *, raw=False):
     from serial.tools.miniterm import Miniterm
 
-    print("Terminal connected. Ctrl+] to exit. At an empty tinyos > prompt, "
-          "Ctrl+L loads a local .c or .app file.", file=sys.stderr, flush=True)
+    print("Terminal connected. Type exit at the tinyos > prompt to disconnect "
+          "(Ctrl+] also works in Boot/Rider). At an empty prompt, 'load <path>' "
+          "uploads a local .c or .app file; Ctrl+L clears the screen.",
+          file=sys.stderr, flush=True)
     term = Miniterm(port, echo=False, eol="lf")
     term.raw = True
     term.set_tx_encoding("utf-8")

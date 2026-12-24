@@ -6,7 +6,7 @@
 
 ## TinyOS Live · 在运行中的系统里加载 C 应用
 
-当前 `main` 包含 [TinyOS Live](https://github.com/sjy0630/risc-cpu/commit/51f2e750704f0b9d16a2904ed2aac3e1ee51d7c9)，基于[课程版 722fc71](https://github.com/sjy0630/risc-cpu/commit/722fc718b5426a69dfaee06edc43c91980b0ab5f)。电脑用 RISC-V GCC 编译本地 C 文件，运行中的 TinyOS 经 UART 加载机器码并分配 PID，板上 CPU 执行后将 `main` 的返回值送回终端。换新程序时可以保留 `blink` 和 `sort`。最多同时运行一个外部应用，代码上限 4 KiB，静态数据上限 2 KiB。
+当前 `main` 包含 [TinyOS Live](https://github.com/sjy0630/risc-cpu/commit/51f2e750704f0b9d16a2904ed2aac3e1ee51d7c9)，基于[课程版 722fc71](https://github.com/sjy0630/risc-cpu/commit/722fc718b5426a69dfaee06edc43c91980b0ab5f)。当前版本为 **v1.2**，历次变更见[更新日志](docs/CHANGELOG.md)。电脑用 RISC-V GCC 编译本地 C 文件，运行中的 TinyOS 经 UART 加载机器码并分配 PID，板上 CPU 执行后将 `main` 的返回值送回终端。换新程序时可以保留 `blink` 和 `sort`。最多同时运行一个外部应用，代码上限 4 KiB，静态数据上限 2 KiB。
 
 | 需要做什么 | 从这里开始 |
 | --- | --- |
@@ -16,7 +16,7 @@
 | 同步报告 | [实板结论与图表来源](docs/BoardResults.md#live-results)、[时序及资源对照](docs/Timing.md#live-timing) |
 | 核对测试依据 | [实板验收日志](docs/evidence/live-board.txt)、[仿真回显](docs/evidence/live-sim.txt)、[Vivado 报告摘录](docs/evidence/live-implementation.txt) |
 
-已在 `TinyOS Live` 的空提示符下时，按 `Ctrl+L`，输入 `software/live/sum.c` 并回车。收到 `APP OK` 后输入 `run app`，应看到 `[PID 3] app = 55`（PID 取决于空闲槽位）。首次使用需更新位流，之后换应用无需复位或重新下载 OS。
+已在 `TinyOS Live` 的空提示符下时，输入 `load software/live/sum.c` 并回车（路径可用 Tab 补全）。收到 `APP OK` 后输入 `run app`，应看到 `[PID 3] app = 55`（PID 取决于空闲槽位）。首次使用需更新位流，之后换应用无需复位或重新下载 OS。
 
 ## 课程版基线与内置任务
 
@@ -123,6 +123,7 @@ source fpga/scripts/create_project.tcl
 | [Interface.md](docs/Interface.md) | 公共宏、模块端口、段间寄存器、流水线与 BRAM 时序 |
 | [Development.md](docs/Development.md) | 三人分工、开发里程碑、测试方案与性能评估口径 |
 | [Workflow.md](docs/Workflow.md) | 本地 Vivado 工程生成、Git 协作、交付归档 |
+| [CHANGELOG.md](docs/CHANGELOG.md) | TinyOS 终端与 Shell 更新日志 |
 
 ## 参考资料
 

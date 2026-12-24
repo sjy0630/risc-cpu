@@ -1,8 +1,10 @@
 """Editor and serial transcripts. No real console, FPGA or pySerial required."""
 from contextlib import nullcontext
+import os
 from pathlib import Path
 import struct
 import sys
+import tempfile
 import unittest
 from unittest.mock import MagicMock, PropertyMock, patch
 import zlib
@@ -90,6 +92,141 @@ class EditorTests(unittest.TestCase):
         self.type("\x12blink\n")
         self.assertEqual(self.e.line, "run blink")
 
+    def test_long_line_limit_is_relaxed_for_matmul(self):
+        e = st.Editor()
+        e.line = "matmul " + "1" * 56        # 63 characters
+        e.cursor = len(e.line)
+        self.assertIsNone(e.edit("2"))
+        self.assertEqual(len(e.line), 64)
+        self.assertFalse(e.overflow)
+        e.reset()
+        e.line = "help " + "a" * 58          # 63 characters
+        e.cursor = len(e.line)
+        self.assertIn("63 characters", e.edit("b"))
+        self.assertTrue(e.overflow)
+
+
+class PathCompletionTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        for name in ("alpha.c", "alpine.c", "beta.app", "other.txt"):
+            (self.dir / name).write_text("")
+        (self.dir / "sub").mkdir()
+        self.prefix = str(self.dir) + os.sep
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_path_match_filters_types_and_marks_directories(self):
+        self.assertEqual(st._path_match(self.prefix + "al"),
+                         [self.prefix + "alpha.c", self.prefix + "alpine.c"])
+        self.assertEqual(st._path_match(self.prefix + "b"),
+                         [self.prefix + "beta.app"])
+        self.assertEqual(st._path_match(self.prefix + "o"), [])
+        self.assertEqual(st._path_match(self.prefix + "su"),
+                         [self.prefix + "sub" + os.sep])
+        self.assertEqual(st._path_match(self.prefix + "zz"), [])
+
+    def test_editor_tab_completes_load_path(self):
+        e = st.Editor()
+        e.line = "load " + self.prefix + "be"
+        e.cursor = len(e.line)
+        e.edit("\t")
+        self.assertEqual(e.line, "load " + self.prefix + "beta.app ")
+        self.assertEqual(e.cursor, len(e.line))
+
+        e.reset()
+        e.line = "load " + self.prefix + "al"
+        e.cursor = len(e.line)
+        e.edit("\t")
+        self.assertEqual(e.line, "load " + self.prefix + "alp")
+        self.assertEqual(e.edit("\t").split(),
+                         [self.prefix + "alpha.c", self.prefix + "alpine.c"])
+
+    def test_load_path_with_spaces_is_not_split(self):
+        d = self.dir / "two words"
+        d.mkdir()
+        target = d / "prog.c"
+        target.write_text("")
+        e = st.Editor()
+        e.line = "load " + str(d) + os.sep + "pr"
+        e.cursor = len(e.line)
+        e.edit("\t")
+        self.assertEqual(e.line, "load " + str(target) + " ")
+
+    def test_path_prompt_tab_completes(self):
+        console = MagicMock()
+        written = []
+        console.write_bytes.side_effect = written.append
+        term = MagicMock()
+        term.console = console
+        target = self.dir / "beta.app"
+        keys = iter(list(self.prefix + "be") + ["\t", "\r"])
+        with patch.object(st, "read_key", side_effect=lambda c: next(keys)):
+            result = st.read_local_path(term)
+        self.assertEqual(result, str(target))
+        self.assertIn(str(target).encode(), b"".join(written))
+
+    def test_typed_load_path_returns_local_upload_action(self):
+        screen = []
+        sent = []
+        t = st.ShellTerminal(screen.append, sent.append)
+        t.editor.line = "load demo.c"
+        t.editor.cursor = len(t.editor.line)
+        self.assertEqual(t.submit(), ("upload", "demo.c"))
+        self.assertEqual(sent, [])
+        t.editor.line = "load"
+        t.editor.cursor = len(t.editor.line)
+        self.assertIsNone(t.submit())
+        self.assertIn(b"load <path>", b"".join(screen))
+
+
+class MatrixInputTests(unittest.TestCase):
+    def _term(self):
+        console = MagicMock()
+        written = []
+        console.write_bytes.side_effect = written.append
+        term = MagicMock()
+        term.console = console
+        return term, written
+
+    def test_interactive_prompts_build_rectangular_command(self):
+        term, written = self._term()
+        keys = iter(list("2 3 2\r") +
+                    list("1 -2 3\r") + list("4 5 6\r") +
+                    list("7 8\r") + list("9 10\r") + list("11 12\r"))
+        with patch.object(st, "read_key", side_effect=lambda c: next(keys)):
+            command = st.read_matrix_command(term)
+        self.assertEqual(command, "matmul 2 3 2 1,-2,3,4,5,6 7,8,9,10,11,12")
+        self.assertIn(command.encode(), b"".join(written))
+
+    def test_interactive_cancel_returns_none(self):
+        term, _ = self._term()
+        keys = iter(["\x03"])
+        with patch.object(st, "read_key", side_effect=lambda c: next(keys)):
+            self.assertIsNone(st.read_matrix_command(term))
+
+    def test_mm_submit_returns_local_action(self):
+        screen, sent = [], []
+        t = st.ShellTerminal(screen.append, sent.append)
+        t.editor.line = "mm"
+        t.editor.cursor = 2
+        self.assertEqual(t.submit(), ("mm", None))
+        self.assertEqual(sent, [])
+        t.editor.line = "mm 2"
+        t.editor.cursor = 4
+        self.assertIsNone(t.submit())
+        self.assertIn(b"interactive matrix", b"".join(screen))
+
+    def test_exit_submit_returns_local_action(self):
+        screen, sent = [], []
+        t = st.ShellTerminal(screen.append, sent.append)
+        t.editor.line = "exit"
+        t.editor.cursor = 4
+        self.assertEqual(t.submit(), ("exit", None))
+        self.assertEqual(sent, [])
+
 
 class TranscriptTests(unittest.TestCase):
     def setUp(self):
@@ -122,7 +259,7 @@ class TranscriptTests(unittest.TestCase):
 
     def test_color_split_boot_errors_and_no_color(self):
         self.t.color = True
-        self.receive(b"TinyOS Live v1.1\r\n[ OK ] UART\r\ntinyos > ")
+        self.receive(b"TinyOS Live v1.2\r\n[ OK ] UART\r\ntinyos > ")
         self.assertEqual(self.screen.count(b"TinyOS Live"), 1)
         for code in (b"\x1b[36mTinyOS", b"\x1b[32m[ OK ]", b"\x1b[32mtinyos > "):
             self.assertIn(code, self.screen)
@@ -208,9 +345,10 @@ class TranscriptTests(unittest.TestCase):
         self.assertIn(b"\x1b[2J", self.screen)
         self.assertIn(b"1  clear", self.screen)
         self.type("run blink")
-        self.assertFalse(self.t.key("\x0c"))
-        self.type("\x03")
-        self.assertTrue(self.t.key("\x0c"))
+        self.assertIsNone(self.t.key("\x0c"))   # Ctrl+L only clears locally
+        self.assertIn(b"\x1b[2J", self.screen)
+        self.type("\x03")                       # Ctrl+C cancels the line
+        self.assertEqual(self.t.editor.line, "")
         self.type("x" * 64 + "\r")
         self.assertFalse(self.tx)
         self.type("\x15\x12clear\r")
@@ -229,8 +367,62 @@ class SessionTest(unittest.TestCase):
             self.assertEqual(st.read_key(console), "\x1b[3~")
             self.assertEqual(st.read_key(console), "\x03")
 
-    def test_end_to_end_attach_ctrl_l_and_disconnect(self):
+    def test_end_to_end_attach_ctrl_l_clears_screen(self):
         """Exercise the same event loop as uart.cmd with a responding fake FPGA."""
+        term = MagicMock()
+        port = term.serial
+        responses = bytearray()
+        type(port).in_waiting = PropertyMock(side_effect=lambda: len(responses))
+        sent = []
+
+        def read(count):
+            result = bytes(responses[:count])
+            del responses[:count]
+            return result
+
+        def write(data):
+            sent.append(data)
+            responses.extend({
+                b"\r": b"\r\ntinyos > ",
+                b"run app\r": b"run app\r\nPID 1\r\ntinyos > ",
+            }[data])
+            return len(data)
+
+        port.write.side_effect, port.read.side_effect = write, read
+        keys = download.AppKeys(term)
+        with patch.object(st, "console_mode", return_value=nullcontext()), \
+                patch.object(st, "read_key", side_effect=list("\n\x0crun app\n\x1d")):
+            st.interact(term, keys, download._write_all)
+        self.assertEqual(sent, [b"\r", b"run app\r"])
+        term._start_reader.assert_not_called()
+        term._stop_reader.assert_not_called()
+
+    def test_end_to_end_exit_command_disconnects(self):
+        term = MagicMock()
+        port = term.serial
+        responses = bytearray()
+        type(port).in_waiting = PropertyMock(side_effect=lambda: len(responses))
+        sent = []
+
+        def read(count):
+            result = bytes(responses[:count])
+            del responses[:count]
+            return result
+
+        def write(data):
+            sent.append(data)
+            if data == b"\r":
+                responses.extend(b"\r\ntinyos > ")
+            return len(data)
+
+        port.write.side_effect, port.read.side_effect = write, read
+        keys = download.AppKeys(term)
+        with patch.object(st, "console_mode", return_value=nullcontext()), \
+                patch.object(st, "read_key", side_effect=list("\nexit\n")):
+            st.interact(term, keys, download._write_all)
+        self.assertEqual(sent, [b"\r"])   # exit is local; never sent to the board
+
+    def test_end_to_end_typed_load_without_ctrl_l(self):
         term = MagicMock()
         port = term.serial
         responses = bytearray()
@@ -249,20 +441,17 @@ class SessionTest(unittest.TestCase):
                 b"\r": b"\r\ntinyos > ",
                 b"load\r": b"load\r\nAPP READY\r\n",
                 frame: b"APP OK\r\ntinyos > ",
-                b"run app\r": b"run app\r\nPID 1\r\ntinyos > ",
             }[data])
             return len(data)
 
         port.write.side_effect, port.read.side_effect = write, read
         keys = download.AppKeys(term)
-        with patch("builtins.input", return_value="test.app"), \
-                patch.object(download, "read_app", return_value=frame), \
+        with patch.object(download, "read_app", return_value=frame) as read_app, \
                 patch.object(st, "console_mode", return_value=nullcontext()), \
-                patch.object(st, "read_key", side_effect=list("\n\x0cru\tapp\n\x1d")):
+                patch.object(st, "read_key", side_effect=list("\nload test.app\n\x1d")):
             st.interact(term, keys, download._write_all)
-        self.assertEqual(sent, [b"\r", b"load\r", frame, b"run app\r"])
-        term._start_reader.assert_not_called()
-        term._stop_reader.assert_not_called()
+        self.assertEqual(sent, [b"\r", b"load\r", frame])
+        read_app.assert_called_once_with(Path("test.app"))
 
 
 if __name__ == "__main__":

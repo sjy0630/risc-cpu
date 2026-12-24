@@ -7,7 +7,7 @@ static const char *const errors[] = { "OK", "EPERM", "ESRCH", "EINVAL", "EBUSY",
 static const char *const modes[] = { "sort", "syscall", "switch", "memory" };
 /* The wire format stays plain ASCII. Host-only keys and ANSI rendering live
  * in shell_terminal.py. Keep the same command help in a raw UART session. */
-static const char version[] = "TinyOS Live v1.1";
+static const char version[] = "TinyOS Live v1.2";
 static const char machine[] = "Basys3  RV32I+Zicsr  50MHz  5-stage";
 static const char scheduling[] = "4 slots, cooperative round-robin";
 static const char manual[] =
@@ -19,15 +19,16 @@ static const char manual[] =
     "ps RUNS=dispatches YIELDS=voluntary yields\0apps built-ins and user app\0"
     "run blink|sort|rider|app or run prime [0..1000000]\0"
     "kill PID|name  e.g. kill blink\0restart PID|name  e.g. restart blink\0"
-    "load AP01 via Ctrl+L (.c or .app)\0appinfo code/data bytes and CRC32 of current app\0"
+    "load AP01 upload; on PC type 'load path'\0appinfo code/data bytes and CRC32 of current app\0"
     "#GPIO     \0"
     "gpio pins and owners\0sw read switches\0led 0x0000..0xFFFF\0"
     "#Compute  \0"
     "fib 0..47  e.g. fib 30\0prime 0..10000  foreground, e.g. prime 1000\r\nrun prime [0..1000000]  background, default 100000\0"
-    "sort 9 3 7 1 (four digits, ascending)\0matmul [1234 5678] (2x2)\0"
+    "sort 9 3 7 1 (four digits, ascending)\0matmul A B 2x2 digits; N A B N x N; M K N A B M x K * K x N\0"
     "time fib|prime|sort|matmul ...  e.g. time fib 30\0"
     "bench sort|syscall|switch|memory (stop other tasks)\0"
-    "#PC       \0history recent commands\0clear screen\0top live ps (q exits)\0";
+    "#PC       \0history recent commands\0clear screen\0top live ps (q exits)\0"
+    "mm interactive matrix multiply (PC terminal)\0exit disconnect terminal\0";
 static const char hex[] = "0123456789ABCDEF";
 
 static void put(int c)
@@ -124,6 +125,37 @@ static void keyword(const char *s)
     while (*s && *s != ' ') put(*s++);
 }
 
+/* Print one manual entry as an aligned two-column row: the command keyword
+ * in a fixed-width left column, then the usage/description. A CR/LF inside
+ * an entry continues on a new row aligned under the description. */
+static void entry_line(const char *s)
+{
+    const char *p = s;
+    unsigned width = 0;
+    text("  ");
+    while (*p && *p != ' ') {
+        put(*p++);
+        ++width;
+    }
+    do {
+        put(' ');
+        ++width;
+    } while (width < 9);
+    if (*p == ' ') ++p;
+    for (;;) {
+        if (*p == '\r' || *p == '\n') {
+            while (*p == '\r' || *p == '\n') ++p;
+            newline();
+            if (!*p) return;
+            for (unsigned i = 0; i < 11; ++i) put(' ');
+            continue;
+        }
+        if (!*p) break;
+        put(*p++);
+    }
+    newline();
+}
+
 /* Scan NUL-separated help entries. Avoid a second table of strings
  * and RV32 pointers in the 3 KiB static data area. */
 static void help(void)
@@ -131,16 +163,19 @@ static void help(void)
     unsigned first = 1;
     for (const char *s = manual; *s; s = next_entry(s)) {
         if (*s == '#') {
-            if (s != manual) newline();
-            text(s + 1);
-            first = 1;
-        } else {
-            if (!first) text("  ");
+            if (!first) newline();
+            const char *p = s + 1;
+            const char *end = p;
+            while (*end) ++end;
+            while (end > p && end[-1] == ' ') --end;
+            while (p < end) put(*p++);
+            newline();
             first = 0;
-            keyword(s);
+        } else {
+            entry_line(s);
         }
     }
-    text("  Ctrl+L upload  Ctrl+] exit\r\n");
+    text("  load <path> upload  exit disconnect  Ctrl+C/U/L edit\r\n");
     line_out("help <cmd> for usage, e.g. help prime  |  help keys on PC");
 }
 
@@ -253,7 +288,7 @@ static void show_info(void)
 
 static void app_info(void)
 {
-    if (!app_bytes) { line_out("No app - Ctrl+L"); return; }
+    if (!app_bytes) { line_out("No app - use load <path>"); return; }
     text("app code="); number(app_bytes);
     text(" data="); number(app_data_bytes);
     text(" CRC32=0x");
@@ -375,6 +410,130 @@ static int matrix(const char *a, const char *b)
     return 1;
 }
 
+/* ---- General matmul: matmul N A B (row-major N*N integers each) ----
+ * A and B are either compact digit strings (N*N digits, 0..9) or
+ * comma-separated signed decimal integers. The Shell owns the UART, so
+ * the result is printed one row at a time without storing matrices. */
+static int mat_digits(const char *s)
+{
+    for (; *s; ++s)
+        if (*s < '0' || *s > '9') return 0;
+    return 1;
+}
+
+static unsigned mat_len(const char *s)
+{
+    unsigned n = 0;
+    while (s[n]) ++n;
+    return n;
+}
+
+/* Number of comma-separated signed decimal tokens, or 0 if malformed. */
+static unsigned mat_count(const char *s)
+{
+    unsigned count = 0;
+    if (!*s) return 0;
+    for (;;) {
+        if (*s == '-') ++s;
+        if (*s < '0' || *s > '9') return 0;
+        while (*s >= '0' && *s <= '9') ++s;
+        ++count;
+        if (!*s) return count;
+        if (*s != ',') return 0;
+        ++s;
+        if (!*s) return 0;
+    }
+}
+
+/* 1 = valid argument of need elements; *is_list selects comma-list mode. */
+static int mat_arg(const char *s, unsigned need, unsigned *is_list)
+{
+    if (mat_digits(s) && mat_len(s) == need) {
+        *is_list = 0;
+        return 1;
+    }
+    if (mat_count(s) == need) {
+        *is_list = 1;
+        return 1;
+    }
+    return 0;
+}
+
+/* Signed decimal value of token idx in a validated comma list. */
+static int mat_list_get(const char *s, unsigned idx)
+{
+    for (;;) {
+        int neg = 0;
+        if (*s == '-') { neg = 1; ++s; }
+        unsigned v = 0;
+        while (*s >= '0' && *s <= '9') {
+            v = (v << 3) + (v << 1) + (unsigned)(*s - '0');
+            ++s;
+        }
+        if (!idx) {
+            int r = (int)v;
+            return neg ? -r : r;
+        }
+        --idx;
+        ++s; /* comma */
+    }
+}
+
+/* RV32I has no multiply instruction; keep the Shell free of libgcc helpers. */
+static unsigned mul32(unsigned a, unsigned b)
+{
+    unsigned r = 0;
+    volatile unsigned bits = b;   /* keep GCC from turning this into __mulsi3 */
+    while (bits) {
+        if (bits & 1) r += a;
+        a <<= 1;
+        bits >>= 1;
+    }
+    return r;
+}
+
+/* rows*cols without emitting __mulsi3 (GCC would fold a plain add loop). */
+static unsigned mat_elements(unsigned rows, unsigned cols)
+{
+    volatile unsigned total = 0;
+    for (unsigned t = 0; t < rows; ++t) total += cols;
+    return total;
+}
+
+/* A is M x K and B is K x N, both row-major. */
+static int matrix_rect(unsigned m, unsigned k, unsigned n,
+                       const char *a, const char *b)
+{
+    if (m < 1 || k < 1 || n < 1 || m > 32 || k > 32 || n > 32) return EINVAL;
+    unsigned need_a = mat_elements(m, k);
+    unsigned need_b = mat_elements(k, n);
+    unsigned list_a = 0, list_b = 0;
+    if (!mat_arg(a, need_a, &list_a) || !mat_arg(b, need_b, &list_b)) return EINVAL;
+    unsigned start = req(CYCLE, 0);
+    unsigned arow = 0;
+    for (unsigned i = 0; i < m; ++i) {
+        for (unsigned j = 0; j < n; ++j) {
+            int sum = 0;
+            unsigned ak = arow, bk = j;
+            for (unsigned t = 0; t < k; ++t, ++ak, bk += n) {
+                int x = list_a ? mat_list_get(a, ak) : a[ak] - '0';
+                int y = list_b ? mat_list_get(b, bk) : b[bk] - '0';
+                sum += (int)mul32((unsigned)x, (unsigned)y);
+            }
+            if (j) put(' ');
+            if (sum < 0) {
+                put('-');
+                number(0u - (unsigned)sum);
+            } else number((unsigned)sum);
+        }
+        newline();
+        arow += k;
+    }
+    unsigned ticks = (unsigned)req(CYCLE, 0) - start;
+    text("Cycles: "); number(ticks); newline();
+    return 1;
+}
+
 static int launch(unsigned kind, unsigned param)
 {
     int pid = call(SPAWN, kind, param);
@@ -425,6 +584,16 @@ static int execute(unsigned argc, char **argv, int *after_cr)
     if (equal(cmd, "matmul")) {
         if (argc == 1) return matrix("1234", "5678");
         if (argc == 3) return matrix(argv[1], argv[2]);
+        if (argc == 4) {
+            unsigned n = decimal(argv[1]);
+            if (n < 1 || n > 32) return EINVAL;
+            return matrix_rect(n, n, n, argv[2], argv[3]);
+        }
+        if (argc == 6) {
+            unsigned m = decimal(argv[1]), k = decimal(argv[2]), n = decimal(argv[3]);
+            if (m < 1 || k < 1 || n < 1 || m > 32 || k > 32 || n > 32) return EINVAL;
+            return matrix_rect(m, k, n, argv[4], argv[5]);
+        }
         return EINVAL;
     }
     if (argc == 1) {
@@ -467,9 +636,10 @@ static int execute(unsigned argc, char **argv, int *after_cr)
     }
     if (argc != 2) return EINVAL;
     if (equal(cmd, "help")) {
-        const char *s = topic(arg, 0);
-        if (!s) return EINVAL;
-        line_out(s);
+        if (!topic(arg, 0)) return EINVAL;
+        for (const char *e = manual; *e; e = next_entry(e)) {
+            if (*e != '#' && same_word(arg, e)) entry_line(e);
+        }
         return 1;
     }
     if (equal(cmd, "led")) return led_command(arg);
@@ -499,7 +669,7 @@ static void explain(int rc, unsigned argc, char **argv)
     if (rc == EINVAL) {
         put(' ');
         if (equal(cmd, "run") && equal(arg, "app") && !app_bytes)
-            text("No app - Ctrl+L");
+            text("No app - use load <path>");
         else if (equal(cmd, "prime") && argc == 2 &&
                  decimal(arg) > 10000 && decimal(arg) <= PRIME_LIMIT) {
             text("try run prime "); text(arg);
@@ -564,17 +734,18 @@ static void command(char *p, int *after_cr)
 void shell(unsigned unused)
 {
     (void)unused;
-    char line[64];
+    char line[256];
     int after_cr = 0;
     started_at = clock_ticks();
     line_out(version); line_out(machine);
     text("[ OK ] "); line_out(scheduling);
-    line_out("[ OK ] UART 115200   help | Tab | Ctrl+L");
+    line_out("[ OK ] UART 115200   help | exit | Ctrl+C/U/L");
     for (;;) {
         const char *prompt = "tinyos > ";
         text(prompt);
         unsigned len = 0, received = 0;
         int bad = 0;
+        int cancel = 0;
         for (;;) {
             int c = req(GETC, 0);
             if (c == JOB_DONE || c == APP_DONE) {
@@ -595,6 +766,13 @@ void shell(unsigned unused)
                 continue;
             }
             if (!(++received & 15)) yield();
+            if (c == 3) {           /* Ctrl+C: cancel the current input line */
+                text("^C\r\n");
+                len = 0;
+                cancel = 1;
+                after_cr = 0;
+                break;
+            }
             if (c == '\n' && after_cr) { after_cr = 0; continue; }
             after_cr = c == '\r';
             if (after_cr || c == '\n') break;
@@ -602,6 +780,16 @@ void shell(unsigned unused)
             if (bad) continue;
             if (c == 8 || c == 127) {
                 if (len) { --len; text("\b \b"); }
+            } else if (c == 0x15) { /* Ctrl+U: clear the whole input line */
+                unsigned old = len;
+                len = 0;
+                text("\r"); text(prompt);
+                for (unsigned i = 0; i < old; ++i) put(' ');
+                text("\r"); text(prompt);
+            } else if (c == 0x0c) { /* Ctrl+L: clear the screen and redraw */
+                text("\x1b[2J\x1b[H");
+                text(prompt);
+                for (unsigned i = 0; i < len; ++i) put(line[i]);
             } else if (len == sizeof(line)-1 || (c < 32 && c != '\t') || c > 126) {
                 bad = EINVAL;       /* discard through newline, never run a prefix */
             } else {
@@ -609,6 +797,7 @@ void shell(unsigned unused)
                 put(c);
             }
         }
+        if (cancel) continue;
         text("\r\n");
         line[len] = 0;
         if (bad) line_out(errors[-bad]);

@@ -57,17 +57,17 @@ def run(port, firmware):
           f"CRC32={int.from_bytes(firmware[-4:], 'little'):08X}", flush=True)
     banner = expect()
     require(b"TinyOS Live" in banner, "wrong OS")
-    modern = b"TinyOS Live v1.1" in banner
+    modern = b"TinyOS Live v1." in banner
     command("run blink", b"PID 1")
     command("run sort", b"PID 2")
     start = tasks()
     missing = command("run app", b"EINVAL")
     if modern:
-        require(b"Ctrl+L" in missing, "missing upload hint")
+        require(b"load" in missing, "missing upload hint")
         command("appinfo", b"No app")
         apps = command("apps", b"blink")
         require(all(task in apps for task in (b"sort", b"rider", b"prime")), "built-ins")
-    # This is the same host-side compilation path used by Ctrl+L.
+    # This is the same host-side compilation path used by 'load <path>'.
     examples = ROOT / "software/live"
     total = read_app(examples / "sum.c")
     upload("sum.c", total)

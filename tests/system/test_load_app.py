@@ -93,31 +93,31 @@ class TerminalTests(unittest.TestCase):
         self.term.console.getkey.side_effect = ["\x0c", "x"]
         self.keys = dl.AppKeys(self.term)
 
-    def test_ctrl_l_loads_at_a_split_prompt_then_resumes(self):
+    def test_ctrl_l_is_passed_through_not_upload(self):
         self.keys.receive(b"banner\r\ntin")
         self.keys.receive(b"yos > ")
+        self.term.console.getkey.side_effect = ["\x0c", "x"]
+        with patch.object(dl, "read_app") as read:
+            self.assertEqual(self.keys.getkey(), "\x0c")
+            self.assertEqual(self.keys.getkey(), "x")
+            read.assert_not_called()
+        self.assertFalse(self.term.serial.outgoing)
+
+    def test_upload_prompt_succeeds_at_prompt(self):
+        self.keys.receive(dl.PROMPT)
         with patch("builtins.input", return_value='"my app.c"'), \
                 patch.object(dl, "read_app", return_value=packet()) as read:
-            self.assertEqual(self.keys.getkey(), "x")
+            self.keys.upload()
             read.assert_called_once_with(Path("my app.c"))
         self.assertEqual(self.term.serial.outgoing, b"load\r" + packet())
         self.term._stop_reader.assert_called_once()
         self.term._start_reader.assert_called_once()
 
-    def test_partial_command_disables_shortcut(self):
-        self.term.console.getkey.side_effect = ["f", "\x0c", "i"]
-        self.keys.receive(dl.PROMPT)
-        self.assertEqual(self.keys.getkey(), "f")
-        with patch("builtins.input") as question:
-            self.assertEqual(self.keys.getkey(), "i")
-            question.assert_not_called()
-        self.assertFalse(self.term.serial.outgoing)
-
     def test_local_compiler_failure_keeps_terminal_alive(self):
         self.keys.receive(dl.PROMPT)
         with patch("builtins.input", return_value="demo.c"), \
                 patch.object(dl, "read_app", side_effect=RuntimeError("compile failed")):
-            self.assertEqual(self.keys.getkey(), "x")
+            self.keys.upload()
         self.term._stop_reader.assert_not_called()
         self.assertFalse(self.term.serial.outgoing)
 
@@ -126,7 +126,7 @@ class TerminalTests(unittest.TestCase):
         self.keys.receive(dl.PROMPT)
         with patch("builtins.input", return_value="demo.app"), \
                 patch.object(dl, "read_app", return_value=packet()):
-            self.assertEqual(self.keys.getkey(), "x")
+            self.keys.upload()
         self.assertEqual(self.term.serial.outgoing, b"load\r")
         self.assertEqual(self.term.serial.incoming, dl.PROMPT)
         self.term._start_reader.assert_called_once()

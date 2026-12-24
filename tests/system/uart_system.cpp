@@ -223,7 +223,7 @@ struct Board {
         check(count == names.size(), "missing task rows");
     }
     void test_shell() {
-        cmd("version", "TinyOS Live v1.1");
+        cmd("version", "TinyOS Live v1.2");
         cmd("help", "appinfo", 6000000);
         auto apps = cmd("apps", "blink");
         for (auto name : {"sort", "rider", "prime"})
@@ -398,7 +398,7 @@ struct Board {
         }
         for (auto b : frame) send(b);
         auto boot = wait_for("tinyos > ");
-        check(entered && boot.find("TinyOS Live v1.1") != std::string::npos, "wrong Shell");
+        check(entered && boot.find("TinyOS Live v1.2") != std::string::npos, "wrong Shell");
         if (live_only) {
             test_live();
             std::cout << "PASS UART system (AP01 only), cycles=" << cycles << std::endl;
