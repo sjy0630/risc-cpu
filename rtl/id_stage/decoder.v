@@ -5,38 +5,38 @@
 `include "riscv_defines.vh"
 
 module decoder #(
-    parameter integer ENABLE_M = 0, // 非零时支持全部 8 条 RV32M 乘除法指令
-    parameter integer ENABLE_CSR = 0 // 控制 CSR、ECALL、MRET；EBREAK 始终支持
+    parameter integer ENABLE_M = 0,     // 非零时支持全部 8 条 RV32M 乘除法指令
+    parameter integer ENABLE_CSR = 0    // 控制 CSR、ECALL、MRET；EBREAK 始终支持
 ) (
-    input wire [31:0] inst, // 来自 IF/ID 寄存器的 32 位指令机器码
-    output wire [4:0] rs1, // 源寄存器 1 编号 (inst[19:15])
-    output wire [4:0] rs2, // 源寄存器 2 编号 (inst[24:20])
-    output wire [4:0] rd, // 目标寄存器编号 (inst[11:7])
-    output reg uses_rs1, // 1 = 当前指令真正读取 rs1（用于精确冒险检测与前递）
-    output reg uses_rs2, // 1 = 当前指令真正读取 rs2（I 型/Load/JALR/U/J 型为 0）
-    output wire [11:0] csr_addr, // CSR 寄存器地址 (inst[31:20])
-    output reg [2:0] imm_type, // 立即数类型编码 (IMM_I ~ IMM_Z)
-    output reg [3:0] alu_op, // ALU 运算操作码
-    output reg alu_src_a, // ALU 输入 A 选择：0 = rs1_data，1 = PC（用于 auipc）
-    output reg alu_src_b, // ALU 输入 B 选择：0 = rs2_data，1 = imm
-    output reg is_md, // 当前为 M 扩展乘除法指令
-    output wire [2:0] md_op, // 乘除法具体操作编码
-    output reg is_branch, // 条件分支指令 (beq/bne/blt/bge/bltu/bgeu)
-    output wire [2:0] branch_op, // 分支比较类型 (funct3)
-    output reg is_jal, // 无条件直接跳转 (jal)
-    output reg is_jalr, // 无条件寄存器间接跳转 (jalr)
-    output reg mem_read, // 数据存储器读使能 (lb/lh/lw/lbu/lhu)
-    output reg mem_write, // 数据存储器写使能 (sb/sh/sw)
-    output wire [2:0] mem_width, // 访存宽度与符号扩展控制 (funct3)
-    output reg reg_write, // 通用寄存器堆写使能
-    output reg [1:0] wb_sel, // 写回数据源选择 (WB_ALU / WB_MEM / WB_PC4 / WB_CSR)
-    output reg [1:0] csr_op, // CSR 操作类型 (CSR_NOP / RW / RS / RC)
-    output reg csr_imm_en, // 1 = CSR 操作数来自 5 位零扩展立即数
-    output reg is_ecall, // 环境调用指令 (ecall)
-    output reg is_ebreak, // 断点指令 (ebreak)
-    output reg is_mret, // 机器模式异常返回指令 (mret)
-    output reg is_sys_inst, // CSR / ECALL / MRET；按全流水线排空规则串行化
-    output reg illegal_inst // 非法/未实现编码；写使能清零，随后产生故障停机标记
+    input wire [31:0] inst,             // 来自 IF/ID 寄存器的 32 位指令机器码
+    output wire [4:0] rs1,              // 源寄存器 1 编号 (inst[19:15])
+    output wire [4:0] rs2,              // 源寄存器 2 编号 (inst[24:20])
+    output wire [4:0] rd,               // 目标寄存器编号 (inst[11:7])
+    output reg uses_rs1,                // 1 = 当前指令真正读取 rs1（用于精确冒险检测与前递）
+    output reg uses_rs2,                // 1 = 当前指令真正读取 rs2（I 型/Load/JALR/U/J 型为 0）
+    output wire [11:0] csr_addr,        // CSR 寄存器地址 (inst[31:20])
+    output reg [2:0] imm_type,          // 立即数类型编码 (IMM_I ~ IMM_Z)
+    output reg [3:0] alu_op,            // ALU 运算操作码
+    output reg alu_src_a,               // ALU 输入 A 选择：0 = rs1_data，1 = PC（用于 auipc）
+    output reg alu_src_b,               // ALU 输入 B 选择：0 = rs2_data，1 = imm
+    output reg is_md,                   // 当前为 M 扩展乘除法指令
+    output wire [2:0] md_op,            // 乘除法具体操作编码
+    output reg is_branch,               // 条件分支指令 (beq/bne/blt/bge/bltu/bgeu)
+    output wire [2:0] branch_op,        // 分支比较类型 (funct3)
+    output reg is_jal,                  // 无条件直接跳转 (jal)
+    output reg is_jalr,                 // 无条件寄存器间接跳转 (jalr)
+    output reg mem_read,                // 数据存储器读使能 (lb/lh/lw/lbu/lhu)
+    output reg mem_write,               // 数据存储器写使能 (sb/sh/sw)
+    output wire [2:0] mem_width,        // 访存宽度与符号扩展控制 (funct3)
+    output reg reg_write,               // 通用寄存器堆写使能
+    output reg [1:0] wb_sel,            // 写回数据源选择 (WB_ALU / WB_MEM / WB_PC4 / WB_CSR)
+    output reg [1:0] csr_op,            // CSR 操作类型 (CSR_NOP / RW / RS / RC)
+    output reg csr_imm_en,              // 1 = CSR 操作数来自 5 位零扩展立即数
+    output reg is_ecall,                // 环境调用指令 (ecall)
+    output reg is_ebreak,               // 断点指令 (ebreak)
+    output reg is_mret,                 // 机器模式异常返回指令 (mret)
+    output reg is_sys_inst,             // CSR / ECALL / MRET；按全流水线排空规则串行化
+    output reg illegal_inst             // 非法/未实现编码；写使能清零，随后产生故障停机标记
 );
 
     // opcode 确定指令类别，funct3/funct7 区分具体操作并检查保留编码。
@@ -44,8 +44,7 @@ module decoder #(
     wire [2:0] funct3 = inst[14:12];
     wire [6:0] funct7 = inst[31:25];
 
-    // 字段始终直接输出；是否读取寄存器由 uses_rs1/uses_rs2 决定。
-    // 这样立即数占用 rs1/rs2 字段时，不会被误判为寄存器依赖。
+    // 字段始终直接输出；是否读取寄存器由 uses_rs1/uses_rs2 决定，这样立即数占用 rs1/rs2 字段时，不会被误判为寄存器依赖。
     assign rs1 = inst[19:15];
     assign rs2 = inst[24:20];
     assign rd = inst[11:7];
@@ -221,7 +220,7 @@ module decoder #(
             end
             7'b0001111: begin // FENCE
                 // 本项目使用顺序内存模型，FENCE 无需额外操作，保持所有副作用使能关闭。
-                // 忽略 FENCE 的保留字段；FENCE.I 及其他 funct3 编码不支持。
+                // 忽略 FENCE 的保留字段；FENCE.I 及其他 funct3 编码暂不支持。
                 illegal_inst = (funct3 != 3'b000);
             end
             7'b1110011: begin // SYSTEM

@@ -34,6 +34,11 @@ static inline u64 invoke(u32 n, u32 arg, u32 arg1)
  * code on distinct stacks, with one different local marker per PID. */
 void test_worker(u32 arg)
 {
+    if (!arg) {
+        CHECK(call(NOTIFY, 100 + call(GETPID, 0, 0), 0) == 0);
+        CHECK(call(YIELD, 0, 0) == 0);
+        return;
+    }
     volatile u32 sig = 0x88776600u ^ arg;
     CHECK(call(GETPID, 0, 0) == (int)arg);
     CHECK(call(PUTC, 0, 0) == EPERM && call(GETC, 0, 0) == EPERM);
@@ -59,18 +64,21 @@ void rider(u32 arg)
     fail(__LINE__);
 }
 
-void prime(u32 n)
+void test_report(u32 n)
 {
     CHECK(n == 10);
-    done.limit = n;
-    done.count = 4;
-    done.pid = call(GETPID, 0, 0);
+    CHECK(call(WAIT_EVENT, 0, 0) == EPERM);
+    (void)call(EXIT, 4, 0);
 }
 
 void blink(u32 arg)
 {
     CHECK(!arg);
-    CHECK(call(LED, 65535, 0) == 0);
+    CHECK(call(RELEASE, DEV_LED, 0) == 0);
+    CHECK(call(OWNER, DEV_LED, 0) == ESRCH && call(LED, 1, 0) == EPERM);
+    CHECK(call(ACQUIRE, DEV_ALL, 0) == EPERM);
+    CHECK(call(ACQUIRE, DEV_LED, 0) == 0 && call(LED, 65535, 0) == 0);
+    CHECK(call(NOTIFY, 17, 0) == 0 && call(NOTIFY, 19, 0) == EBUSY);
     CHECK(call(SEG, 65535, 0) == EPERM);
     (void)call(SLEEP_MS, 60000, 0);
     fail(__LINE__);                 /* must be killed while asleep */
@@ -108,11 +116,12 @@ void shell(u32 arg)
 {
     CHECK(!arg && !bench_done);
     CHECK(call(GETPID, 0, 0) == 0 && call(TASKINFO, 0, 3) == 1);
-    CHECK(call(16, 0, 0) == ENOSYS && call(EXIT, 0, 0) == EPERM);
+    Event ev;
+    CHECK(call(100, 0, 0) == ENOSYS && call(EXIT, 0, 0) == EPERM);
     CHECK(call(KILL, 0, 0) == EPERM && call(KILL, 7, 0) == EINVAL);
     CHECK(call(KILL, 2, 0) == ESRCH && call(SPAWN, SHELL, 0) == EINVAL);
     CHECK(call(SPAWN, BLINK, 2) == EINVAL && call(TASKINFO, 1, 0) == ESRCH);
-    CHECK(call(TASKINFO, 0, 5) == EINVAL && call(PUTC, 256, 0) == EINVAL);
+    CHECK(call(TASKINFO, 0, 6) == EINVAL && call(PUTC, 256, 0) == EINVAL);
     CHECK(call(LED, 0x10000, 0) == EINVAL && call(SLEEP_MS, 60001, 0) == EINVAL);
     CHECK(call(SWITCH, 0, 0) == (int)(IO(0) & 65535));
     CHECK(call(BUTTON, 0, 0) == (int)(IO(4) & 15));
@@ -124,19 +133,26 @@ void shell(u32 arg)
     CHECK(call(SLEEP_MS, 0, 0) == 0 && call(TASKINFO, 0, 4) == 1);
     CHECK(call(TASKINFO, 1, 2) == SLEEP && call(TASKINFO, 2, 2) == READY);
     CHECK(IO(8) == 65535 && IO(12) == 0x237a);
+    CHECK(call(OWNER, DEV_LED, 0) == 1 && call(OWNER, DEV_SEG, 0) == 2);
+    CHECK(call(WAIT_EVENT, 0, 0) == EINVAL);
+    CHECK(call(WAIT_EVENT, (u32)&ev, 0) == 0 && ev.type == EVENT_MESSAGE);
+    CHECK(ev.kind == BLINK && ev.pid == 1 && ev.value == 17);
     CHECK(call(KILL, 1, 0) == 0 && IO(8) == 0);
     CHECK(call(YIELD, 0, 0) == 0 && IO(12) == 0);
     CHECK(call(SPAWN, BENCH, 3) == 1 && call(SPAWN, SORT, 0) == EBUSY);
     CHECK(call(YIELD, 0, 0) == 0 && bench_done && call(TASKINFO, 1, 0) == ESRCH);
 
     CHECK(call(SPAWN, RIDER, 0) == 1 && call(SPAWN, SORT, 0) == EBUSY);
-    CHECK(call(SPAWN, BLINK, 0) == EBUSY && call(SPAWN, PRIME, 10) == 2);
-    CHECK(call(GETC, 0, 0) == JOB_DONE && done.pid == 2 && done.count == 4);
-    CHECK(call(SPAWN, PRIME, 10) == EBUSY && call(GETC, 0, 0) == JOB_DONE);
-    done.pid = 0;
+    CHECK(call(SPAWN, BLINK, 0) == EBUSY && call(SPAWN, TEST_REPORT, 10) == 2);
+    CHECK(call(TASKINFO, 2, 5) == 10);
+    CHECK(call(WAIT_EVENT, (u32)&ev, 0) == 0 && ev.type == EVENT_EXIT);
+    CHECK(ev.pid == 2 && ev.kind == TEST_REPORT && ev.value == 4 && ev.arg == 10);
+    CHECK(call(SPAWN, TEST_REPORT, 10) == 2);
+    CHECK(call(YIELD, 0, 0) == 0 && call(SPAWN, TEST_REPORT, 10) == EBUSY);
+    CHECK(call(WAIT_EVENT, (u32)&ev, 0) == 0 && ev.pid == 2 && ev.value == 4);
     CHECK(IO(8) == 0x8001 && IO(12) == 0xcafe);
     CHECK(call(KILL, 1, 0) == 0 && IO(8) == 0 && IO(12) == 0);
-    CHECK(call(SPAWN, PRIME, PRIME_LIMIT+1) == EINVAL);
+    CHECK(call(SPAWN, TEST_REPORT, 11) == EINVAL);
     for (u32 p = 1; p <= 3; ++p) CHECK(call(SPAWN, TEST_WORKER, p) == (int)p);
     CHECK(call(SPAWN, TEST_WORKER, 4) == ENOSPC);
     for (u32 round = 1; round <= 3; ++round) {
@@ -147,6 +163,17 @@ void shell(u32 arg)
     CHECK(call(TASKINFO, 2, 3) == 0 && call(KILL, 2, 0) == 0);
     CHECK(call(YIELD, 0, 0) == 0 && call(TASKINFO, 1, 0) == ESRCH);
     CHECK(call(TASKINFO, 3, 0) == ESRCH);
+
+    /* Three producers before one read. Cancel one without leaking its
+     * notice into a later occupant of the same slot. */
+    for (u32 p = 1; p <= 3; ++p) CHECK(call(SPAWN, TEST_WORKER, 0) == (int)p);
+    CHECK(call(YIELD, 0, 0) == 0);
+    CHECK(call(KILL, 2, 0) == 0);
+    CHECK(call(WAIT_EVENT, (u32)&ev, 0) == 0 && ev.pid == 1 && ev.value == 101);
+    CHECK(ev.type == EVENT_MESSAGE && ev.name[0] == 'w' && ev.name[6] == 0);
+    CHECK(call(WAIT_EVENT, (u32)&ev, 0) == 0 && ev.pid == 3 && ev.value == 103);
+    CHECK(call(YIELD, 0, 0) == 0);
+    CHECK(call(TASKINFO, 1, 0) == ESRCH && call(TASKINFO, 3, 0) == ESRCH);
 
     /* Deliberately cross a low-word carry with all tasks blocked. */
     u64 i = invoke(INSTRET, 0, 0);

@@ -27,7 +27,7 @@ module csr_file (
     output wire [31:0] mepc_out        // 直连 branch_resolve，供 mret 返回
 );
 
-    // ---- CSR 地址映射（M0 冻结清单） ----
+    // CSR 地址映射
     localparam [11:0] CSR_MSTATUS   = 12'h300;
     localparam [11:0] CSR_MTVEC     = 12'h305;
     localparam [11:0] CSR_MEPC      = 12'h341;
@@ -38,7 +38,7 @@ module csr_file (
     localparam [11:0] CSR_MCYCLEH   = 12'hB80;
     localparam [11:0] CSR_MINSTRETH = 12'hB82;
 
-    // mstatus：仅实现 MIE[3] / MPIE[7] / MPP[12:11]（固定 M = 2'b11）。
+    // mstatus：仅实现 MIE[3] / MPIE[7] / MPP[12:11]（固定 M = 2'b11）
     localparam [31:0] MSTATUS_RESET = 32'h0000_1800;
 
     reg [31:0] mstatus;
@@ -57,10 +57,10 @@ module csr_file (
                      (csr_addr == CSR_MINSTRET) || (csr_addr == CSR_MCYCLEH)   ||
                      (csr_addr == CSR_MINSTRETH);
 
-    // 实际写 CSR：必须是 CSR 指令、写掩码有效、地址已实现且非只读。
+    // 实际写 CSR：必须是 CSR 指令、写掩码有效、地址已实现且非只读
     wire csr_write = ex_fire && csr_inst && csr_we_mask && addr_impl && !is_mhartid;
 
-    // ---- 读端口：返回旧值；读屏蔽或非法地址返回 0 ----
+    // 读端口：返回旧值；读屏蔽或非法地址返回 0
     reg [31:0] csr_old;
     always @* begin
         case (csr_addr)
@@ -79,11 +79,11 @@ module csr_file (
 
     assign csr_rdata = (csr_inst && csr_re_mask && addr_impl) ? csr_old : 32'd0;
 
-    // 纯组合非法判定：只受 ex_valid 门控。
+    // 非法判定
     assign csr_access_err = ex_valid && csr_inst &&
                             (!addr_impl || (csr_we_mask && is_mhartid));
 
-    // ---- 写数据：RW 直接写，RS 置位，RC 清零 ----
+    // 写数据：RW 直接写，RS 置位，RC 清零
     reg [31:0] csr_new;
     always @* begin
         case (csr_op)
@@ -94,7 +94,7 @@ module csr_file (
         endcase
     end
 
-    // ---- 计数器：软件写入优先，运行周期自增，halt 冻结 ----
+    // 计数器：软件写入优先，运行周期自增，halt 冻结
     wire run = !halt;
 
     wire wr_mcycle    = csr_write && (csr_addr == CSR_MCYCLE);
@@ -119,7 +119,7 @@ module csr_file (
                                  (retire ? (minstret[63:32] + {31'd0, minstret_carry && !wr_minstret})
                                          : minstret[63:32]);
 
-    // ---- 特权状态更新（ecall/mret 与 CSR 写在本拍互斥） ----
+    // 特权状态更新（ecall/mret 与 CSR 写在本拍互斥）
     reg [31:0] mstatus_nxt;
     always @* begin
         mstatus_nxt = mstatus;

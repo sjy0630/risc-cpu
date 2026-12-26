@@ -61,7 +61,7 @@ module uart_mmio #(
             overrun <= 0;
             framing <= 0;
         end else begin
-            // Set wins over W1C if the next fault arrives on this edge.
+            // 如果下一个 fault 在当前时钟沿到达，则 Set 优先于 W1C
             if (rx_overflow) overrun <= 1;
             else if (clear_errors && dmem_wdata[2]) overrun <= 0;
             if (rx_frame_error) framing <= 1;

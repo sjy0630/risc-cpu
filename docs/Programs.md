@@ -2,7 +2,7 @@
 
 > 第 1–4 节用于固定程序和指令回归。Boot、TinyOS 和经串口下载的独立 Rider 见[第 5 节](#system-build)。
 
-以下命令从仓库根目录执行。程序回归使用 [真实 SoC](../rtl/soc/soc_top.v) 的同步 ROM、单端口 RAM 和 MMIO，每个用例单独启动仿真。现有 17 个测试台仍用 [run_sim.py](../scripts/run_sim.py) 运行。
+以下命令从仓库根目录执行。程序回归使用 [真实 SoC](../rtl/soc/soc_top.v) 的同步 ROM、单端口 RAM 和 MMIO，每个用例单独启动仿真。现有 18 个测试台仍用 [run_sim.py](../scripts/run_sim.py) 运行。
 
 ## 1. 从一个 C 程序开始
 
@@ -53,7 +53,7 @@ python3 scripts/run_isa.py --suite local --wave
 python3 scripts/run_isa.py --suite random --sim verilator
 ```
 
-默认使用 Icarus Verilog。最后一条只需要 Python、Verilator 5、make 和 C++ 编译器。首次使用上游套件会在 build/isa 下拉取 [riscv-tests 61d7d48](https://github.com/riscv-software-src/riscv-tests/tree/61d7d4863db26c864aeeb84c8381b614b762085e/isa)。离线可用 `--upstream /path/to/riscv-tests` 指向已有仓库根目录，指定副本的版本由使用者负责。上游源码和 scalar 宏保持原样，[适配头](../tests/isa/riscv_test.h) 提供复位入口和停机约定。静态预测、开启前递、关闭 CSR，仅 rv32um 打开 M。
+默认使用 Icarus Verilog。最后一条只需要 Python、Verilator 5、make 和 C++ 编译器。Windows 下没有 Icarus/Verilator 时也可用 Vivado XSim：`python3 scripts/run_isa.py --sim xsim --suite all --bpu 2`（`expected`/`smoke`/`check_io`/`trace_wb`/`wave` 会自动改用同名 flag 文件）。首次使用上游套件会在 build/isa 下拉取 [riscv-tests 61d7d48](https://github.com/riscv-software-src/riscv-tests/tree/61d7d4863db26c864aeeb84c8381b614b762085e/isa)。离线可用 `--upstream /path/to/riscv-tests` 指向已有仓库根目录，指定副本的版本由使用者负责。上游源码和 scalar 宏保持原样，[适配头](../tests/isa/riscv_test.h) 提供复位入口和停机约定。静态预测、开启前递、关闭 CSR，仅 rv32um 打开 M。
 
 [自动回归记录](https://github.com/sjy0630/risc-cpu/actions/runs/49749595522) 使用 Ubuntu 24.04、RISC-V GCC 13.2 和 Icarus Verilog。
 
@@ -69,6 +69,13 @@ python3 scripts/run_isa.py --suite random --sim verilator
 - `ma_data` 假设非对齐访问可执行或经异常处理后恢复。当前 CPU 按约定停机，另由 `tb_top` 检查停机原因和副作用。
 - 随机指令覆盖 ADDI、ADD、SUB、XOR、OR、AND，集中使用 x0–x7 制造寄存器依赖。这是局部参考模型比对，未覆盖全 ISA，也不等于官方合规认证。
 
+### 3.1 BPU 配置与性能基准
+
+`run_isa.py` 可用 `--bpu {0,1,2}` 选择静态、1-bit 或 2-bit 预测（通过 `ISA_BPU` 传入
+`isa_soc`），例如 `python3 scripts/run_isa.py --suite local --bpu 2`。整核性能对比、
+统计口径和四个本地基准见 [Performance.md](Performance.md)；对应脚本是
+[run_perf.py](../scripts/run_perf.py)。
+
 ## 4. 判读结果和排查失败
 
 [整核程序测试台](../tests/isa/isa_soc.v) 从 WB 采集退休及寄存器写回，观察 Store 总线检查签名。上游成功时 a0 写 1，失败时写入 2 × TESTNUM + 3。两者都以 EBREAK 结束。非 EBREAK 停机、签名不符、缺失预期写回或 Store 地址不一致均判失败。每例上限 100000 个内核周期，另有编译和仿真进程超时。失败或超时会使脚本非零退出。
@@ -81,15 +88,31 @@ python3 scripts/run_isa.py --suite random --sim verilator
 
 ## 5. Boot 与系统程序的构建约定
 
-主线的三种入口见下表。编写或替换外部 C 程序请直接使用[在线加载流程](LiveC.md#deploy)。
+[当前系统构建](../scripts/build_system.py)和[独立 Rider](../scripts/build_rider.py)共用 `-march=rv32im_zicsr -mabi=ilp32`。在线应用使用 RV32IM。三个入口都可生成 32 位整数乘除指令，均禁用压缩指令。固定镜像的 `build_program.py` 默认仍为 RV32I。
+
+从 **未启用 RV32M 的旧版** 升级时要先构建 Boot 和 TinyOS，使用 `build_uart.tcl` 重建位流，再通过 JTAG 配置 FPGA。旧的 `ENABLE_M=0` 位流执行到 M 扩展指令时会停机，串口重传无法改变硬件参数。首次部署和应用替换见[在线加载流程](LiveC.md#deploy)。
 
 | 触发时机 | 对象与生成方法 | 串口协议 |
 | --- | --- | --- |
 | 首次启动或复位后 | `python3 scripts/build_system.py` 生成 Boot 和 TinyOS Live。当前系统指令 RAM 4096 字，数据 RAM 4096 字。 | Boot 收 RV02，16 KiB 指令加 8 KiB 数据，含首尾字段共 24,592 B。 |
-| 在 TinyOS 内换应用 | `python3 scripts/build_app.py software/live/sum.c --out build/sum.app`。采用 `-march=rv32i -mabi=ilp32`，`ENTRY(main)`，入口 PC `0x4000`。 | Shell 收 AP01，含指令和初始数据。`run app` 启动执行，保留 OS。 |
+| 按名运行程序 | 增强终端查找 `software/programs/NAME.c` 或 `TINYOS_PROGRAMS`，自动选择分区和缓存。可手动运行 `python3 scripts/build_app.py software/programs/prime.c --slot 2`。 | AP03，分区 0/1/2 分别链接到 PC `0x4000`、`0x4800`、`0x4C00`，详见[内存图](LiveC.md#protocol)。 |
+| 在 TinyOS 内换应用 | `python3 scripts/build_app.py software/live/sum.c --out build/sum.app`。采用 `-march=rv32im -mabi=ilp32`，`ENTRY(main)`，入口 PC `0x4000`。 | 默认生成 AP02，含名称、设备声明、指令和初始数据。用 `run sum` 或 `run app` 执行。`--ap01` 为未声明设备的程序生成旧格式。 |
 | 切换为独立裸机镜像 | `python3 scripts/build_rider.py`。在 Shell 执行 `reboot` 后下载。 | Boot 收 RV01，共 16,400 B，原任务结束。 |
 
-### 课程版构建记录
+### TinyOS Live v1.4 的独立应用
+
+[程序目录](../software/programs)独立于固件构建。每份源文件提供 `int main(int argc, char **argv)` 或 `int main(void)`。使用 [tinyos.h](../software/include/tinyos.h) 的输出函数，系统会通过 Shell 统一写串口。程序退出码与输出内容分开。长循环需主动让出。修改用户程序后可直接再次输入程序名，终端按预处理后的源代码、工具链、构建脚本、链接脚本和分区检查缓存。
+
+| 示例 | 结果 | 参数与调度 |
+| --- | --- | --- |
+| `fib 30` | `832040` | 0 至 47，按无符号整数显示 |
+| `sort 9 3 7 1` | `1 3 7 9` | 四个十进制数字，独立于外设任务 `swsort` |
+| `prime 1000` | `168` | 0 至 1000000，省略时取 100000，每 16 次试除主动让出 |
+| `time matmul` | 两行 `19 22` 和 `43 50` | 也可用 `matmul M K N A B`。每个维度 1 至 32，元素可用连续数字或逗号分隔的带符号整数 |
+
+`prime 1000000 &` 启动后，前台还可执行 `time matmul`。两者各占一个任务槽。矩阵程序预先解析逗号列表，`Compute` 逐行累加计算周期，含读取计数器的部分 ECALL 开销，排除参数解析、结果输出和行间让出。`Time` 包括板上的任务创建、调度与输出，不含编译和传输。不同版本的 `Compute` 测量边界有差异。
+
+### 课程版构建记录（历史 RV32I 配置）
 
 下表及其后面的 8 KiB 指令上限、`83F713EB` 镜像和构建参数对应[课程版源码](https://github.com/sjy0630/risc-cpu/tree/722fc718b5426a69dfaee06edc43c91980b0ab5f)。
 
@@ -103,7 +126,7 @@ Boot 驻留在位流中。主机每次下载一份完整镜像。TinyOS 将内�
 
 1. 三个目标共用 `-march=rv32i_zicsr -mabi=ilp32 -Os -flto -ffreestanding -msmall-data-limit=0 -nostdlib -nostartfiles` 等选项。仅 TinyOS 及内核测试使用 `-mrelax -Wl,--relax`，把可缩短的 AUIPC/JALR 调用替换为 JAL。Boot 与裸机 Rider 继续使用 `-mno-relax -Wl,--no-relax`。Boot 与系统分别输出链接映射与反汇编。
 2. 各链接脚本用 `ENTRY(_start)` 指定入口，按 4 字节对齐指令和清零区。只读数据放在各自的 DMEM。栈不生成可分配 ELF 段。检查所有可分配段，拒绝地址重叠、越界和意外的孤立段。
-3. 检查未定义符号、反汇编和 `.su` 栈使用报告。禁止生成依赖 M 扩展或压缩扩展的指令。检查变量乘除、结构体复制和格式化是否引入未链接的运行库函数。沿最深调用路径累加栈占用，并核对[陷阱帧与哨兵预算](Kernel.md)。
+3. 检查未定义符号、反汇编和 `.su` 栈使用报告。该版本禁止生成依赖 M 扩展或压缩扩展的指令。检查变量乘除、结构体复制和格式化是否引入未链接的运行库函数。沿最深调用路径累加栈占用，并核对[陷阱帧与哨兵预算](Kernel.md)。
 4. Boot 专用导出器把取指地址减 `0x10000` 后写 ROM 文件，常量按字节地址写入 DMEM。系统目标沿用裸机 ELF32 小端和双镜像约定，独立检查段名、属性、尺寸及指令编码，另加 `0x2C00` 的严格数据上界。只下载 `rom + ram[0x2000:0x4000]`，保留 Boot 的常量和栈。载荷格式和测试向量见[下载协议](UartBoot.md)。
 
 [构建](../scripts/build_system.py)与[下载](../scripts/download.py)入口如下。目标环境沿用第 1 节交叉工具链。下载端另需 Python 和 pySerial，串口名按实机替换。首次使用时先构建两套产物，按[系统工程配置](Workflow.md#system-project)生成并烧录位流，再运行下载命令。

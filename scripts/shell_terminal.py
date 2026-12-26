@@ -2,14 +2,22 @@
 from collections import deque
 from contextlib import contextmanager
 import os
+from pathlib import Path
 import shutil
 import sys
 import time
 
+if __package__:
+    from .build_app import SOFTWARE, valid_name
+else:
+    from build_app import SOFTWARE, valid_name
+
 
 PROMPT = b"tinyos > "
 BANNER = b"TinyOS Live "
-MAX_LINE = 63                     # char line[64] on the board
+MAX_LINE = 63                     # default editor limit for short commands
+BOARD_LINE = 255                  # Shell line[256] reserves the trailing NUL
+MAX_ARGS = 12                     # includes argv[0], matches software/include/abi.h
 PATH_PROMPT = "Local .c or .app path (Tab completes, Enter to cancel): "
 PATH_SUFFIXES = (".c", ".app")
 
@@ -42,20 +50,60 @@ def _path_match(text):
             continue
         matches.append(prefix + name + (sep if is_dir else ""))
     return sorted(matches)
-COMMANDS = ("appinfo apps bench clear echo exit fib gpio help history info kill led "
-            "load matmul mm prime ps reboot restart run sort sw time top uptime version").split()
-APPS = "app blink prime rider sort".split()
+
+
+def programs():
+    """Search configured folders first. Refresh on completion and submission."""
+    folders = [Path(p).expanduser() for p in os.getenv("TINYOS_PROGRAMS", "").split(os.pathsep) if p]
+    found = {}
+    for folder in folders + [SOFTWARE / "programs"]:
+        for path in folder.glob("*.c"):
+            if path.suffix == ".c" and valid_name(path.stem) and path.is_file():
+                found.setdefault(path.stem, path)
+    return found
+
+
+COMMANDS = ("appinfo apps bench clear echo exit gpio help history info kill led "
+            "load mm ps reboot restart run slots sw time top uptime version").split()
+APPS = "app blink rider swsort".split()
 ARGUMENTS = {
     "run": APPS, "restart": APPS, "kill": APPS,
-    "help": sorted(COMMANDS + ["keys"]),
+    "help": sorted(COMMANDS + ["keys", "swsort"]),
     "bench": "memory sort switch syscall".split(),
-    "time": "fib matmul prime sort".split(),
+    "time": [],
 }
 LOCAL_HELP = {
+    "run": ("run blink|swsort|rider|app|NAME [args]   Start a background task.\r\n"
+            "NAME args runs in the foreground. NAME args & starts a background task.\r\n"
+            "Three slots are available to tasks. Long loops must yield or sleep."),
+    "apps": ("apps   Show PC programs and board tasks. Put NAME.c in software/programs\r\n"
+             "or a directory in TINYOS_PROGRAMS. Use lowercase names up to 13 characters.\r\n"
+             "Commands compile on the PC, then run on the FPGA."),
+    "slots": ("slots   Free app bank mask (0 if the task table is full).\r\n"
+              "Bit 0: 2048 B code / 1024 B data. Bits 1 and 2: 1024 B / 512 B each."),
+    "fib": "fib 0..47   Print a Fibonacci number. Try time fib 30.",
+    "prime": ("prime [0..1000000]   Count primes. Default 100000.\r\n"
+              "Try prime 1000000 & followed by ps or matmul."),
+    "sort": ("sort 9 3 7 1   Sort four decimal digits.\r\n"
+             "Use run swsort for the switch and display task."),
+    "swsort": ("run swsort   Show switches on SEG. Up toggles sorting, Left/Right select order.\r\n"
+               "run sort, kill sort and restart sort remain aliases."),
+    "load": ("load PATH   Compile .c on this PC or upload a .app packet. Tab completes paths.\r\n"
+             "AP01/AP02 use all live memory. AP03 uses one linked bank.\r\n"
+             "Check appinfo, then run app or run NAME."),
+    "matmul": ("matmul [A B]   2x2 digits, e.g. matmul 1234 5678\r\n"
+               "matmul N A B   Square.  matmul M K N A B   Rectangular.\r\n"
+               "Row-major digit strings or signed comma lists. Try mm for row prompts.\r\n"
+               "Compute counts data access and arithmetic, excluding result printing."),
+    "time": ("time NAME [args]   Foreground cycles and microseconds on the FPGA,\r\n"
+             "including output and scheduling, excluding compilation and upload."),
+    "ps": ("ps   RUNS counts dispatches, YIELDS counts voluntary yields.\r\n"
+           "These are not CPU percentages. Sleeping tasks also release the CPU."),
     "top": "top       Refresh ps every second. Press q or Ctrl+C to exit.",
     "history": "history   Last 100 commands in this terminal session.",
     "clear": "clear     Clear this screen, keeping the command history.",
-    "mm": "mm        Interactive M x K * K x N matrix multiply; prompts for each row and sends data to the board.",
+    "mm": ("mm   Enter M K N (1..32), then M rows of A and K rows of B. Enter alone cancels.\r\n"
+           "Use spaces or commas. Single digits pack together. The board command must fit 255 characters."),
     "exit": "exit      Disconnect this terminal; board tasks keep running. Ctrl+] also works in Boot/Rider.",
     "keys": ("Up/Down   Recall matching prefixes. Down restores the draft.\r\n"
              "Left/Right  Home/End  Backspace/Delete  Ctrl+W delete word\r\n"
@@ -66,11 +114,23 @@ LOCAL_HELP = {
              "load PATH Upload a local .c/.app; Tab completes the local path.\r\n"
              "exit      Disconnect this terminal; board tasks keep running."),
 }
+HELP = (
+    "TinyOS Live   Four cooperative slots including the Shell. Use help COMMAND for details.",
+    "System   info   version   uptime   echo TEXT   reboot",
+    "Tasks    ps   apps   appinfo   kill PID|NAME   restart PID|NAME",
+    "         run blink|swsort|rider|app|NAME   slots",
+    "GPIO     gpio   sw   led 0x0000..0xFFFF",
+    "Programs NAME [args]   NAME [args] &   time NAME [args]   help apps",
+    "         bench sort|syscall|switch|memory (stop other tasks first)",
+    "PC       load PATH   mm   top   history   clear   help keys   exit",
+)
 
 
 class Editor:
     def __init__(self):
         self.history = []
+        self.loaded_app = None
+        self.resident = set()
         self.reset()
 
     def reset(self):
@@ -132,10 +192,11 @@ class Editor:
                            if self.search in self.history[i]), -1)
 
     def capacity(self):
-        # "load PATH" is handled on this computer, and "matmul N A B" can be
-        # longer than 63 characters; the board line buffer now accepts 255.
-        head = self.line.lstrip(" ")
-        return 255 if head.startswith(("load ", "matmul ")) else MAX_LINE
+        # User program arguments and local file paths may be long.
+        name, space, _ = self.line.lstrip(" ").partition(" ")
+        if space and (name in ("run", "time", "load") or name not in COMMANDS):
+            return BOARD_LINE
+        return MAX_LINE
 
     def complete(self):
         lead = len(self.line) - len(self.line.lstrip(" "))
@@ -161,7 +222,13 @@ class Editor:
         before, after = self.line[:self.cursor], self.line[self.cursor:]
         start = before.rfind(" ") + 1
         args = before[:start].split()
-        words = COMMANDS if not args else ARGUMENTS.get(" ".join(args), [])
+        context = " ".join(args)
+        words = COMMANDS if not args else ARGUMENTS.get(context, [])
+        if context in ("", "run", "restart", "kill", "time", "help"):
+            words = set(words) | self.resident | programs().keys()
+            if self.loaded_app:
+                words.add(self.loaded_app)
+            words = sorted(words)
         matches = [word for word in words if word.startswith(before[start:])]
         if not matches:
             return
@@ -175,7 +242,7 @@ class Editor:
         prefix = before[:start] + os.path.commonprefix(matches)
         if not self.tabbed and not tail:
             prefix += " "
-        if len(prefix + tail) <= MAX_LINE:
+        if len(prefix + tail) <= self.capacity():
             self.line = prefix + tail
             self.cursor = len(prefix) + int(not self.tabbed and bool(tail))
 
@@ -212,10 +279,10 @@ class Editor:
             self.cursor = start
             self.overflow = False
         elif len(key) == 1 and " " <= key <= "~":
-            if len(self.line) == self.capacity():
+            if len(self.line) >= self.capacity():
                 self.overflow = True
                 return ("255 characters max."
-                        if self.line.lstrip(" ").startswith(("load ", "matmul "))
+                        if self.capacity() == BOARD_LINE
                         else "63 characters max. Shorten the line before submitting.")
             self.line = self.line[:pos] + key + self.line[pos:]
             self.cursor += 1
@@ -229,13 +296,17 @@ class ShellTerminal:
         self.color = "NO_COLOR" not in os.environ
         self.editor = Editor()
         self.enhanced = False
+        self.legacy = False
         self.raw_start = True
         self.rx = b""
         self.queued = deque()
+        # Local actions run in interact(), outside the serial receive callback.
+        # Hold the action until any nested upload prompt has been consumed.
+        self.action = None
         self.pending = self.expect_echo = None
         self.echo_body = False
         self.top = False
-        self.notice = ""
+        self.notices = deque(maxlen=6)  # keep background results alongside their exit codes
         self.next_refresh = 0
 
     def paint(self, text, code):
@@ -318,9 +389,15 @@ class ShellTerminal:
                 continue
             if not line or line == PROMPT.decode():
                 continue
-            if line == "READY":
+            if line.startswith("TinyOS Live v1.") and (not self.pending or self.pending.strip() == "version"):
+                self.legacy = line.split()[-1] in ("v1.0", "v1.1", "v1.2", "v1.3")
+            # A foreground program can print the word READY too.
+            if line == "READY" and (not self.pending or
+                                    self.pending.split()[:1] in (["reboot"], ["run"])):
                 self.enhanced = self.top = False
                 self.pending = self.expect_echo = None
+                self.action = self.editor.loaded_app = None
+                self.editor.resident.clear()
                 self.echo_body = False
                 self.queued.clear()
                 self.editor.reset()
@@ -328,8 +405,17 @@ class ShellTerminal:
                 rest, self.rx = self.rx, b""
                 return self.receive(rest)
             if line.startswith("[PID ") and self.top:
-                self.notice = line
+                self.notices.append(line)
                 continue
+            # An application can survive disconnecting and reopening the terminal.
+            if self.pending and self.pending.strip() in ("appinfo", "apps"):
+                if line.startswith(("app code=", "bank ")) and " name=" in line:
+                    name = line.partition(" name=")[2]
+                    self.editor.loaded_app = name if name.isascii() and name.isidentifier() else None
+                    if self.editor.loaded_app:
+                        self.editor.resident.add(name)
+                elif line.startswith("No app"):
+                    self.editor.loaded_app = None
             if self.pending is None:
                 self.output("\r\x1b[K")
             self.show(line)
@@ -337,18 +423,46 @@ class ShellTerminal:
             self.rx = b""
             self.pending = None
             if self.top:
-                if self.notice:
-                    self.show(self.notice)
+                for notice in self.notices:
+                    self.show(notice)
                 self.output(self.paint("q to exit", 90) + "\r\n")
             else:
                 self.redraw()
-                while self.queued and self.pending is None:
-                    self.key(self.queued.popleft())
+                self.replay()
+
+    def replay(self):
+        """Stop at either kind of command boundary: a board reply or a local action."""
+        while self.queued and self.pending is None and self.action is None:
+            self.action = self.key(self.queued.popleft())
 
     def request(self, command):
         self.pending = self.expect_echo = command
         self.echo_body = command.split()[:1] == ["echo"]
+        if command.strip() in ("apps", "appinfo"):
+            self.editor.resident.clear()
+            self.editor.loaded_app = None
         self.send(command.encode("ascii") + b"\r")
+
+    def dispatch(self, command):
+        """Defer local compilation until outside the serial receive callback."""
+        words = command.split()
+        if words and not self.legacy and words != ["run", "sort"]:
+            index = int(words[0] in ("run", "time"))
+            if index and words[-1] == "&":
+                self.show("Use NAME args & for background or time NAME args for foreground.")
+                return self.redraw()
+            if index < len(words) and valid_name(words[index]):
+                path = programs().get(words[index])
+                if path:
+                    if len(words) - index - int(words[-1] == "&") > MAX_ARGS:
+                        self.show(f"EINVAL: at most {MAX_ARGS - 1} arguments after the program name.")
+                        return self.redraw()
+                    return ("program", (path, command))
+        return self.request(command)
+
+    def list_programs(self):
+        names = sorted(programs())
+        self.show("PC       " + ("  ".join(names) if names else "(no programs found)"))
 
     def tick(self, now):
         if self.top and self.pending is None and not self.rx and now >= self.next_refresh:
@@ -387,12 +501,21 @@ class ShellTerminal:
             for n, entry in enumerate(self.editor.history, 1):
                 self.output(f"{n:3}  {entry}\r\n")
         elif words == ["top"]:
-            self.top, self.next_refresh, self.notice = True, 0, ""
+            self.top, self.next_refresh = True, 0
+            self.notices.clear()
             return
+        elif words == ["help"]:
+            for line in HELP:
+                self.show(line)
+            self.list_programs()
         elif len(words) == 2 and words[0] == "help" and words[1] in LOCAL_HELP:
             self.show(LOCAL_HELP[words[1]])
+        elif len(words) == 2 and words[0] == "help" and words[1] in programs():
+            self.show(f"{words[1]} [args]   Add & for background or prefix with time for timing.")
         else:
-            return self.request(command)
+            if words == ["apps"] and not self.legacy:
+                self.list_programs()
+            return self.dispatch(command)
         self.redraw()
 
     def key(self, key):
@@ -406,9 +529,8 @@ class ShellTerminal:
                 self.top = False
                 if self.pending is None:
                     self.redraw()
-        elif self.pending is not None:
-            # Preserve pasted input while the previous command runs. Never
-            # defer a file transfer or send a second command before its prompt.
+        elif self.pending is not None or self.action is not None:
+            # Preserve pasted input until the previous command has finished.
             if key == "\x03":
                 self.queued.clear()
             elif key == "\x0c":
@@ -549,7 +671,7 @@ def read_local_path(term):
         draw()
 
 
-def read_input_line(term, prompt):
+def read_input_line(term, prompt, get_key=None):
     """One editable ASCII line for local interactive prompts. Enter accepts
     (returns the stripped line), Ctrl+C cancels (returns None)."""
     console = term.console
@@ -564,7 +686,7 @@ def read_input_line(term, prompt):
 
     draw()
     while True:
-        key = read_key(console)
+        key = get_key() if get_key else read_key(console)
         if key is None:
             time.sleep(0.005)
             continue
@@ -616,7 +738,7 @@ def _parse_ints(text, count):
     return values
 
 
-def read_matrix_command(term):
+def read_matrix_command(term, get_key=None):
     """Interactively collect M K N and both matrices, then return the
     one-line board command ``matmul M K N A B`` (or None on cancel)."""
     write = term.console.write_bytes
@@ -625,7 +747,7 @@ def read_matrix_command(term):
         write(("\r\n" + message + "\r\n").encode("utf-8"))
 
     while True:
-        line = read_input_line(term, "Matrix multiply: M K N (Enter cancels): ")
+        line = read_input_line(term, "Matrix multiply: M K N (Enter cancels): ", get_key)
         if line is None or not line.strip():
             return None
         dims = _parse_ints(line, 3)
@@ -637,67 +759,110 @@ def read_matrix_command(term):
         else:
             fail("error: enter three integers: rows A, shared dim, cols B")
 
-    a_vals = []
-    for i in range(m):
-        while True:
-            line = read_input_line(term, f"A[{i}] ({k} ints): ")
-            if line is None or not line.strip():
-                return None
-            row = _parse_ints(line, k)
-            if row is None:
-                fail(f"error: enter {k} integers separated by spaces or commas")
-                continue
-            a_vals.extend(row)
-            break
-    b_vals = []
-    for i in range(k):
-        while True:
-            line = read_input_line(term, f"B[{i}] ({n} ints): ")
-            if line is None or not line.strip():
-                return None
-            row = _parse_ints(line, n)
-            if row is None:
-                fail(f"error: enter {n} integers separated by spaces or commas")
-                continue
-            b_vals.extend(row)
-            break
-    command = f"matmul {m} {k} {n} " + ",".join(a_vals) + " " + ",".join(b_vals)
-    if len(command) > 255:
-        fail("error: matrices do not fit in one 255-character board line")
+    prefix = f"matmul {m} {k} {n} "
+    too_long = f"error: matrices do not fit in one {BOARD_LINE}-character board line"
+    # Even the most compact encoding needs one digit per element.
+    if len(prefix) + m * k + 1 + k * n > BOARD_LINE:
+        fail(too_long)
         return None
+    args = []
+    used = len(prefix) + 1  # includes the separator between A and B
+    for name, rows, cols, reserve in (("A", m, k, k * n), ("B", k, n, 0)):
+        values = []
+        for i in range(rows):
+            while True:
+                line = read_input_line(term, f"{name}[{i}] ({cols} ints): ", get_key)
+                if not line:
+                    return None
+                row = _parse_ints(line, cols)
+                if row is not None:
+                    break
+                fail(f"error: enter {cols} integers separated by spaces or commas")
+            values.extend(row)
+            # A signed or multi-digit value requires commas in this matrix only.
+            sep = "" if all(len(v) == 1 for v in values) else ","
+            packed = sep.join(values)
+            remaining = (rows - i - 1) * cols * (1 + len(sep))
+            if used + len(packed) + remaining + reserve > BOARD_LINE:
+                fail(too_long)
+                return None
+        args.append(packed)
+        used += len(packed)
+    command = prefix + " ".join(args)
     write(("\r" + command + "\r\n").encode("utf-8"))
     return command
 
 
 def interact(term, keys, write_all):
-    """One serial reader. Never race the AP01 handshake or poll ps mid-reply."""
+    """One serial reader. Never race the app handshake or poll ps mid-reply."""
     port, console = term.serial, term.console
     ui = ShellTerminal(console.write_bytes, lambda data: write_all(port, data))
     keys.display = ui.receive
     keys.read_path = lambda: read_local_path(term)
+    after_cr = False
+
+    def next_key():
+        # A Windows paste can contain CRLF. Collapse it even when CR opened
+        # the interactive matrix prompt and LF arrives in a later read.
+        nonlocal after_cr
+        key = read_key(console)
+        if key is not None:
+            skip = after_cr and key == "\n"
+            after_cr = key == "\r"
+            if skip:
+                return None
+        return key
+
+    def matrix_key():
+        return ui.queued.popleft() if ui.queued else next_key()
+
     with console_mode(console):
         while True:
             count = port.in_waiting
             if count:
                 keys.receive(port.read(count))
             ui.tick(time.monotonic())
-            key = read_key(console)
-            if key == "\x1d":
-                console.write_bytes(b"\r\n")
+            if ui.action is None:
+                key = next_key()
+                if key == "\x1d":
+                    console.write_bytes(b"\r\n")
+                    break
+                if key is None:
+                    time.sleep(.005)
+                    continue
+                ui.action = ui.key(key)
+            if ui.action is None:
+                continue
+            kind, payload = ui.action
+            if kind == "exit":
                 break
-            if key is None:
-                time.sleep(.005)
-            else:
-                action = ui.key(key)
-                if action:
-                    kind, path = action if isinstance(action, tuple) else ("upload", None)
-                    if kind == "upload":
-                        keys.upload(threaded=False, path=path)
-                    elif kind == "mm":
-                        command = read_matrix_command(term)
-                        if command is None:
-                            ui.redraw()
-                        else:
-                            ui.request(command)
-                    elif kind == "exit":
-                        break
+            if kind == "mm":
+                command = read_matrix_command(term, matrix_key)
+                if command is None:
+                    ui.redraw()
+                ui.action = ui.dispatch(command) if command else None
+                if ui.action is None:
+                    ui.replay()
+                    continue
+                kind, payload = ui.action
+            if kind in ("upload", "program"):
+                if kind == "program":
+                    path, command = payload
+                    name = keys.prepare(path)
+                    if name:
+                        ui.request(command)
+                else:
+                    name = keys.upload(threaded=False, path=payload)
+                ui.editor.resident.clear()  # refresh from apps/appinfo after replacement
+                ui.editor.loaded_app = name
+                if not name:
+                    # A following "run app" must not run a previous image.
+                    if ui.queued:
+                        ui.queued.clear()
+                        ui.show("Upload failed. Cleared queued input.")
+                    if keys.tail != PROMPT:
+                        ui.pending = ""   # wait for the board to return to text mode
+                    elif ui.enhanced:
+                        ui.redraw()
+            ui.action = None
+            ui.replay()

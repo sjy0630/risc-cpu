@@ -4,8 +4,8 @@ ENTRY(main)
 
 MEMORY
 {
-    IMEM (rx) : ORIGIN = 0x4000, LENGTH = 4K
-    DMEM (rw) : ORIGIN = 0x1800, LENGTH = 2K
+    IMEM (rx) : ORIGIN = app_pc,  LENGTH = app_code
+    DMEM (rw) : ORIGIN = app_ram, LENGTH = app_data
 }
 
 SECTIONS
@@ -29,9 +29,10 @@ SECTIONS
         __app_data_end = .;
     } > DMEM
 
-    ASSERT(main == ORIGIN(IMEM), "app must start at main (PC 0x4000)")
+    ASSERT(main == ORIGIN(IMEM), "app must start at main")
     ASSERT(!DEFINED(__global_pointer$), "app requires gp-independent addressing")
-    ASSERT(SIZEOF(.text) <= LENGTH(IMEM), "app exceeds 4096 bytes of code")
-    ASSERT(__app_data_end <= ORIGIN(DMEM) + LENGTH(DMEM), "app exceeds 2048 bytes of static data")
+    ASSERT(SIZEOF(.text) <= LENGTH(IMEM), "TinyOS code overflow (up to 4096 bytes, less in AP03)")
+    ASSERT(__app_data_end <= ORIGIN(DMEM) + LENGTH(DMEM), "TinyOS data overflow (up to 2048 bytes, less in AP03)")
+    .tinyos.resources 0 (INFO) : { KEEP(*(.tinyos.resources)) }
     /DISCARD/ : { *(.comment .note* .eh_frame* .riscv.attributes) }
 }

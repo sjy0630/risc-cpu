@@ -5,7 +5,8 @@
 
 module mem_stage (
     input wire clk, rst_n,
-    input  wire        mem_valid,
+    input  wire        mem_valid, mem_mul_valid,
+    input  wire [31:0] mem_mul_result,
     input  wire [31:0] mem_pc, mem_alu_result, mem_store_data, mem_pc_plus4,
     input  wire [31:0] mem_csr_rdata,
     input  wire [4:0]  mem_rd,
@@ -42,7 +43,7 @@ module mem_stage (
     assign dmem_re = ex_load_en && !store_en;
     assign dmem_en = dmem_re || store_en;
 
-    // Load -> Store 仅数据相关时，用 WB 的最新值替换 EX 锁存的旧值。
+    // Load/MUL -> Store 仅数据相关时，用 WB 的最新值替换 EX 锁存的旧值。
     wire [31:0] mem_load_data;
     lsu_align u_lsu (
         .addr_low2(mem_alu_result[1:0]), .mem_width(mem_width),
@@ -51,14 +52,15 @@ module mem_stage (
         .dmem_rdata(dmem_rdata), .load_data_out(mem_load_data)
     );
 
-    // 所有 Load 统一从 WB 前递，不能把有效地址误当成加载值。
-    assign mem_forward_valid = mem_valid && mem_reg_write && !mem_load;
+    // Load 与乘法只从 WB 前递。乘积仅进入 MEM/WB，避开 MEM -> EX 组合路径。
+    wire [31:0] wb_result_in = mem_mul_valid ? mem_mul_result : mem_alu_result;
+    assign mem_forward_valid = mem_valid && mem_reg_write && !mem_load && !mem_mul_valid;
     assign mem_forward_data = (mem_wb_sel == `WB_PC4) ? mem_pc_plus4 :
                               (mem_wb_sel == `WB_CSR) ? mem_csr_rdata : mem_alu_result;
 
     mem_wb_reg u_mem_wb (
         .clk(clk), .rst_n(rst_n),
-        .in_valid(mem_valid), .in_pc(mem_pc), .in_alu_result(mem_alu_result),
+        .in_valid(mem_valid), .in_pc(mem_pc), .in_alu_result(wb_result_in),
         .in_load_data(mem_load_data), .in_pc_plus4(mem_pc_plus4), .in_csr_rdata(mem_csr_rdata),
         .in_rd(mem_rd), .in_reg_write(mem_reg_write), .in_wb_sel(mem_wb_sel),
         .in_is_sys_inst(mem_is_sys_inst), .in_stop_reason(mem_stop_reason),

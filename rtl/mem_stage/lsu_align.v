@@ -4,7 +4,7 @@
 `default_nettype none
 `include "riscv_defines.vh"
 
-// EX 阶段：自然对齐检查（组合逻辑，结果用于阻断非法访存并触发停机）。
+// EX 阶段：自然对齐检查（结果用于阻断非法访存并触发停机）
 module lsu_addr_check (
     input  wire [1:0] addr_low2,      // 访存地址最低 2 位 (addr[1:0])
     input  wire       mem_read,       // 读使能
@@ -15,7 +15,7 @@ module lsu_addr_check (
 
     wire access = mem_read | mem_write;
 
-    // funct3[1:0]：00 = 字节，01 = 半字，10 = 字，11 为保留编码（译码器已判非法）。
+    // funct3[1:0]：00 = 字节，01 = 半字，10 = 字，11 为保留编码（译码器已判非法）
     reg width_err;
     always @* begin
         case (mem_width[1:0])
@@ -30,7 +30,7 @@ module lsu_addr_check (
 
 endmodule
 
-// MEM 阶段：Store 字节写掩码/数据移位对齐 & Load 数据截取扩展（组合逻辑）。
+// MEM 阶段：Store 字节写掩码/数据移位对齐 & Load 数据截取扩展
 module lsu_align (
     input  wire [1:0]  addr_low2,     // 访存地址最低 2 位 (addr[1:0])
     input  wire        mem_write,     // 写使能
@@ -42,13 +42,13 @@ module lsu_align (
     output wire [31:0] load_data_out  // 截取并完成符号/零扩展后的 32 位 Load 结果
 );
 
-    // 字节偏移：0/8/16/24 位。SB 与 SH 都通过左移落到目标 byte lane。
+    // 字节偏移：0/8/16/24 位；SB 与 SH 都通过左移落到目标 byte lane
     wire [4:0] shamt = {addr_low2, 3'b000};
 
     reg [3:0]  we_r;
     reg [31:0] wdata_r;
 
-    // Store：按访存宽度生成写掩码并把数据移动到对应字节车道。
+    // Store：按访存宽度生成写掩码并把数据移动到对应字节车道
     always @* begin
         we_r    = 4'b0000;
         wdata_r = 32'd0;
@@ -77,7 +77,7 @@ module lsu_align (
     wire [7:0]  byte_lane = dmem_rdata >> shamt;   // 取目标字节
     wire [15:0] half_lane = dmem_rdata >> shamt;   // 取目标半字
 
-    // Load：funct3 区分宽度与符号扩展；非法宽度输出 0（不会写回）。
+    // Load：funct3 区分宽度与符号扩展；非法宽度输出 0（不会写回）
     reg [31:0] load_r;
     always @* begin
         case (mem_width)

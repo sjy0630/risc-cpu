@@ -9,6 +9,7 @@ module uart_system (
 );
     soc_top #(
         .RESET_PC(32'h10000), .CLK_HZ(50000000), .ENABLE_CSR(1),
+        .ENABLE_M(1), .BPU_MODE(2),
         .ENABLE_UART_BOOT(1), .UART_CLKS_PER_BIT(434),
         .BOOT_FILE("build/boot/boot_rom.hex"), .DMEM_FILE("build/boot/boot_dmem.hex")
     ) dut (

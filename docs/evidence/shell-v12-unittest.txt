@@ -1,0 +1,61 @@
+test_examples (test_build_app.CompilerTests.test_examples) ... ok
+test_invalid_rebuild_does_not_leave_stale_upload (test_build_app.CompilerTests.test_invalid_rebuild_does_not_leave_stale_upload) ... ok
+test_multiply_divide_uses_m (test_build_app.CompilerTests.test_multiply_divide_uses_m) ... ok
+test_layout_gaps_zero_fill_and_crc (test_build_app.PacketTests.test_layout_gaps_zero_fill_and_crc) ... ok
+test_minimum_and_maximum (test_build_app.PacketTests.test_minimum_and_maximum) ... ok
+test_reject_invalid_code_or_data (test_build_app.PacketTests.test_reject_invalid_code_or_data) ... ok
+test_bad_elf (test_download.ImageTests.test_bad_elf) ... ok
+test_boot_constants_and_runtime_data (test_download.ImageTests.test_boot_constants_and_runtime_data) ... ok
+test_elf_addressing_and_padding (test_download.ImageTests.test_elf_addressing_and_padding) ... ok
+test_imem_limits_and_harvard_overlap (test_download.ImageTests.test_imem_limits_and_harvard_overlap) ... ok
+test_led_vector_and_crc_error (test_download.ImageTests.test_led_vector_and_crc_error) ... ok
+test_low_ram_is_never_sent (test_download.ImageTests.test_low_ram_is_never_sent) ... ok
+test_m_extension_instruction_accepted (test_download.ImageTests.test_m_extension_instruction_accepted) ... ok
+test_no_blind_retry_or_writes_without_ready (test_download.ProtocolTests.test_no_blind_retry_or_writes_without_ready) ... ok
+test_pyserial_link (test_download.ProtocolTests.test_pyserial_link) ... ok
+test_repeated_prompt_short_writes_and_console_boundary (test_download.ProtocolTests.test_repeated_prompt_short_writes_and_console_boundary) ... ok
+test_retry_limit (test_download.ProtocolTests.test_retry_limit) ... ok
+test_retry_twice_after_nak (test_download.ProtocolTests.test_retry_twice_after_nak) ... ok
+test_rv02_download_and_version_length_mismatches (test_download.ProtocolTests.test_rv02_download_and_version_length_mismatches) ... ok
+test_write_stall (test_download.ProtocolTests.test_write_stall) ... ok
+test_command_line_load_does_not_boot_run_or_start_a_terminal (test_load_app.LoadTests.test_command_line_load_does_not_boot_run_or_start_a_terminal) ... ok
+test_invalid_packets_never_enter_binary_mode (test_load_app.LoadTests.test_invalid_packets_never_enter_binary_mode) ... ok
+test_load_only_and_preserve_subsequent_output (test_load_app.LoadTests.test_load_only_and_preserve_subsequent_output) ... ok
+test_no_binary_on_boot_prompt_unsupported_busy_or_timeout (test_load_app.LoadTests.test_no_binary_on_boot_prompt_unsupported_busy_or_timeout) ... ok
+test_rejection_or_missing_final_prompt_no_retry (test_load_app.LoadTests.test_rejection_or_missing_final_prompt_no_retry) ... ok
+test_source_and_packaged_input_both_validated (test_load_app.LoadTests.test_source_and_packaged_input_both_validated) ... ok
+test_busy_leaves_prompt_for_receiver (test_load_app.TerminalTests.test_busy_leaves_prompt_for_receiver) ... ok
+test_ctrl_l_is_passed_through_not_upload (test_load_app.TerminalTests.test_ctrl_l_is_passed_through_not_upload) ... ok
+test_local_compiler_failure_keeps_terminal_alive (test_load_app.TerminalTests.test_local_compiler_failure_keeps_terminal_alive) ... ok
+test_upload_prompt_succeeds_at_prompt (test_load_app.TerminalTests.test_upload_prompt_succeeds_at_prompt) ... ok
+test_context_tab_and_ambiguous_list (test_terminal.EditorTests.test_context_tab_and_ambiguous_list) ... ok
+test_edit_keys (test_terminal.EditorTests.test_edit_keys) ... ok
+test_history_prefix_draft_cursor_and_bounds (test_terminal.EditorTests.test_history_prefix_draft_cursor_and_bounds) ... ok
+test_long_line_limit_is_relaxed_for_matmul (test_terminal.EditorTests.test_long_line_limit_is_relaxed_for_matmul) ... ok
+test_reverse_search_recall_cancel (test_terminal.EditorTests.test_reverse_search_recall_cancel) ... ok
+test_exit_submit_returns_local_action (test_terminal.MatrixInputTests.test_exit_submit_returns_local_action) ... ok
+test_interactive_cancel_returns_none (test_terminal.MatrixInputTests.test_interactive_cancel_returns_none) ... ok
+test_interactive_prompts_build_rectangular_command (test_terminal.MatrixInputTests.test_interactive_prompts_build_rectangular_command) ... ok
+test_mm_submit_returns_local_action (test_terminal.MatrixInputTests.test_mm_submit_returns_local_action) ... ok
+test_editor_tab_completes_load_path (test_terminal.PathCompletionTests.test_editor_tab_completes_load_path) ... ok
+test_load_path_with_spaces_is_not_split (test_terminal.PathCompletionTests.test_load_path_with_spaces_is_not_split) ... ok
+test_path_match_filters_types_and_marks_directories (test_terminal.PathCompletionTests.test_path_match_filters_types_and_marks_directories) ... ok
+test_path_prompt_tab_completes (test_terminal.PathCompletionTests.test_path_prompt_tab_completes) ... ok
+test_typed_load_path_returns_local_upload_action (test_terminal.PathCompletionTests.test_typed_load_path_returns_local_upload_action) ... ok
+test_end_to_end_attach_ctrl_l_clears_screen (test_terminal.SessionTest.test_end_to_end_attach_ctrl_l_clears_screen)
+Exercise the same event loop as uart.cmd with a responding fake FPGA. ... ok
+test_end_to_end_exit_command_disconnects (test_terminal.SessionTest.test_end_to_end_exit_command_disconnects) ... ok
+test_end_to_end_typed_load_without_ctrl_l (test_terminal.SessionTest.test_end_to_end_typed_load_without_ctrl_l) ... ok
+test_windows_extended_keys_and_ctrl_c (test_terminal.SessionTest.test_windows_extended_keys_and_ctrl_c) ... ok
+test_async_draft_cursor_and_single_echo (test_terminal.TranscriptTests.test_async_draft_cursor_and_single_echo) ... ok
+test_async_notification_inside_wire_echo_and_lookalike_payload (test_terminal.TranscriptTests.test_async_notification_inside_wire_echo_and_lookalike_payload) ... ok
+test_boot_rider_attach_and_reboot (test_terminal.TranscriptTests.test_boot_rider_attach_and_reboot) ... ok
+test_color_split_boot_errors_and_no_color (test_terminal.TranscriptTests.test_color_split_boot_errors_and_no_color) ... ok
+test_local_actions_never_send_keys_or_truncated_commands (test_terminal.TranscriptTests.test_local_actions_never_send_keys_or_truncated_commands) ... ok
+test_multi_command_paste_fragmentation_and_cancel (test_terminal.TranscriptTests.test_multi_command_paste_fragmentation_and_cancel) ... ok
+test_top_never_queues_ps_and_exits_locally (test_terminal.TranscriptTests.test_top_never_queues_ps_and_exits_locally) ... ok
+
+----------------------------------------------------------------------
+Ran 55 tests in 6.094s
+
+OK

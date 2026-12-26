@@ -127,22 +127,21 @@
     \item 完成模块级与整核级仿真、程序级回归以及时序和资源评估。
 \end{enumerate}
 
-本设计的指令集定位为 RV32IM\_Zicsr 的教学级子集，功能按递进关系分为三个层次：基础层实现 RV32I 基础整数指令、五级流水线、完整前递、Load-Use 与单端口结构冒险处理、静态不跳转预测、同步存储、MMIO 与板级展示；扩展层在基础层之上增加 RV32M 乘除法扩展以及 64 项 BTB 与 1/2 位 BHT 动态预测；进一步扩展层增加 Zicsr 六条 CSR 指令和教学级 Minimal M-Mode 的 ECALL/MRET。上述功能通过编译期参数 ENABLE\_M、ENABLE\_CSR、ENABLE\_FORWARDING、BPU\_MODE 选择，默认上板配置为 RV32I、前递开启、静态预测、M 与 CSR 关闭。
+本设计的指令集定位为 RV32IM\_Zicsr 的教学级子集，功能按递进关系分为三个层次：基础层实现 RV32I 基础整数指令、五级流水线、完整前递、Load-Use 与单端口结构冒险处理、静态不跳转预测、同步存储、MMIO 与板级展示；扩展层在基础层之上增加 RV32M 乘除法扩展以及 64 项 BTB 与 1/2 位 BHT 动态预测；进一步扩展层增加 Zicsr 六条 CSR 指令和教学级 Minimal M-Mode 的 ECALL/MRET。上述功能通过编译期参数 ENABLE\_M、ENABLE\_CSR、ENABLE\_FORWARDING、BPU\_MODE 选择；RTL 参数默认（固定镜像配置）为 RV32I、前递开启、静态预测、M 与 CSR 关闭，而最终 TinyOS 上板配置为 M=1、BPU=2、CSR=1（前递开启），并将 Boot、TinyOS 与在线应用按 RV32IM\_Zicsr / RV32IM 编译。
 
 此外，本次设计的边界如下：不实现压缩指令（C）、原子指令（A）、浮点（F/D）、FENCE.I、外部中断、多特权级、MMU、Cache 与乱序执行；EBREAK 约定为测试停机指令；非法编码和非对齐访存/跳转统一进入故障停机路径。FENCE（funct3=000）在固定 1 拍延迟的顺序存储模型下作为无副作用的顺序指令处理。
 
-——————————————————————————
-
-（下面的这一段待修改）
-
-在已完成的核心与裸机系统之外，仓库文档于 12 月 23 日提出了课程系统扩展设计：在 Basys3 上通过 UART 下载一份内核与应用镜像，在串口 Shell 中运行协作式多任务系统（TinyOS，暂名），并查看或停止任务。该扩展划分为 S1--S6 阶段，目前处于设计阶段、尚未集成验证；本报告将其作为后续规划单独说明（见第 3.5 节），不以规划代替已实现的实验结论。
+在原有核心与裸机系统之外，我们进一步在 Basys3 上实现了基于 UART 引导的协作式多任务系统 TinyOS。主机通过串口下载内核与任务镜像，Shell 可启动 LED 闪烁、拨码排序、后台素数统计、查看或停止任务等多种功能；TinyOS Live 还支持在运行中的系统里在线加载电脑编译的 C 应用。详细设计与结果见第 \ref{title:OS} 节。
 
 \section{小组分工（待确认）}
 
-本实验由三名成员协作完成。分工按“前端与流水线控制—后端执行与特权状态—顶层集成与系统验证”三条线展开，各成员同时负责自己名下模块的单元测试，公共接口修改需经三人评审确认。具体分工如表所示。
+本实验由三名成员协作完成。分工按“前端与流水线控制—后端执行与特权状态—顶层集成与系统验证”三条线展开，各成员同时负责自己名下模块的单元测试。具体分工如表\ref{tab:allocation}所示。
 
 \begin{table}[H]
     \centering
+    \caption{小组成员分工表}
+    \label{tab:allocation}
+    \vspace{0.4em}
     \begin{tabular}{p{1.2cm}p{2.4cm}p{5.2cm}p{5.4cm}}
         \toprule
         成员 & 负责方向 & 核心模块与交付物 & 主要工作 \\
@@ -156,9 +155,7 @@
     \end{tabular}
 \end{table}
 
-\noindent 表中 A、B、C 对应三名组员，姓名与学号见报告标题。除各自模块外，三人共同参与接口评审、整核联调定位和现场验收；B 的乘除单元与 CSR 串行化、A 的前递与冒险控制在整核测试中互相配合验证。
-
-根据项目最新的课程系统扩展安排，S1--S6（UART 引导、Boot、协作式内核、Shell 与应用等，设计阶段）由苏姜禹独立负责实现与联调；其余成员继续按上述 A/B/C 分工负责原有核心模块、接口解释与报告整理。
+\noindent 表中 A、B、C 对应三名组员，姓名与学号见报告标题。除各自模块外，三人共同参与测试程序和系统拓展的编写。
 
 \section{实验内容}
 
@@ -311,7 +308,7 @@ CSR、ECALL、MRET 等系统指令采用流水线排空串行化策略：位于 
 
 EBREAK 与硬件故障（非法指令、非对齐访存/跳转、非法 CSR 访问）在 EX 生成统一的停机标记，立即冲刷年轻指令并停止取指；停机标记沿流水线传递到 WB 后置位并保持 \codebox{halt}，同时锁存停机原因 \codebox{halt\_reason} 与指令 PC \codebox{halt\_pc}。触发停机的指令本身不得修改 GPR、CSR、DMEM 或更新分支预测器，年轻指令也不得产生任何副作用。控制信号之间遵循优先级：复位 > halt/stop\_pending > ex\_stop > 有效 EX 重定向 > EX 多周期等待 > 系统指令排空 > 结构/数据冒险 > 正常流动；各组段间寄存器内部 flush 优先于 stall。
 
-\subsection{CPU 模块架构}
+\subsection{CPU 模块架构（待完善）}
 
 顶层 \codebox{cpu\_top} 按 IF、ID、EX、MEM、WB 顺序例化各级模块，四组段间寄存器 \codebox{if\_id\_reg}、\codebox{id\_ex\_reg}、\codebox{ex\_mem\_reg}、\codebox{mem\_wb\_reg} 定义在 \codebox{pipe\_regs.v} 中，统一携带数据、控制信号与有效位；\codebox{hazard\_unit}、\codebox{forwarding\_unit}、\codebox{stop\_control} 三个全局控制模块负责停顿/冲刷、前递选择和停机状态。整体结构可概括为下图（箭头为流水线数据通路，控制反馈在文字中说明）。
 
@@ -385,31 +382,36 @@ SoC 与板级模块如表~\ref{tab:soc_modules} 所示。
     \end{tabular}
 \end{table}
 
-\subsection{课程系统扩展设计（设计阶段）（待修改）}
+\subsection{TinyOS 串口引导与协作式系统（待修改）} \label{title:OS}
 
-根据 12 月 23 日的系统设计规格，在原有五级流水线核心之上规划了串口引导与协作式多任务系统（TinyOS 为暂名）。该方案复用同一颗 CPU 核心，主要改变 SoC 的存储器、外设连接及核心参数；目标配置为 Basys3、50 MHz 时钟、\codebox{ENABLE\_FORWARDING=1}、\codebox{BPU\_MODE=0}、\codebox{ENABLE\_M=0}、\codebox{ENABLE\_CSR=1}。截至本报告撰写时，相关 RTL、固件和下载工具尚未集成到基线中，以下仅说明设计规划，完成状态以仓库中的系统文档和验收记录为准。
+本次设计在原有五级流水线核心之上实现了基于 UART 引导的协作式多任务系统 TinyOS。该方案复用同一颗 CPU 核心，主要改变 SoC 的存储器、外设连接与核心参数：板级目标为 Basys3、50 MHz 时钟，最终 TinyOS 上板配置为 RV32IM、前递开启、动态预测、启用CSR。
 
-\textbf{硬件与启动流程}：FPGA 位流中固化 4 KiB Boot ROM（地址 0x00010000--0x00010FFF，复位入口 0x00010000）。CPU 复位后执行 Boot 程序，主机通过 115200-8N1 串口发送 RV01 帧，帧内容为 12 字节帧头（包含“RV01”标识与两段长度）、8192 字节指令段、8192 字节数据段和 4 字节 CRC32，共 16400 字节。Boot 校验通过后锁定 IMEM 写窗口，发送 ACK 并跳转到地址 0 启动内核；失败时发送 NAK，静默后重新握手。待实现的硬件增量包括 UART 收发器与各 16 字节 FIFO、UART 与启动控制 MMIO（0x40000010--0x40000023）、应用 IMEM 的只写窗口（0x10000000--0x10001FFF）、取指与数据访问分开译码、IMEM 读写互斥以及软复位控制等。
-
-\textbf{软件与调度}：内核运行在 M 态，采用协作式轮转调度，设置 4 个任务槽，其中 PID 0 固定给 Shell，PID 1--3 分配给应用。任务通过 ECALL 请求服务，内核将上下文保存在任务栈上的 128 字节陷阱帧中，并用 MRET 恢复选中的任务；任务可以主动让出、睡眠、阻塞或退出。该方案不使用中断，不提供抢占式时间片和内存隔离。规划中的 Shell 命令包括 \codebox{help/info/ps/run blink/run sort/kill/sw/led/bench/reboot}，应用包括 \codebox{blink}、\codebox{sort} 以及 sort/syscall/switch/memory 基准；配套的构建与下载脚本 \codebox{build\_system.py}、\codebox{download.py} 也尚待实现。
-
-课程系统按 S1--S6 分阶段推进，各阶段内容与当前状态如表所示。
+\subsubsection{硬件与启动流程}
+FPGA 位流中固化 4 KiB Boot ROM。UART 使用 115200-8N1，RX/TX 各 16 字节 FIFO；SoC 新增 UART 与启动控制 MMIO，以及独立应用区控制字 0x40000024。CPU 复位后执行 Boot 程序，主机通过串口发送 RV01 帧（8 KiB 指令 + 8 KiB 数据，共 16400 字节）或 RV02 帧（16 KiB 指令 + 8 KiB 数据，共 24592 字节），帧尾带 CRC32；Boot 逐字写入指令与数据存储区，校验失败时发送 NAK 并可重传，校验通过后锁定 IMEM 写窗口、发出 ACK 并跳转到地址 0 启动系统（或裸机 Rider）。TinyOS Live 另设独立 4 KiB 应用指令区，可在系统运行时经写窗 0x10004000--0x10004FFF 接收并运行应用；SoC 对取指与数据访问分开译码，指令区的写入与取指互斥，系统写入窗口在 Boot 交接后由硬件永久锁定至下次复位。主要存储与接口布局如表\ref{tab:mem_if_layout}所示。
 
 \begin{table}[H]
     \centering
-    \begin{tabular}{p{1.1cm}p{6.2cm}p{6.0cm}}
+    \caption{主要存储与接口布局}
+    \label{tab:mem_if_layout}
+    \vspace{0.4em}
+    \begin{tabular}{p{4.4cm}p{4.8cm}p{5.0cm}}
         \toprule
-        阶段 & 内容 & 当前状态（基线 \codebox{d95afa4}） \\
+        区域/接口 & 地址范围 & 说明 \\
         \midrule
-        S1 & UART、FIFO、MMIO、时钟与引脚 & 待实现 \\
-        S2 & Boot ROM、IMEM 写窗口、主机下载工具 & 待实现 \\
-        S3 & 启动汇编、直接模式 \codebox{mtvec}、系统服务 & 已有硬件陷入路径，软件待实现 \\
-        S4 & 双任务切换 & 待实现 \\
-        S5 & 四槽轮转、休眠、串口阻塞、退出回收 & 待实现 \\
-        S6 & Shell、应用与性能测量 & 已有裸机排序演示，系统版待实现 \\
+        Boot ROM（取指） & 0x00010000--0x00010FFF & 4 KiB，固化在位流中，复位入口 0x10000 \\
+        系统指令区（取指） & 0x00000000--0x00003FFF & TinyOS Live 使用 16 KiB，兼容 RV01 的 8 KiB 镜像 \\
+        独立应用区（取指） & 0x00004000--0x00004FFF & 4 KiB，运行时经 AP01 在线加载 \\
+        数据 RAM（DMEM） & 0x00000000--0x00003FFF & 16 KiB：低区存放 Boot 常量、镜像快照与工作区，高区存放系统数据及 5 个 1 KiB 栈 \\
+        系统/应用 IMEM 写窗 & 0x10000000--0x10003FFF / 0x10004000--0x10004FFF & 只写窗口；取指与写入互斥，Boot 交接后系统写窗锁定 \\
+        MMIO & 0x40000010--0x40000023；0x40000024 & UART收发/FIFO/状态/控制、\codebox{BOOT\_CTRL} 与应用区加载/执行模式 \\
         \bottomrule
     \end{tabular}
 \end{table}
+
+\subsubsection{软件与调度}
+内核运行在 M 态，采用协作式轮转调度，共 4 个任务槽：PID 0 固定为 Shell，PID 1--3 分配给 blink、sort、rider、prime、bench 或在线加载的 app。每个任务拥有独立 1 KiB 栈，栈底保留 16 字节哨兵，并随时为陷阱帧预留 128 字节；另设内核/调度栈 1 KiB。任务通过 \codebox{ecall} 进入内核，内核在任务栈上保存 128 字节陷阱帧，处理系统调用后用 \codebox{mret} 恢复选中的任务；系统调用包括 \codebox{EXIT}、\codebox{PUTC}、\codebox{GETC}、\codebox{LED}、\codebox{SWITCH}、\codebox{CYCLE}、\codebox{YIELD}、\codebox{SLEEP\_MS}、\codebox{GETPID}、\codebox{SEG}、\codebox{INSTRET}、\codebox{BUTTON}、\codebox{SPAWN}、\codebox{KILL}、\codebox{TASKINFO} 和 \codebox{REBOOT} 等。任务状态包括 FREE、READY、RUNNING、SLEEP、WAIT\_RX 和 WAIT\_TX；LED、SEG 与后台计算等资源按掩码分配，冲突时返回 EBUSY。该方案不使用中断，也不提供抢占式时间片、U 态或内存隔离；长期不让出的任务会拖延其他任务，可用 BTNC 复位。
+
+Shell 支持 \codebox{help}、\codebox{info}、\codebox{ps}、\codebox{fib}、\codebox{prime}、\codebox{sort}、\codebox{matmul}、\codebox{kill}、\codebox{restart}、\codebox{led}、\codebox{sw}、\codebox{bench}、\codebox{time}、\codebox{gpio}、\codebox{run blink/sort/rider/prime}、\codebox{apps}、\codebox{appinfo}、\codebox{reboot} 等命令。TinyOS Live 进一步支持在线加载电脑编译的 C 程序：主机用 RISC-V GCC 编译并封装为 AP01 应用包（16 字节小端头，含魔数、代码/数据长度和 CRC32；代码上限 4 KiB，数据上限 2 KiB，整包最大 6160 字节），在 Shell 中输入 \codebox{load <file path>} 上传到 4 KiB 应用区，再以 \codebox{run app} 作为任务在 PC=0x4000 启动，\codebox{main} 的返回值经 \codebox{a0} 交回 Shell 打印；此外还支持本地路径 Tab 补全、交互式命令 \codebox{mm} （用于计算矩阵乘法）、\codebox{exit} 和 Ctrl+C/U/L 快捷方式等功能。
 
 \section{关键模块核心代码}
 
@@ -438,13 +440,35 @@ SoC 与板级模块如表~\ref{tab:soc_modules} 所示。
 \section{仿真与实验结果}
 
 \subsection{模块与整核仿真}
-\textit{（待补充：16 个测试台的通过情况、典型冒险/边界用例的波形截图与结论。）}
+\textit{（待补充：17 个测试台的通过情况、典型冒险/边界用例的波形截图与结论。）}
 
 \subsection{程序级回归与差分比对}
 \textit{（待补充：rv32ui/rv32um、本地程序、随机依赖与 Spike DiffTest 的结果汇总表。）}
 
-\subsection{板上验证}
-\textit{（待补充：Basys3 上电、拨码排序演示与按键、LED、数码管现象记录。）}
+\subsection{板上验证}\label{sec:live_board}
+
+2026 年 12 月 26 日，通过 JTAG 将 50 MHz 的 RV32IM 版本配置到 Basys3，启用 CSR、完整前递和 2 位动态预测。TinyOS Live v1.2 的系统帧 CRC32 为 \codebox{6A8C88EF}，系统指令占用 13,996 B，静态数据占用 3,008 B。55 项主机测试通过。板端拒绝错误魔数、非法长度、不完整帧和错误 CRC，随后首次接收正确帧即返回 ACK。
+
+Shell、blink、sort 与在线应用 wait.c 同时运行时，两次任务快照之间应用的主动让出次数由 1,887 增至 51,075，两个后台任务的调度计数也均增加。满槽时新建任务返回 ENOSPC。加载出错和接收超时后均能重新运行应用。通过 \codebox{arithmetic.c} 计算 $12345\times37+\lfloor 12345/37\rfloor+(12345\bmod 37)$ 得到 457122，其反汇编包含 \codebox{mul}、\codebox{div} 和 \codebox{rem}。
+
+在同一份位流上，分别下载原固件（CRC32 为 \codebox{A39DB6B7}）和改用直接乘法的固件。两者均启用 M 扩展和动态预测，仅运行 Shell。各输入预热一次，再取 9 次测量的中位数。专用路径在打印前结束计时，通用路径的计数还包含输入解析和结果输出。新版另通过 60 组随机有符号矩阵比对，乘加结果按低 32 位核对。
+
+\begin{table}[H]
+    \centering
+    \caption{同一 RV32IM 位流下矩阵乘法的实测周期数}
+    \begin{tabular}{lrrr}
+        \toprule
+        输入与执行路径 & 移位加法 & 硬件乘法 & 周期减少 \\
+        \midrule
+        默认 $2\times2$，专用 & 783 & 523 & 33.2\% \\
+        同一 $2\times2$，通用 & 8722 & 8391 & 3.8\% \\
+        $2\times3$ 乘 $3\times2$，含负数 & 12740 & 12223 & 4.1\% \\
+        长度为 8 的点积，第二向量为负 & 9234 & 5904 & 36.1\% \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+复测输入见 \codebox{docs/BoardResults.md}，串口日志存于 \codebox{docs/evidence/}。
 
 \noindent 结果汇总表暂按下表格式填写：
 
@@ -454,15 +478,15 @@ SoC 与板级模块如表~\ref{tab:soc_modules} 所示。
         \toprule
         测试类别 & 覆盖内容 / 配置 & 结果 & 证据/备注 \\
         \midrule
-        模块与整核测试台 & 16 个测试台、四种整核配置 & 待填 & 待填 \\
+        模块与整核测试台 & 17 个测试台、四种整核配置 & 待填 & 待填 \\
         程序级回归 & rv32ui、rv32um、本地程序、随机依赖 & 待填 & 待填 \\
         DiffTest & rv32ui、rv32um、smoke 与 Spike 比对 & 待填 & 待填 \\
-        板上验证 & 50 MHz 排序演示 & 待填 & 待填 \\
+        板上验证 & 50 MHz TinyOS Live v1.2 & 通过 & 串口回读 \\
         \bottomrule
     \end{tabular}
 \end{table}
 
-% TODO: 仿真验证（16 个测试台、rv32ui/rv32um、本地程序、随机依赖、DiffTest）
+% TODO: 仿真验证（17 个测试台、rv32ui/rv32um、本地程序、随机依赖、DiffTest）
 % 与 Basys3 上板验证结果。
 
 \section{测试用程序及程序输入流程}
@@ -512,14 +536,23 @@ python3 scripts/build_program.py tests/c/data.c   # 生成 ELF 及双镜像
 python3 scripts/build_program.py demo             # 生成板级演示镜像
 python3 scripts/run_isa.py --program-expected 42  # 运行 data 并检查返回值
 python3 scripts/run_isa.py                        # 程序级自动回归
-python3 scripts/run_sim.py                        # 16 个模块/整核测试台
+python3 scripts/run_sim.py                        # 17 个模块/整核测试台
 \end{lstlisting}
 
 \noindent 仓库中的测试程序包括：\codebox{tests/asm/demo.S} （拨码开关经 LED 显示，高字节与低字节之和送数码管，循环运行并补齐到 2048 字）、\codebox{smoke.S} （ALU 与访存签名）、\codebox{hazards.S} （流水线冒险定向程序）、\codebox{tests/c/data.c} （C 数据初始化与 MMIO 检查，返回 42）以及 \codebox{sort\_demo.c} （板级排序演示）。程序级回归脚本 \codebox{scripts/run\_isa.py} 将上游 \codebox{riscv-tests} 的 RV32I/RV32M 用例适配到本项目的 EBREAK 停机协议，并包含本地定向程序与随机依赖测试；脚本按用例单独启动仿真，核对 EBREAK 前写回的 \codebox{a0} 与存储签名，并记录通过、失败、超时或跳过状态（跳过项附原因）。另提供 \codebox{scripts/difftest.py} 与 Spike 参考模型的比对入口，用于逐条核对退休 PC、GPR 写回与存储访问序列。
 
-\subsection{规划中的系统构建与下载流程（设计阶段）}
+\subsection{Boot、TinyOS 与在线应用的构建与下载流程}
 
-系统扩展版不沿用裸机 \codebox{tests/asm/start.S} 中 main 返回后执行 EBREAK 的流程，而将 Boot 与内核/应用分别链接：Boot 入口为 0x10000，指令不超过 4 KiB，只读常量放在低 DMEM 的前 4 KiB，可写变量与栈共用 0x1000--0x1FFF、栈顶为 0x2000；系统镜像入口为 0，指令不超过 8 KiB，静态数据从 0x2000 开始且结束地址不大于 0x2C00。规划中的 \codebox{build\_system.py} 将分别产出 \codebox{boot\_rom.hex}/\codebox{boot\_dmem.hex} 以及 \codebox{tinyos.elf}/\codebox{imem.hex}/\codebox{dmem.hex}；\codebox{download.py} 通过串口发送 RV01 帧。上述脚本与固件目前尚未加入基线，具体约定以仓库中的系统设计文档为准。
+TinyOS 相关程序分三种入口，命令均在仓库根目录执行（需要 RISC-V 裸机 GCC 与 Python，下载端另需 pySerial）：
+
+\begin{enumerate}
+    \item \textbf{Boot 与系统镜像}。\sloppy \codebox{python3 scripts/build\_system.py} 生成 Boot 和 TinyOS Live。Boot 独立链接（入口 0x10000、指令不超过 4 KiB、只读常量位于低 DMEM 前 4 KiB、可写变量与栈共用 0x1000--0x1FFF、栈顶 0x2000），输出 \codebox{build/boot/boot\_rom.hex} （1024 字）与 \codebox{boot\_dmem.hex} （4096 字）；系统镜像入口为 0，TinyOS Live 使用 16 KiB 系统指令区与 8 KiB 数据段，经 RV02 帧（共 24592 B）下载。从关闭 M 扩展的配置升级时须重新生成位流并通过 JTAG 配置 FPGA。已有配套位流且只改软件时可使用 \codebox{build\_system.py --system-only}，在旧系统执行 \codebox{reboot} 后重新下载即可。
+    \item \textbf{在线 C 应用}。\sloppy 在增强终端执行 \codebox{load software/live/sum.c}，电脑调用 \codebox{scripts/build\_app.py} 编译并上传 AP01 包。编译参数为 \codebox{-march=rv32im} 和 \codebox{-mabi=ilp32}，入口为地址 0x4000 处的 \codebox{main}。收到 \codebox{APP OK} 后输入 \codebox{run app}，终端打印返回值。硬件乘除法示例见同目录下的 \codebox{arithmetic.c}。
+    \item \textbf{独立裸机镜像}。\sloppy \codebox{python3 scripts/build\_rider.py} 生成 \codebox{build/rider/rider.elf}；在 Shell 执行 \codebox{reboot}，看到 Boot 的 \codebox{READY} 后通过 \codebox{uart.cmd COMx rider} 或 \codebox{download.py} 以 RV01 帧（16400 B）下载，可运行裸机 Rider。
+\end{enumerate}
+
+\begingroup\sloppy
+Boot、TinyOS 与独立 Rider 共用 \codebox{-march=rv32im\_zicsr}、\codebox{-mabi=ilp32}、\codebox{-ffreestanding}、\codebox{-Os}、\codebox{-flto}、\codebox{-msmall-data-limit=0}、\codebox{-nostdlib}、\codebox{-nostartfiles} 等选项，TinyOS 另用 \codebox{-mrelax -Wl,--relax}，Boot 与裸机 Rider 使用 \codebox{-mno-relax -Wl,--no-relax}；各目标分别输出链接映射与反汇编并检查栈使用。首次上板需在 Vivado 中生成 UART 位流，再用 \codebox{program\_uart.tcl} 通过 JTAG 配置；UART 使用 115200 8N1，主机可选用 \codebox{scripts/download.py}、\codebox{scripts/shell\_terminal.py} 或 Windows 的 \codebox{uart.cmd} 连接。\codebox{scripts/compile\_local.py} 负责在电脑端编译 C 文件，\codebox{scripts/check\_board.py} 与 \codebox{scripts/check\_live.py} 用于实板自动验收。\par\endgroup
 
 \section{时序与性能参数}
 
@@ -552,13 +585,107 @@ python3 scripts/run_sim.py                        # 16 个模块/整核测试台
 
 为缩短访存相关的组合路径，设计在 EX 阶段设置 Load/Store 专用地址加法器 \codebox{lsu\_addr\_sum = rs1\_fwd + ex\_imm}，与通用 ALU 并行，Load 地址和对齐检查直接使用该加法器的结果；同时将 SoC 的读、写地址译码分离：Store 写译码使用 EX/MEM 寄存器直接输出的地址 \codebox{dmem\_st\_addr}，读地址 \codebox{dmem\_addr} 仅用于锁存一拍后的读数据源选择。这些设计措施减少了关键路径上的选择与译码级数，是当前 50 MHz 配置实现时序收敛的基础。
 
-后续功能改动、程序镜像变更与最终交付统一以 50 MHz \codebox{basys3\_top} 作为已验证的时序基线；每次改动 RTL、约束或固化在位流内的镜像后都需要重新实现并确认 WNS、WHS 为正。更详细的实现记录见仓库文档 \codebox{docs/Timing.md}。更高工作频率的探索留待后续工作，本报告不将其作为已完成结果；系统扩展版（启用 CSR、UART 等）也需在实现后独立验证时序。
+TinyOS 全功能位流在 50 MHz 下的实现结果如表\ref{tab:tinyos_full_timing}所示。综合与实现使用 Vivado 2019.1，目标器件为 Basys3 的 xc7a35tcpg236-1。
 
-\noindent 除时序与资源外，CPU 还实现了 \codebox{mcycle}/\codebox{minstret} 计数器，可用于统计周期数、退休指令数、CPI、分支预测准确率与分类停顿周期；当前已完成时序与资源数据，完整的基准程序性能对比实验数据将在后续补充。
+\begin{table}[H]
+    \centering
+    \caption{TinyOS 全功能 50 MHz 实现结果}
+    \label{tab:tinyos_full_timing}
+    \vspace{0.4em}
+    \begin{tabular}{p{3.2cm}p{10.2cm}}
+        \toprule
+        指标 & 数值 \\
+        \midrule
+        配置 & TinyOS/UART、前递开启、BPU=2、M=1、CSR=1；Boot 与 TinyOS 按 RV32IM\_Zicsr 编译 \\
+        时钟频率 & 50 MHz \\
+        WNS / TNS & $+0.897$ ns / 0 \\
+        建立时间违例端点 / 总端点 & 0 / 18922 \\
+        WHS / THS & $+0.011$ ns / 0 \\
+        保持时间违例端点 / 总端点 & 0 / 18922 \\
+        WPWS & $+3.000$ ns \\
+        DRC & 0 Errors，18 Warnings（均为 DSP 流水线建议） \\
+        LUT / FF & 5290 / 6280 \\
+        BRAM / DSP & 10 / 8 \\
+        最差建立路径 & \codebox{mem\_wb\_rd\_reg[4]/C} $\rightarrow$ \codebox{g\_boot.u\_rom/rdata\_reg/ENARDEN}，数据路径 18.596 ns \\
+        最差保持路径 & \codebox{if\_id\_pred\_next\_pc\_reg[31]/C} $\rightarrow$ \codebox{id\_ex\_pred\_next\_pc\_reg[31]/D}，数据路径 0.284 ns \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+
+
+为说明 BPU、M 和 CSR 带来的时序与资源代价，汇总在 50 MHz 下不同配置的实现结果如表\ref{tab:cfg_compare}所示。各行来自不同的程序镜像与构建，不能把数值差直接当作单项功能的精确开销。
+
+\begin{table}[H]
+    \centering
+    \caption{50 MHz 下不同配置的时序与资源对比}
+    \label{tab:cfg_compare}
+    \vspace{0.4em}
+    \begin{tabular}{@{}l c c c c c@{}}
+        \toprule
+        配置 & \begin{tabular}[c]{@{}c@{}}参数\\（BPU/M/CSR）\end{tabular} & \begin{tabular}[c]{@{}c@{}}WNS / WHS\\（ns）\end{tabular} & LUT / FF & BRAM / DSP & 检查端点 \\
+        \midrule
+        排序演示      & BPU0/M0/CSR0 & +4.038 / +0.049 & 1869 / 1767 & 6 / 0  & 4874  \\
+        TinyOS 课程版 & BPU0/M0/CSR1 & +1.443 / +0.032 & 2558 / 2198 & 7 / 0  & 6273  \\
+        TinyOS Live   & BPU0/M0/CSR1 & +1.642 / +0.035 & 2590 / 2201 & 10 / 0 & 6392  \\
+        TinyOS 全功能 & BPU2/M1/CSR1 & +0.897 / +0.011 & 5290 / 6280 & 10 / 8 & 18922 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\noindent 可以看到，TinyOS 全功能配置的 LUT 比 TinyOS Live 增加约一倍，WNS 余量由 $+1.642$ ns 降到 $+0.897$ ns，并引入 8 个 DSP；各组在 50 MHz 约束下均满足时序。
+
+\subsection{分支预测与基准程序性能对比}
+
+为评估 BPU 的收益，编写并使用了 \codebox{bench\_dep.c}、\codebox{bench\_branch.c}、\codebox{bench\_mem.c}、\codebox{bench\_mix.c} 四个程序做对照。数据取自性能验证快照，配置为 50 MHz、\codebox{ENABLE\_FORWARDING=1}、\codebox{BPU\_MODE=0/2}、\codebox{M=0}、\codebox{CSR=0}；四个程序在两种配置下结果一致，且 BPU=2 下完成了 XSim 完整回归（60 通过、2 跳过）。
+
+\begin{table}[H]
+    \centering
+    \caption{BPU=0 与 BPU=2 的微架构性能对比（50 MHz，M=0、CSR=0）}
+    \label{tab:bpu_perf}
+    \vspace{0.4em}
+    \footnotesize
+    \begin{tabular}{llrrrrrr}
+        \toprule
+        程序 & 配置 & cycles & retired & CPI & 预测准确率 & redirects & 周期减少 \\
+        \midrule
+        \codebox{bench\_dep} & Baseline & 3341 & 2728 & 1.2247 & 0.98\% & 303 & -- \\
+        \codebox{bench\_dep} & BPU=2 & 2747 & 2728 & 1.0070 & 98.04\% & 6 & 17.8\% \\
+        \codebox{bench\_branch} & Baseline & 4331 & 3477 & 1.2456 & 51.71\% & 423 & -- \\
+        \codebox{bench\_branch} & BPU=2 & 3799 & 3477 & 1.0926 & 82.08\% & 157 & 12.3\% \\
+        \codebox{bench\_mem} & Baseline & 7979 & 6431 & 1.2407 & 25.32\% & 770 & -- \\
+        \codebox{bench\_mem} & BPU=2 & 6455 & 6431 & 1.0037 & 99.22\% & 8 & 19.1\% \\
+        \codebox{bench\_mix} & Baseline & 12198 & 9521 & 1.2812 & 46.43\% & 1335 & -- \\
+        \codebox{bench\_mix} & BPU=2 & 9678 & 9521 & 1.0165 & 96.99\% & 75 & 20.7\% \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+四种程序的退休指令数完全相同，周期差异来自控制流预测与重定向，原因在于BPU=2 使 CPI 由约 1.22--1.28 降到约 1.00--1.09，重定向次数明显减少。其中 \codebox{bench\_branch} 受数据相关分支影响，预测准确率为 82.08\%，低于其余三类程序（96.99\%--99.22\%）。上述性能快照对应的独立实现（\codebox{bench\_mix}）中，BPU=2 相对 BPU=0 的 LUT 由 1858 增至 3747、FF 由 1768 增至 5648，WNS 由 $+4.800$ ns 降至 $+2.362$ ns（BRAM 6、DSP 0）。
+
+TinyOS 系统调用与任务切换开销的基准数据如下表所示（课程版，Basys3 50 MHz，每项 5 轮，N=64；\codebox{switch} 按单次交接计，K=2N=128；\codebox{memory} 为每字一次写加一次读）。
+
+\begin{table}[H]
+    \centering
+    \caption{TinyOS 课程版四项系统基准（M=0、BPU=0）}
+    \label{tab:tinyos_bench}
+    \vspace{0.4em}
+    \begin{tabular}{lrrrrrr}
+        \toprule
+        命令 & K & C（周期） & I（退休） & C$_0$ & 周期/次 & $\mu$s/次 \\
+        \midrule
+        \codebox{bench sort} & 64 & 9066 & 6484 & 290 & 141.66 & 2.833 \\
+        \codebox{bench syscall} & 64 & 30250 & 20692 & 290 & 472.66 & 9.453 \\
+        \codebox{bench switch} & 128 & 85482 & 59412 & 290 & 667.83 & 13.357 \\
+        \codebox{bench memory} & 64 & 1001 & 727 & 545 & 15.64 & 0.313 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
 
 \section{系统功能说明（待修改）}
 
-\noindent 以下说明现有裸机演示系统的功能；UART 引导与协作式多任务系统属于设计阶段扩展（见第 3.5 节），当前可运行的 bitstream 尚未包含该系统。
+现有系统提供两种运行形态：一是裸机固定镜像（默认求和演示和双镜像排序演示），二是通过 UART 引导的 TinyOS 协作式多任务系统（课程版与 TinyOS Live）。两者共用同一颗 CPU 核心和拨码、按键、LED、数码管接口；TinyOS 另启用 UART、Boot ROM、可写 IMEM 窗口及串口 Shell。下面先列通用输入输出，再说明 TinyOS 串口系统功能。
 
 \subsection{输入方式}
 
@@ -566,7 +693,8 @@ python3 scripts/run_sim.py                        # 16 个模块/整核测试台
     \item \textbf{时钟 clk}：板载 100 MHz 晶振输入；\codebox{basys3\_top} 内使用 \codebox{MMCME2\_BASE} 产生 50 MHz 系统时钟，CPU、RAM 与外设使用同一系统时钟；
     \item \textbf{复位 rst（BTNC）}：高有效，经两级同步后转换为 CPU 内部低有效同步复位 \codebox{rst\_n}；MMCM 未锁定期间保持复位；
     \item \textbf{拨码开关 SW[15:0]}：输入 4 位十六进制数（SW[15:12] 为最高位），同时将原值送 LED 显示；
-    \item \textbf{按键 BTN[3:0]}：高有效，经两级同步和消抖后供程序读取；演示程序中 BTN0（上键）切换是否排序，BTN2（左键）选择升序，BTN3（右键）选择降序，BTN1（下键）保留未用。
+    \item \textbf{按键 BTN[3:0]}：高有效，经两级同步和消抖后供程序读取；演示程序中 BTN0（上键）切换是否排序，BTN2（左键）选择升序，BTN3（右键）选择降序，BTN1（下键）保留未用；
+    \item \textbf{串口 UART RX（B18）}：TinyOS 控制台输入，115200-8N1、无流控，经两级同步、接收状态机与 16 字节 FIFO 进入 \codebox{UART\_RXDATA}。
 \end{itemize}
 
 \subsection{输出方式}
@@ -574,20 +702,30 @@ python3 scripts/run_sim.py                        # 16 个模块/整核测试台
 \begin{itemize}
     \item \textbf{LED[15:0]}：由 MMIO 的 LED 寄存器低 16 位驱动；演示程序中始终显示拨码开关原值；
     \item \textbf{数码管 seg[6:0]、位选 an[3:0]}：由 MMIO 的 SEG 寄存器低 16 位驱动，按四位十六进制显示；\codebox{seg\_scan} 采用动态扫描，\codebox{dp} 固定为关闭状态；演示程序中显示排序结果或开关原值；
+    \item \textbf{串口 UART TX}：TinyOS 终端输出，经 16 字节发送 FIFO 与发送状态机输出，115200-8N1；
     \item \textbf{调试信号}：\codebox{halt}、\codebox{halt\_reason}、\codebox{halt\_pc}、\codebox{debug\_wb\_*} 与 \codebox{debug\_trap\_*} 仅用于仿真和验证，不占用板上引脚。
 \end{itemize}
 
-\noindent 板级默认演示程序运行在循环中：读取拨码开关并将原值写入 LED，按上键切换“原值 / 排序结果”显示，按左键或右键选择升序或降序，四位开关数值被拆成四个十六进制数字进行冒泡排序后写入 SEG。所有运算和排序均由 CPU 执行普通 Load/Store 指令完成，外设只负责存储与显示。仓库另提供默认 \codebox{prog.hex} 演示镜像（拨码原值送 LED，高低字节之和送数码管）用于 \codebox{tb\_soc} 验证。
+板级默认演示程序运行在循环中：读取拨码开关并将原值写入 LED，按上键切换“原值 / 排序结果”显示，按左键或右键选择升序或降序，四位开关数值被拆成四个十六进制数字进行冒泡排序后写入 SEG。所有运算和排序均由 CPU 执行普通 Load/Store 指令完成，外设只负责存储与显示。仓库另提供默认 \codebox{prog.hex} 演示镜像（拨码原值送 LED，高低字节之和送数码管）用于 \codebox{tb\_soc} 验证。
+
+\subsection{TinyOS 串口系统与在线应用}
+
+\begin{itemize}
+    \item \textbf{引导与下载}：FPGA 配置后 CPU 先从固化的 Boot ROM（复位入口 0x10000）执行接收程序。主机通过 \codebox{scripts/download.py} 或 Windows 的 \codebox{uart.cmd} 发送 RV01/RV02 整机镜像，Boot 校验后锁定指令写窗口并跳转到地址 0 启动 TinyOS（或 RV01 的裸机 Rider）。在 TinyOS 提示符输入 \codebox{reboot} 可在排空串口后回到 Boot，换装另一份镜像，无需重新综合硬件。
+    \item \textbf{Shell 命令与任务}：Shell 提供 \codebox{help}、\codebox{info}、\codebox{ps}、\codebox{run}、\codebox{kill}、\codebox{restart}、\codebox{sw}、\codebox{led}、\codebox{gpio}、\codebox{bench}、\codebox{time}、\codebox{apps}、\codebox{appinfo}、\codebox{uptime}、\codebox{version}、\codebox{reboot} 等命令，并支持前台 \codebox{fib}、\codebox{prime}、\codebox{sort}、\codebox{matmul} 等计算。四个任务槽中 PID 0 为 Shell，其余槽可运行 blink（LED 闪烁）、sort（拨码排序并写 SEG）、rider（同时控制 LED 与数码管）、prime（后台素数统计，完成后异步通知 Shell）或 bench（sort/syscall/switch/memory 基准）。LED、SEG 和后台计算资源按掩码互斥，冲突时返回 EBUSY；\codebox{kill} 与 \codebox{restart} 支持 PID 或任务名，PID 0 受保护。
+    \item \textbf{TinyOS Live 在线加载 C 应用}：电脑端增强终端 \codebox{scripts/shell\_terminal.py} （由 \codebox{uart.cmd} 启动）提供行编辑、历史、Tab 补全、路径上传和 \codebox{top} 等本机功能。在空提示符输入 \codebox{load <file path>} 时，主机先在本地用 RISC-V GCC 编译并在校验后封装为 AP01 应用包，再按 AP01 流程上传；Shell 将代码写入 4 KiB 独立应用区并回复 \codebox{APP OK}，随后 \codebox{run app} 以任务方式在 PC=0x4000 启动该应用，\codebox{main} 返回值经串口显示为 \codebox{[PID n] app = ...}。一个系统只有一个外部应用槽，可与 Shell、blink、sort 等同时运行；运行中的 app 拒绝覆盖或重复启动（EBUSY），终止后可重新加载。\codebox{software/live/} 提供 sum.c、state.c、switches.c、wait.c、triangular.c、dice.c、arithmetic.c 示例，程序调用 \codebox{req()} 读取外设/周期或主动 \codebox{yield()}、休眠。
+    \item \textbf{系统限制}：所有任务均运行在 M 态并共享地址空间；内核不使用中断，不提供抢占式调度、U 态、内存隔离、文件系统或动态分配。长循环任务需主动让出或休眠，否则会阻塞其他任务（可用 BTNC 复位后重新下载）；应用损坏或运行中刷新失败时需重新加载。TinyOS v1.2 的实板复测结果见第 \ref{sec:live_board} 节。
+\end{itemize}
 
 \section{实验总结（待修改）}
 
 \begin{enumerate}
     \item 完整实现了一个可综合、可上板的 32 位 RV32IM\_Zicsr 教学级五级流水线处理器及其最小 SoC，覆盖 RV32I 基础指令、RV32M 乘除扩展、Zicsr 子集与最小 M-Mode 系统指令，并提供拨码开关、按键、LED 和数码管的可视化展示接口。
     \item 数据冒险与控制冒险处理完整：实现了三类前递、寄存器堆同拍旁路、Load-Use 停顿与 Store 数据免停顿例外、单端口结构冲突气泡、静态/1 位/2 位动态分支预测、系统指令排空串行化以及多周期乘除握手；统一的停机机制保证故障指令及年轻指令无副作用。
-    \item 验证工作较为充分：16 个模块与整核测试台全部通过；程序级回归中，适配后的上游 RV32I/RV32M 用例 49 项通过、2 项按设计跳过，本地定向程序 3 项通过，8 组随机依赖测试通过，合计 60 项通过、2 项跳过；另实现了基于 Spike 的 DiffTest 比对脚本。所有在报告中声明的已实现指令均经过上述仿真测试验证后使用。
-    \item 时序与资源方面：在 MMCM 分频的 50 MHz \codebox{basys3\_top} 与双镜像排序演示配置下实现时序收敛，WNS 为 $+4.038$ ns、TNS 0、WHS $+0.049$ ns、DRC 0，资源为 1869 LUT、1767 FF、6 BRAM、0 DSP；时序结论对应明确的配置、顶层与程序镜像。
-    \item 在现有核心与裸机系统之外，已针对课程扩展完成串口引导与协作式多任务系统的设计规格（S1--S6：UART、Boot、系统调用、双任务、任务管理、Shell 与基准），并明确当前基线尚未集成验证；该扩展作为后续工作推进。
-    \item \textbf{不足与改进方向}：完整性能对比实验（四类基准程序的 Cycles/Retired、CPI、预测准确率与停顿分类）仍待补充；更高工作频率的探索以及课程系统扩展版（UART 引导与协作式多任务系统 S1--S6，设计阶段）尚未实现或验证，需在后续按计划推进；按设计边界不支持 FENCE.I、非对齐访存异常恢复及压缩/原子/浮点等扩展，后续如需完整合规可进一步实现。
+    \item 验证工作较为充分：17 个模块与整核测试台通过（含新增 UART 测试台）；程序级回归中，适配后的上游 RV32I/RV32M 用例 49 项通过、2 项按设计跳过，本地定向程序 3 项通过，8 组随机依赖测试通过，合计 60 项通过、2 项跳过；另提供基于 Spike 的 DiffTest 比对脚本。BPU 0/2 的四项基准和 BPU=2 下的 XSim 完整回归（60 通过、2 跳过）也已完成。TinyOS 早期 Live 版本的主机端 29 项测试、内核 4 项专项测试和引脚级全系统仿真（337,270,668 周期、12,016 次陷入/返回）通过，实板完成坏帧 NAK/重传、四任务并发、在线应用加载与异常恢复等验证。所有在报告中声明的已实现指令均经过仿真测试验证后使用。
+    \item 时序与资源方面：在 50 MHz \codebox{basys3\_top} 下，排序演示配置（BPU0/M0/CSR0）实现 WNS $+4.038$ ns、WHS $+0.049$ ns，资源为 1869 LUT、1767 FF、6 BRAM、0 DSP；TinyOS 全功能配置（BPU2/M1/CSR1，Boot 与 TinyOS 按 RV32IM\_Zicsr 编译）实现 WNS $+0.897$ ns、WHS $+0.011$ ns，18,922 个检查端点均无违例，资源为 5290 LUT、6280 FF、10 BRAM、8 DSP，DRC 0 错误（18 条 DSP 流水线 Warning）。
+    \item 在原有核心与裸机系统之外，完成了 TinyOS 串口引导与协作式多任务系统：4 KiB Boot ROM 与 UART 下载（RV01/RV02 帧、CRC32 校验与失败重传）、16 KiB 指令区与 4 KiB 独立在线应用区及写锁、四槽协作式内核与 15 类系统调用、Shell、内置任务（blink、sort、rider、prime、benchmark）以及 TinyOS Live 在线加载电脑编译的 C 应用；在 Basys3 50 MHz 上完成四任务并发、在线换程序和多项异常恢复实测。进一步地，Boot、TinyOS 与在线应用已按 RV32IM\_Zicsr / RV32IM 重新编译，本次 GCC 13.2.0 构建的 Boot 与 TinyOS 反汇编中分别有 1 条和 8 条 \codebox{mul} 指令。
+    \item \textbf{不足与改进方向}：更高工作频率的探索留待后续工作；系统扩展暂不包含中断、抢占式调度、U 态与内存隔离；按设计边界不支持 FENCE.I、非对齐访存异常恢复及压缩/原子/浮点等扩展。
 \end{enumerate}
 
 \section{心得体会（待填写）}

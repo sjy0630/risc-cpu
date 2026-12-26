@@ -1,7 +1,7 @@
 # TinyOS 更新日志
 
 本文件记录 TinyOS 串口操作系统的版本更新，版本号对应板端 `version` 命令的输出。TinyOS Live 沿用 RV02 Boot
-协议和 AP01 应用包格式；v1.2 未改动 RTL 或位流。TinyOS Live 之前的课程版（RV01）作为前身一并列出。
+协议。v1.4 的按名启动使用 AP03，手动装载支持 AP01 和 AP02。12 月 26 日的 v1.2 启用了硬件乘除和动态预测，升级时需更新位流。TinyOS Live 之前的课程版（RV01）作为前身一并列出。
 
 历史版本的详细实现与实测依据见 [Shell.md](Shell.md)、[LiveC.md](LiveC.md)、[System.md](System.md)、
 [BoardResults.md](BoardResults.md) 和 [UartBoot.md](UartBoot.md)。
@@ -10,14 +10,38 @@
 
 | 版本 | 时间 | 代码 | 摘要 |
 | --- | --- | --- | --- |
-| **v1.2** | 2026-12-25 | 当前工作区（基于 `796df8a`） | `load 路径` + 路径补全、交互式 `mm`、任意维含负数 `matmul`、`exit`、Ctrl+C/U/L（Ctrl+L 清屏）、`help` 排版；沿用 RV02/AP01、不改位流 |
+| **v1.4** | 2026-12-26 | 基于 v1.3 | 电脑端应用目录、编译缓存、AP03 三分区、前后台独立任务和标准输出 |
+| **v1.3** | 2026-12-26 | 基于 `e09dd9f` | 统一任务注册、设备、事件与矩阵计时，AP02 命名应用，四槽协作调度保持不变。 |
+| **v1.2** | 2026-12-26 | `dd357dc` 及矩阵优化 | 串口位流启用 M 扩展与 BPU=2，矩阵改用硬件 MUL。[实板复测](BoardResults.md#live-v12) |
+| v1.2 初版 | 2026-12-25 | `7efbab4` | `load 路径` + 路径补全、交互式 `mm`、任意维含负数 `matmul`、`exit`、Ctrl+C/U/L（Ctrl+L 清屏）、`help` 排版；沿用 RV02/AP01、不改位流 |
 | **v1.1** | 2026-12-23 | `796df8a` | 电脑端行编辑/历史/补全/`top`；板端新增按名称管理任务、`time`、`appinfo`、`apps`、`gpio`、`uptime`、`version`、`restart`、`echo` 等；实板记录 CRC `2687DF4A` |
 | **v1.0**（TinyOS Live 初版） | 2026-12-23 | `51f2e75`（合并 `f914030`） | 独立 4 KiB 应用区、AP01 在线加载、`load` / `run app`、数据快照与异步返回、主机工具与 5 个示例；实板记录 CRC `B62E68B0` |
 | **课程版 TinyOS**（RV01，前身） | 2026-12-22 | `6a0a307`、`07eb0d5`、`722fc71` | UART 引导（RV01）、协作式四槽内核、Shell 与内置任务、Rider、后台 prime 与四任务实板验证；系统 CRC `83F713EB` |
 
 > `version` 命令和 v1.x 命名始于 `796df8a`；之前的 Live 初版在本文档中回溯记为 v1.0。
 
-## v1.2（2026-12-25，当前工作区）
+## v1.4 · 程序与系统分离（2026-12-26）
+
+- `fib`、`sort`、`matmul`、`prime` 移到 [software/programs](../software/programs)。增强终端按名称查找，使用与板端空闲分区匹配的程序包。新程序可使用 `main(argc, argv)` 及 [tinyos.h](../software/include/tinyos.h) 的字符、整数和格式化输出。
+- `NAME args` 前台执行，`NAME args &` 或 `run NAME args` 后台执行。两种方式均占一个 PID。`time NAME args` 测量前台运行，不含编译和上传。`run sort` 继续作为 `run swsort` 的别名。
+- 保留四个 1 KiB 任务栈和协作式调度，最多三个不同的在线程序。AP03 按 2/1/1 KiB 分开链接代码、工作数据及快照。加载期间暂停其他在线任务，结束后恢复。旧格式可使用整个程序区。
+- 仅更新软件，已有匹配的 RV32IM Live 位流可直接更新系统和电脑端工具。[验证记录](SystemValidation.md)区分仿真与历史板测。
+
+## v1.3 · 任务与应用管理（2026-12-26）
+
+- [注册表](../software/kernel/registry.c)保存入口、名称、参数、设备和任务标志。`WAIT_EVENT` 统一收输入、退出和消息，`GETC` 只读字节。`ACQUIRE`、`RELEASE` 和 `OWNER` 管理 LED 与 SEG。骰子通过 `NOTIFY` 交给 Shell 打印。
+- [AP02](LiveC.md#protocol) 支持按名运行、停止和重启。首个完整指令字写入前失败可保留旧程序，覆盖后失败须重新加载。编译检查 880 B 栈预算，无法静态保证所有调用路径。
+- 板端拆分 Shell，精简帮助，保留拼写提示。`run swsort` 取代拨码任务的旧名称，`run sort` 仍兼容。终端处理本地动作排队、程序名补全、矩阵压缩和 255 字符预判。
+- 各种 `matmul` 输入共用逐行计时区间。`Compute` 计入访问和乘加，排除输出。`time matmul` 另报含输出与调度的 `Time`。
+- [构建与回归记录](evidence/tinyos-v13-sim.txt)来自交叉编译和 RTL 仿真。保持 4 个任务槽、单外部应用区和协作调度，本版没有改 RTL，也没有新增实板数据。
+
+## v1.2 · RV32IM 位流与矩阵优化（2026-12-26）
+
+- `UART_BOOT` 下启用 RV32M 和 64 项 BTB + 2 位 BHT。Boot、系统及独立 Rider 使用 RV32IM + Zicsr，在线应用使用 RV32IM。固定裸机默认配置不变。旧位流须按[首次部署](LiveC.md#deploy)升级。
+- 专用及通用矩阵乘法均直接相乘，按低 32 位累加。支持 `time matmul M K N A B` 的 7 个词和最长 255 字符输入。新增 `arithmetic.c` 实测整数乘除及取余。
+- 55 项主机测试及两套串口验收通过。相同位流下，默认 2×2 的中位周期数由 783 降至 523。其他输入及计时口径见[对照记录](BoardResults.md#live-v12)。
+
+## v1.2 初版（2026-12-25，历史配置）
 
 ### 新增
 
@@ -62,14 +86,13 @@
   协作式内核，不存在抢占式信号机制。后台任务停止用 `kill 名称/PID`。
 - 在 `uart.cmd` 项目终端中 `Ctrl+C/U/L` 由电脑端编辑器处理；用普通串口工具直连板子时，板端 Shell 也实现了
   这三个按键（`Ctrl+L` 清屏依赖终端支持 ANSI 序列）。
-- `mm` 的最终命令受 255 字符限制：连续数字格式在 N≤11 时仍可放入一行；逗号整数列表因字符更多，可用维数
-  会更小。若矩阵过大，终端会在发送前报错并取消。
-- 矩阵元素按 32 位有符号整数计算（乘法用移位加法，避免 RV32I 触发 `__mulsi3`），结果按 C 的 32 位有符号
-  溢出规则回绕；非法参数个数、元素个数或字符返回 `EINVAL`。
+- `mm` 生成逗号分隔的整数列表，最终命令受 255 字符限制。直接输入 `matmul` 时可使用连续数字缩短命令。若矩阵过大，终端会在发送前报错并取消。
+- 矩阵元素按 32 位有符号整数计算（乘法用移位加法，避免 RV32I 触发 `__mulsi3`），旧实现的有符号累加可能溢出，
+  现版已改用无符号累加；非法参数个数、元素个数或字符返回 `EINVAL`。
 - 本版只改 `software/apps/shell.c` 等固件和电脑端脚本，不改 RTL/位流；板端新命令、按键和帮助文字需要重新
   编译 TinyOS 并经 UART 下载后生效，电脑端脚本改动立即生效。
 
-### 升级步骤
+### 初版升级步骤（仅适用于 `7efbab4` 及当时的旧位流）
 
 ```powershell
 python scripts/build_system.py --system-only

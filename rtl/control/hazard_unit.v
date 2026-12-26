@@ -38,9 +38,7 @@ module hazard_unit #(
     output wire       flush_mem        // 清空 EX/MEM 寄存器（覆盖 stop_pending、M 等待与 ecall）
 );
 
-    // 本模块为纯组合逻辑：检测当前各级的依赖关系，决定下个时钟沿保持或清空哪些寄存器。
     // 只比较 ID 真正读取的源寄存器，避免把立即数字段误判为依赖。
-    // 指令有效性、写回使能及 rd != x0 的条件在下面的冒险判断中补齐。
     wire ex_rs1_match = id_uses_rs1 && (id_rs1 == ex_rd);
     wire ex_rs2_match = id_uses_rs2 && (id_rs2 == ex_rd);
     wire mem_rs1_match = id_uses_rs1 && (id_rs1 == mem_rd);
@@ -72,20 +70,13 @@ module hazard_unit #(
         (wb_valid && wb_is_sys_inst);
 
     // stall 保持原指令，flush 清空为无效气泡；流水寄存器内部应让 flush 优先于 stall。
-    // 以下按 Interface.md 从高到低匹配，6 位依次为：
-    // {冻结 PC, 冻结 IF/ID, 冻结 ID/EX, 清空 IF/ID, 清空 ID/EX, 清空 EX/MEM}。
-    // stop_pending：停止取指并清空前三级，较老 MEM 指令仍可流向 WB。
-    // ex_stop：冲刷年轻指令，但保留 EX->MEM 通路，让本条停机标记继续传递。
-    // 重定向：清除错误路径并允许 PC 跳转；ECALL 额外清空 EX/MEM，不作为普通指令退休。
-    // M 等待：保持前端与当前 EX 指令，向 MEM 插入气泡，避免未完成指令重复流入。
-    // 其他冒险：保持 PC、IF/ID，向 EX 插入气泡，让较老指令继续执行并解除依赖。
     // 复位由流水寄存器自行处理；ex_stop、ex_redirect_en、ex_md_wait 由上游有效事件门控。
     assign {stall_if, stall_id, stall_ex, flush_id, flush_ex, flush_mem} =
-        stop_pending   ? 6'b100111 :
-        ex_stop        ? 6'b100110 :
-        ex_redirect_en ? {5'b00011, (ex_valid && ex_is_ecall)} :
-        ex_md_wait     ? 6'b111001 :
-        (system_hazard || structural_hazard || data_hazard) ? 6'b110010 :
+        stop_pending   ? 6'b100111 :                                        // stop_pending：停止取指并清空前三级，较老 MEM 指令仍可流向 WB。
+        ex_stop        ? 6'b100110 :                                        // ex_stop：冲刷年轻指令，但保留 EX->MEM 通路，让本条停机标记继续传递。
+        ex_redirect_en ? {5'b00011, (ex_valid && ex_is_ecall)} :            // 重定向：清除错误路径并允许 PC 跳转；ECALL 额外清空 EX/MEM，不作为普通指令退休。
+        ex_md_wait     ? 6'b111001 :                                        // M 等待：保持前端与当前 EX 指令，向 MEM 插入气泡，避免未完成指令重复流入。
+        (system_hazard || structural_hazard || data_hazard) ? 6'b110010 :   // 其他冒险：保持 PC、IF/ID，向 EX 插入气泡，让较老指令继续执行并解除依赖。
                          6'b000000;
 
 endmodule

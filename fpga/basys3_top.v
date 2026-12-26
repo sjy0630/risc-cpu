@@ -23,7 +23,15 @@ module basys3_top #(
 
     wire fb, fb_buf, clk_raw, clk_50, locked;
 
-    // VCO = 100 MHz * 10 = 1000 MHz，输出分频 20。
+    `ifdef UART_BOOT
+        localparam integer CFG_ENABLE_M  = 1;
+        localparam integer CFG_BPU_MODE = 2;
+    `else
+        localparam integer CFG_ENABLE_M  = 0;
+        localparam integer CFG_BPU_MODE = 0;
+    `endif
+
+    // VCO = 100 MHz * 10 = 1000 MHz，输出分频 20
     MMCME2_BASE #(
         .CLKIN1_PERIOD(10.0), .DIVCLK_DIVIDE(1),
         .CLKFBOUT_MULT_F(10.0), .CLKOUT0_DIVIDE_F(20.0)
@@ -38,7 +46,7 @@ module basys3_top #(
     soc_top #(
         .CLK_HZ(50_000_000), .ENABLE_UART_BOOT(ENABLE_UART_BOOT),
         .RESET_PC(ENABLE_UART_BOOT != 0 ? 32'h0001_0000 : 32'h0000_0000),
-        .ENABLE_CSR(ENABLE_UART_BOOT), .ENABLE_M(0), .BPU_MODE(0),
+        .ENABLE_CSR(ENABLE_UART_BOOT), .ENABLE_M(CFG_ENABLE_M), .BPU_MODE(CFG_BPU_MODE),
         .ENABLE_FORWARDING(1), .UART_CLKS_PER_BIT(434),
         .BOOT_FILE(`INIT_BOOT_ROM),
         .DMEM_FILE(ENABLE_UART_BOOT != 0 ? `INIT_BOOT_DMEM : `BOARD_DMEM)

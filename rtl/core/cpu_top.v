@@ -11,29 +11,29 @@ module cpu_top #(
     parameter integer ENABLE_M = 0,
     parameter integer ENABLE_CSR = 0
 ) (
-    input wire clk, // 系统主时钟
-    input wire rst_n, // 系统同步复位
-    output wire [31:0] imem_addr, // 指令存储器读地址（直连 pc_next）
-    output wire imem_en, // 来自 pc_bpu 的实际读请求使能，非简单 !stall_if
-    input wire [31:0] imem_rdata, // 从指令存储器读出的 32 位指令
-    output wire [31:0] dmem_addr, // Load 时为 EX 字节地址，Store 时为 MEM 字节地址；RAM 包装器自行转换为字索引
-    output wire [31:0] dmem_st_addr, // Store 字节地址（EX/MEM 寄存器输出，供 SoC 写译码，不参与 Load 路径）
-    output wire dmem_en, // 数据存储器/MMIO 总片选使能
-    output wire dmem_re, // 数据存储器/MMIO 显式读使能
-    output wire [3:0] dmem_we, // 4 位字节写掩码
-    output wire [31:0] dmem_wdata, // 写入数据存储器/MMIO 的 32 位对齐数据
-    input wire [31:0] dmem_rdata, // 从数据存储器/MMIO 读回的 32 位数据
-    output wire halt, // 停止标记到达 WB 后置 1 并保持到复位；EBREAK 为正常测试结束，其余为故障
-    output wire debug_wb_valid, // 普通非异常指令退休事件；不包含 ECALL 与停机标记
-    output wire [31:0] debug_wb_pc, // 调试接口：WB 阶段退休指令的 PC
-    output wire debug_wb_rf_we, // 调试接口：WB 阶段通用寄存器实际写使能
-    output wire [4:0] debug_wb_rf_wnum, // 调试接口：WB 阶段写入的寄存器编号
-    output wire [31:0] debug_wb_rf_wdata, // 调试接口：WB 阶段写入的寄存器数据
-    output wire [2:0] halt_reason, // STOP_* 编码；halt 有效时可读
-    output wire [31:0] halt_pc, // 停机标记的指令 PC
-    output wire debug_trap_valid, // ECALL 的 EX 异常事件，非退休；P2
-    output wire [31:0] debug_trap_pc, // 发生 ECALL 的 PC
-    output wire [31:0] debug_trap_cause // ECALL cause=11
+    input wire clk,                         // 系统主时钟
+    input wire rst_n,                       // 系统同步复位
+    output wire [31:0] imem_addr,           // 指令存储器读地址（直连 pc_next）
+    output wire imem_en,                    // 来自 pc_bpu 的实际读请求使能
+    input wire [31:0] imem_rdata,           // 从指令存储器读出的 32 位指令
+    output wire [31:0] dmem_addr,           // Load 时为 EX 字节地址，Store 时为 MEM 字节地址；RAM 包装器自行转换为字索引
+    output wire [31:0] dmem_st_addr,        // Store 字节地址（EX/MEM 寄存器输出，供 SoC 写译码，不参与 Load 路径）
+    output wire dmem_en,                    // 数据存储器/MMIO 总片选使能
+    output wire dmem_re,                    // 数据存储器/MMIO 显式读使能
+    output wire [3:0] dmem_we,              // 4 位字节写掩码
+    output wire [31:0] dmem_wdata,          // 写入数据存储器/MMIO 的 32 位对齐数据
+    input wire [31:0] dmem_rdata,           // 从数据存储器/MMIO 读回的 32 位数据
+    output wire halt,                       // 停止标记到达 WB 后置 1 并保持到复位；EBREAK 为正常测试结束，其余为故障
+    output wire debug_wb_valid,             // 普通非异常指令退休事件；不包含 ECALL 与停机标记
+    output wire [31:0] debug_wb_pc,         // 调试接口：WB 阶段退休指令的 PC
+    output wire debug_wb_rf_we,             // 调试接口：WB 阶段通用寄存器实际写使能
+    output wire [4:0] debug_wb_rf_wnum,     // 调试接口：WB 阶段写入的寄存器编号
+    output wire [31:0] debug_wb_rf_wdata,   // 调试接口：WB 阶段写入的寄存器数据
+    output wire [2:0] halt_reason,          // STOP_* 编码；halt 有效时可读
+    output wire [31:0] halt_pc,             // 停机标记的指令 PC
+    output wire debug_trap_valid,           // ECALL 的 EX 异常事件，非退休
+    output wire [31:0] debug_trap_pc,       // 发生 ECALL 的 PC
+    output wire [31:0] debug_trap_cause     // ECALL cause=11
 );
 
     // 1. 数据通路。前缀表示信号当前所在的流水级。
@@ -57,7 +57,8 @@ module cpu_top #(
     wire [14:0] ex_csr_ctrl;
     wire [2:0]  ex_sys_ctrl;
 
-    wire        mem_valid;
+    wire        mem_valid, mem_mul_valid;
+    wire [31:0] mem_mul_result;
     wire [31:0] mem_pc, mem_alu_result, mem_store_data, mem_pc_plus4, mem_csr_rdata;
     wire [4:0]  mem_rs2, mem_rd;
     wire        mem_load, mem_store;
@@ -79,7 +80,7 @@ module cpu_top #(
 
     // 2. 反向控制、前递与 EX 发出的访存请求。
     wire stall_if, stall_id, stall_ex, flush_id, flush_ex, flush_mem;
-    wire ex_fire, ex_stop, ex_md_wait, stop_pending, stop_fetch;
+    wire ex_fire, ex_stop, ex_md_wait, ex_is_mul, stop_pending, stop_fetch;
     wire [2:0] ex_stop_reason;
     wire ex_redirect_en, ex_bpu_update_en, ex_actual_taken;
     wire [31:0] ex_redirect_pc, ex_actual_target;
@@ -143,7 +144,7 @@ module cpu_top #(
         .fwd_a_sel(fwd_a_sel), .fwd_b_sel(fwd_b_sel), .mem_forward_data(mem_forward_data),
         .wb_data(wb_data), .wb_inst_retire(wb_inst_retire), .halt(halt), .stop_pending(stop_pending),
         .ex_fire(ex_fire), .ex_stop(ex_stop), .ex_md_wait(ex_md_wait),
-        .ex_stop_reason(ex_stop_reason),
+        .ex_stop_reason(ex_stop_reason), .ex_is_mul(ex_is_mul),
         // 返回 IF 的结算结果
         .ex_redirect_en(ex_redirect_en), .ex_bpu_update_en(ex_bpu_update_en),
         .ex_actual_taken(ex_actual_taken), .ex_redirect_pc(ex_redirect_pc),
@@ -152,6 +153,7 @@ module cpu_top #(
         .ex_load_en(ex_load_en), .ex_load_addr(ex_load_addr),
         // 下一拍 MEM 的数据与控制
         .mem_valid(mem_valid), .mem_pc(mem_pc), .mem_alu_result(mem_alu_result),
+        .mem_mul_valid(mem_mul_valid), .mem_mul_result(mem_mul_result),
         .mem_store_data(mem_store_data), .mem_pc_plus4(mem_pc_plus4), .mem_csr_rdata(mem_csr_rdata),
         .mem_rs2(mem_rs2), .mem_rd(mem_rd), .mem_load(mem_load), .mem_store(mem_store),
         .mem_width(mem_width), .mem_reg_write(mem_reg_write), .mem_wb_sel(mem_wb_sel),
@@ -163,6 +165,7 @@ module cpu_top #(
         .clk(clk), .rst_n(rst_n),
         // 停机后不再向 MEM/WB 送入有效指令
         .mem_valid(mem_valid && !halt), .mem_pc(mem_pc), .mem_alu_result(mem_alu_result),
+        .mem_mul_valid(mem_mul_valid), .mem_mul_result(mem_mul_result),
         .mem_store_data(mem_store_data), .mem_pc_plus4(mem_pc_plus4), .mem_csr_rdata(mem_csr_rdata),
         .mem_rd(mem_rd), .mem_load(mem_load), .mem_store(mem_store), .mem_width(mem_width),
         .mem_reg_write(mem_reg_write), .mem_wb_sel(mem_wb_sel), .mem_is_sys_inst(mem_is_sys_inst),
@@ -204,7 +207,8 @@ module cpu_top #(
         .id_uses_rs2(id_uses_rs2), .id_mem_write(id_mem_write), .id_mem_read(id_mem_read),
         .id_is_sys_inst(id_is_sys_inst),
         .ex_valid(ex_valid), .ex_rd(ex_rd), .ex_reg_write(ex_reg_write), .ex_mem_write(ex_mem_write),
-        .ex_mem_read(ex_mem_read), .ex_is_sys_inst(ex_is_sys_inst), .ex_is_ecall(ex_is_ecall),
+        .ex_mem_read(ex_mem_read), .ex_is_mul(ex_is_mul),
+        .ex_is_sys_inst(ex_is_sys_inst), .ex_is_ecall(ex_is_ecall),
         .mem_valid(mem_valid), .mem_reg_write(mem_reg_write), .mem_rd(mem_rd),
         .mem_is_sys_inst(mem_is_sys_inst),
         .wb_valid(wb_valid), .wb_is_sys_inst(wb_is_sys_inst),

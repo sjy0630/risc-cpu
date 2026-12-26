@@ -35,9 +35,31 @@ def upstream():
     return path / "isa"
 
 
-def simulator(engine, m):
-    sources = sorted(map(str, (ROOT / "rtl").rglob("*.v"))) + [str(TESTS / "isa/isa_soc.v")]
-    flags = ["-I" + str(ROOT / "rtl/include")] + (["-DISA_M"] if m else [])
+def simulator(engine, m, bpu=0):
+    rtl = sorted(map(str, (ROOT / "rtl").rglob("*.v")))
+    sources = rtl + [str(TESTS / "isa/isa_soc.v")]
+    if engine == "xsim":
+        dest = OUT / ("xsim_m" if m else "xsim_i")
+        if dest.exists():
+            shutil.rmtree(dest)
+        dest.mkdir(parents=True, exist_ok=True)
+        wrapper = dest / "isa_top.v"
+        wrapper.write_text(
+            "`default_nettype none\n"
+            "module isa_top;\n"
+            "    isa_soc #(.BPU(%d), .ENABLE_M(%d)) u_isa_soc();\n"
+            "endmodule\n"
+            "`default_nettype wire\n" % (bpu, 1 if m else 0),
+            encoding="ascii")
+        for tool in ("xvlog", "xelab", "xsim"):
+            if shutil.which(tool) is None:
+                raise RuntimeError("Missing %s; run from Vivado's command shell" % tool)
+        subprocess.run([shutil.which("xvlog"), "-i", str(ROOT / "rtl" / "include"),
+                        str(wrapper)] + sources, cwd=dest, check=True, timeout=600)
+        subprocess.run([shutil.which("xelab"), "isa_top", "-debug", "typical", "-s", "isa_top"],
+                       cwd=dest, check=True, timeout=900)
+        return [shutil.which("xsim"), "isa_top", "-R"], dest
+    flags = ["-I" + str(ROOT / "rtl/include"), "-DISA_BPU=%d" % bpu] + (["-DISA_M=1"] if m else [])
     dest = OUT / ("sim_m" if m else "sim_i")
     dest.mkdir(exist_ok=True)
     if engine == "iverilog":
@@ -49,7 +71,7 @@ def simulator(engine, m):
                "-j", "3", "--top-module", "isa_soc", "--Mdir", str(dest)]
         launch = [str(dest / "Visa_soc")]
     subprocess.run(cmd + flags + sources, check=True, timeout=300)
-    return launch
+    return launch, None
 
 
 def random_program(seed, path):
@@ -80,7 +102,7 @@ def random_program(seed, path):
     return trace
 
 
-def run_case(name, path, launch, isa, wave, program_expected):
+def run_case(name, path, launch, isa, wave, program_expected, xsim_dir=None):
     extra, expected, trace = [], 1, None
     if name == "program":
         for image in ("imem.hex", "dmem.hex"):
@@ -103,9 +125,25 @@ def run_case(name, path, launch, isa, wave, program_expected):
     (path / "trace.vcd").unlink(missing_ok=True)
     if wave:
         extra.append("+wave")
-    proc = subprocess.run(launch + ["+expected=%08x" % expected] + extra,
-                          cwd=path, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          text=True, timeout=30)
+    if xsim_dir is not None:
+        # XSim 的命令行 plusarg 在 2019.1 下不可靠；改由同名文件触发。
+        for image in ("imem.hex", "dmem.hex"):
+            shutil.copyfile(path / image, xsim_dir / image)
+        (xsim_dir / "expected.hex").write_text("%08x\n" % expected, encoding="ascii")
+        for flag in ("smoke.flag", "check_io.flag", "wave.flag", "trace_wb.flag"):
+            (xsim_dir / flag).unlink(missing_ok=True)
+        for marker in extra:
+            if marker in ("+smoke", "+check_io", "+wave", "+trace_wb"):
+                (xsim_dir / (marker[1:] + ".flag")).write_text("1\n", encoding="ascii")
+        (xsim_dir / "trace.vcd").unlink(missing_ok=True)
+        proc = subprocess.run(launch, cwd=xsim_dir, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, timeout=30)
+        if wave and (xsim_dir / "trace.vcd").exists():
+            shutil.copyfile(xsim_dir / "trace.vcd", path / "trace.vcd")
+    else:
+        proc = subprocess.run(launch + ["+expected=%08x" % expected] + extra,
+                              cwd=path, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, timeout=30)
     print(proc.stdout)
     if "TB TIMEOUT" in proc.stdout:
         return "TIMEOUT"
@@ -123,14 +161,21 @@ def run_case(name, path, launch, isa, wave, program_expected):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--sim", choices=("iverilog", "verilator"), default="iverilog")
+    p.add_argument("--sim", choices=("iverilog", "verilator", "xsim"), default="iverilog")
     group = p.add_mutually_exclusive_group()
     group.add_argument("--program-expected", type=lambda v: int(v, 0),
                        help="run build/program and check a0 at EBREAK")
     group.add_argument("--suite", choices=["all", "local", "random", *SUITES], default="all")
     p.add_argument("--upstream", type=Path, help="existing riscv-tests checkout")
     p.add_argument("--wave", action="store_true")
+    p.add_argument("--bpu", type=int, choices=(0, 1, 2), default=0,
+                   help="branch predictor: 0 static, 1 BTB+1-bit BHT, 2 BTB+2-bit BHT")
     args = p.parse_args()
+    if args.sim == "xsim":
+        missing = [t for t in ("xvlog", "xelab", "xsim") if shutil.which(t) is None]
+        if missing:
+            raise SystemExit("Missing %s. Start Vivado 2019.1's command shell or add its "
+                             "bin directory to PATH." % ", ".join(missing))
     if args.program_expected is not None:
         args.suite = "program"
     OUT.mkdir(parents=True, exist_ok=True)
@@ -157,10 +202,12 @@ def main():
         if not reason:
             m = name.startswith("rv32um-")
             if m not in sims:
-                sims[m] = simulator(args.sim, m)
+                sims[m] = simulator(args.sim, m, args.bpu)
+            launch, xsim_dir = sims[m]
             with (path / "run.log").open("w") as log, redirect_stdout(log), redirect_stderr(log):
                 try:
-                    status = run_case(name, path, sims[m], isa, args.wave, args.program_expected)
+                    status = run_case(name, path, launch, isa, args.wave, args.program_expected,
+                                      xsim_dir=xsim_dir)
                 except subprocess.TimeoutExpired:
                     traceback.print_exc()
                     status = "TIMEOUT"

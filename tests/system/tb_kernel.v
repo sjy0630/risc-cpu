@@ -21,6 +21,7 @@ module tb_kernel;
     integer i, pid, prev = -1;
     always #10 clk = ~clk;
     soc_top #(.CLK_HZ(50000000), .ENABLE_CSR(1), .ENABLE_UART_BOOT(1),
+              .ENABLE_M(1), .BPU_MODE(2),
               .UART_CLKS_PER_BIT(BIT_CLKS), .RESET_PC(32'h10000),
               .DMEM_FILE("dmem.hex")) dut (
         .clk(clk), .rst(rst), .sw(sw), .btn(4'b0), .led(led),

@@ -29,6 +29,10 @@ Thumbs.db
 *.bin
 *.elf
 /lab-report/*_bak.tex
+/lab-report/*.aux
+/lab-report/*.synctex.gz
+/lab-report/*.out
+/lab-report/*.toc
 # Keep source RTL, XDC, Tcl, test programs and memory initialization files tracked.
 
 __pycache__/

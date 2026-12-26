@@ -14,7 +14,7 @@ else:
 SOFTWARE = ROOT / "software"
 ROM_BASE = 0x10000
 COMMON_FLAGS = [
-    "-march=rv32i_zicsr", "-mabi=ilp32", "-Os", "-flto", "-ffreestanding",
+    "-march=rv32im_zicsr", "-mabi=ilp32", "-Os", "-flto", "-ffreestanding",
     "-fno-builtin", "-nostdlib", "-nostartfiles", "-fno-pic", "-fno-pie",
     "-msmall-data-limit=0", "-ffunction-sections", "-fdata-sections",
     "-fstack-usage", "-Wall", "-Wextra", "-Wl,--gc-sections,--build-id=none",
@@ -26,14 +26,14 @@ FLAGS = [*COMMON_FLAGS, "-mno-relax", "-Wl,--no-relax"]
 OS_FLAGS = [*COMMON_FLAGS, "-mrelax", "-Wl,--relax,--no-check-sections"]
 
 
-def _sections(elf, entry):
-    """Walk ELF32 section VMAs. Only the two project linker layouts are accepted."""
+def _sections(elf, entry, *, metadata=None):
+    """Walk ELF32 sections, optionally including one non-loaded metadata section."""
     if len(elf) < 52 or elf[:7] != b"\x7fELF\x01\x01\x01":
         raise ValueError("expected a little-endian ELF32 file")
     kind, cpu, version, pc, _, shoff, flags, _, _, _, stride, count, strings = \
         struct.unpack_from("<HHIIIIIHHHHHH", elf, 16)
     if (kind, cpu, version, pc, flags) != (2, 243, 1, entry, 0):
-        raise ValueError(f"expected RV32I ILP32 executable at PC={entry:#x} without RVC")
+        raise ValueError(f"expected RV32 ILP32 executable at PC={entry:#x} without RVC")
     if stride != 40 or not 0 < strings < count or shoff + count * stride > len(elf):
         raise ValueError("invalid section header table")
     table = [struct.unpack_from("<6I", elf, shoff + i * stride) for i in range(count)]
@@ -44,12 +44,19 @@ def _sections(elf, entry):
     # Instruction and data VMAs can overlap across the two physical memories.
     used = {True: [], False: []}
     for index, kind, flags, addr, off, length in table:
-        if not flags & 2 or not length:
+        if not length or (not flags & 2 and metadata is None):
             continue
         end = names.find(b"\0", index)
         if end < 0:
             raise ValueError("invalid section name")
         name = names[index:end].decode("ascii")
+        if not flags & 2:
+            # Non-ALLOC metadata does not occupy instruction or data memory.
+            if name == metadata:
+                if kind != 1 or off + length > len(elf):
+                    raise ValueError(f"invalid metadata section: {name}")
+                yield name, addr, length, elf[off:off + length]
+            continue
         expected = {".text": (1, 6), ".rodata": (1, 2), ".data": (1, 3), ".bss": (8, 3)}
         if expected.get(name) != (kind, flags & 7):
             raise ValueError(f"unexpected allocated section or attributes: {name}")
@@ -77,8 +84,8 @@ def _images(elf, *, boot, report=False):
             capacity = 4096 if boot else (8192 if length <= 8192 else 16384)
             rom = bytearray(b"\x13\0\0\0" * (capacity // 4))
             for i, (word,) in enumerate(struct.iter_unpack("<I", data)):
-                if word & 3 != 3 or word & 0xfe00007f == 0x02000033:
-                    raise ValueError(f"compressed or M instruction at {base + 4*i:#x}")
+                if word & 3 != 3:
+                    raise ValueError(f"compressed instruction at {base + 4*i:#x}")
             rom[:length] = data
             continue
         if boot:
