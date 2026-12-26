@@ -8,7 +8,7 @@ static const char *const modes[] = { "sort", "syscall", "switch", "memory" };
 /* The wire format stays plain ASCII. Host-only keys and ANSI rendering live
  * in shell_terminal.py. Keep the same command help in a raw UART session. */
 static const char version[] = "TinyOS Live v1.2";
-static const char machine[] = "Basys3  RV32I+Zicsr  50MHz  5-stage";
+static const char machine[] = "Basys3  RV32IM+Zicsr  50MHz  5-stage";
 static const char scheduling[] = "4 slots, cooperative round-robin";
 static const char manual[] =
     "#System   \0"

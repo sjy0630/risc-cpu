@@ -16,7 +16,7 @@ else:
 APP_PC, CODE_SIZE = 0x4000, 4096
 APP_DATA, DATA_SIZE = 0x1800, 2048
 HEADER = struct.Struct("<4sIII")
-ARCH = ["-march=rv32i", "-mabi=ilp32"]
+ARCH = ["-march=rv32im", "-mabi=ilp32"]
 FLAGS = [
     *ARCH, "-Os", "-ffreestanding", "-fno-builtin", "-nostdlib", "-nostartfiles",
     "-fno-pic", "-fno-pie", "-msmall-data-limit=0", "-mno-relax",
@@ -34,8 +34,8 @@ def pack_app(elf):
             if text or addr != APP_PC or length > CODE_SIZE or length % 4:
                 raise ValueError("app needs 4-byte aligned .text at 0x4000, at most 4096 bytes")
             for i, (word,) in enumerate(struct.iter_unpack("<I", data)):
-                if word & 3 != 3 or word & 0xfe00007f == 0x02000033:
-                    raise ValueError(f"compressed or M instruction at {addr + 4*i:#x}")
+                if word & 3 != 3:
+                    raise ValueError(f"compressed instruction at {addr + 4*i:#x}")
             text = data
         else:
             offset = addr - APP_DATA

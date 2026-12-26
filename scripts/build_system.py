@@ -14,7 +14,7 @@ else:
 SOFTWARE = ROOT / "software"
 ROM_BASE = 0x10000
 COMMON_FLAGS = [
-    "-march=rv32i_zicsr", "-mabi=ilp32", "-Os", "-flto", "-ffreestanding",
+    "-march=rv32im_zicsr", "-mabi=ilp32", "-Os", "-flto", "-ffreestanding",
     "-fno-builtin", "-nostdlib", "-nostartfiles", "-fno-pic", "-fno-pie",
     "-msmall-data-limit=0", "-ffunction-sections", "-fdata-sections",
     "-fstack-usage", "-Wall", "-Wextra", "-Wl,--gc-sections,--build-id=none",
@@ -77,8 +77,8 @@ def _images(elf, *, boot, report=False):
             capacity = 4096 if boot else (8192 if length <= 8192 else 16384)
             rom = bytearray(b"\x13\0\0\0" * (capacity // 4))
             for i, (word,) in enumerate(struct.iter_unpack("<I", data)):
-                if word & 3 != 3 or word & 0xfe00007f == 0x02000033:
-                    raise ValueError(f"compressed or M instruction at {base + 4*i:#x}")
+                if word & 3 != 3:
+                    raise ValueError(f"compressed instruction at {base + 4*i:#x}")
             rom[:length] = data
             continue
         if boot:

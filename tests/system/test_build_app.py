@@ -42,7 +42,6 @@ class PacketTests(unittest.TestCase):
         for sections in [(), ((".text", 0, 4, RET),), ((".text", 0x4000, 2, RET[:2]),),
                          ((".text", 0x4000, 4100, RET * 1025),),
                          ((".text", 0x4000, 4, bytes(4)),),
-                         ((".text", 0x4000, 4, struct.pack("<I", 0x02000033)),),
                          (ENTRY, (".rodata", 0x17ff, 1, b"X")),
                          (ENTRY, (".bss", 0x1800, 2049, b"")),
                          (ENTRY, (".data", 0x1fff, 2, b"XX"))]:
@@ -84,17 +83,20 @@ class CompilerTests(unittest.TestCase):
                     self.assertEqual(data, 0)
                     self.assertIn(struct.pack("<I", 0x73), packet[16:])  # ECALL
 
-    def test_software_multiply_divide(self):
-        lib = subprocess.check_output([self.cc, *build_app.ARCH, "-print-libgcc-file-name"],
-                                      text=True).strip()
-        if not Path(lib).is_file():
-            self.skipTest("RV32I libgcc unavailable")
+    def test_multiply_divide_uses_m(self):
         src = self.folder / "arithmetic.c"
         src.write_text("volatile int x=12, y=3; int main(void){return x*y+x/y;}")
         build_app.build(src, self.out)
-        elf = self.out.with_suffix(".elf").read_bytes()
-        self.assertIn(b"__mulsi3", elf)
-        self.assertIn(b"__divsi3", elf)
+        elf = self.out.with_suffix(".elf")
+        objdump = subprocess.check_output(
+            [self.cc, "-print-prog-name=objdump"], text=True).strip()
+        disassembly = subprocess.check_output(
+            [objdump, "-d", str(elf)], text=True)
+        self.assertRegex(disassembly, r"\bmul\b")
+        self.assertRegex(disassembly, r"\bdiv\b")
+        raw = elf.read_bytes()
+        self.assertNotIn(b"__mulsi3", raw)
+        self.assertNotIn(b"__divsi3", raw)
 
     def test_invalid_rebuild_does_not_leave_stale_upload(self):
         src = self.folder / "too_big.c"

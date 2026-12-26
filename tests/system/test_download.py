@@ -75,6 +75,10 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(frame[8212:-4], bytes(8184))
         self.assertEqual(frame[-4:], struct.pack("<I", zlib.crc32(frame[:-4])))
 
+    def test_m_extension_instruction_accepted(self):
+        frame = frame_from_elf(minimal_elf(code=0x02000033))
+        self.assertEqual(frame[:4], b"RV01")
+
     def test_boot_constants_and_runtime_data(self):
         rom, ram = build_system._images(minimal_elf(entry=0x10000, data_addr=0,
                                                     data_name=b".rodata", ram_flags=2), boot=True)
@@ -89,7 +93,7 @@ class ImageTests(unittest.TestCase):
                     minimal_elf(flags=1), minimal_elf(data_addr=0x1ffc),
                     minimal_elf(data_addr=0x2c00), minimal_elf(data_name=b".orphan"),
                     minimal_elf(data_addr=0x2c00, data_name=b".bss", ram_type=8),
-                    minimal_elf(code=0x02000033), minimal_elf(code=0x00010001)]:
+                    minimal_elf(code=0x00010001)]:
             with self.subTest(elf=elf[:52]), self.assertRaises(ValueError):
                 frame_from_elf(elf)
         self.assertEqual(frame_from_elf(minimal_elf(data_addr=0x2bfc))[11272:11276],
