@@ -94,7 +94,7 @@ struct Board {
         if ((dut.live_load && dut.live_exec) ||
             ((dut.live_exec || dut.live_load) && !dut.locked))
             check(false, "live RAM active in an invalid state");
-        if (dut.live_load && !loading) written.fill(false);
+        // Preserve the reference words of unaffected AP03 banks across LOAD.
         loading = dut.live_load;
         if (dut.live_we) {
             if (!dut.locked || !dut.live_load || dut.live_exec || dut.live_fetch ||
@@ -223,17 +223,18 @@ struct Board {
         check(count == names.size(), "missing task rows");
     }
     void test_shell() {
-        cmd("version", "TinyOS Live v1.2");
+        cmd("version", "TinyOS Live v1.4");
         cmd("help", "appinfo", 6000000);
         auto apps = cmd("apps", "blink");
-        for (auto name : {"sort", "rider", "prime"})
+        for (auto name : {"swsort", "rider"})
             check(apps.find(name) != std::string::npos, "missing built-in task");
-        auto help = cmd("help prime", "run prime");
-        check(help.find("1000000") != std::string::npos, "missing background limit");
-        auto hint = cmd("prime 1000000", "EINVAL");
-        check(hint.find("run prime 1000000") != std::string::npos, "missing prime hint");
-        hint = cmd("matmull", "EINVAL");
-        check(hint.find("matmul", hint.find("EINVAL")) != std::string::npos, "missing typo hint");
+        check(apps.find("prime") == std::string::npos, "compute program still built in");
+        cmd("fib 30", "EINVAL");
+        cmd("slots", "SLOTS 7");
+        auto hint = cmd("restatr", "EINVAL");
+        check(hint.find("restart", hint.find("EINVAL")) != std::string::npos, "missing typo hint");
+        load_program("fib", 2);
+        load_program("sort", 1);
         cmd("echo hello TinyOS", "\r\nhello TinyOS\r\n");
         cmd("uptime", "\r\nUptime ");
         auto timed = cmd("time fib 30", "\r\n832040\r\nTime ");
@@ -248,20 +249,34 @@ struct Board {
         cmd("kill shell", "EPERM");
         ps({"shell"});
     }
+    void check_matmul(const std::string &line, const std::string &expected) {
+        auto reply = cmd("time " + line, "\r\n" + expected + "\r\nCompute: ");
+        std::istringstream stats(reply.substr(reply.find("Compute: ")));
+        std::string label, unit, total, suffix;
+        uint64_t compute, elapsed;
+        check((stats >> label >> compute >> unit >> total >> elapsed >> suffix) &&
+              unit == "cycles" && total == "Time" && suffix == "cycles" &&
+              compute > 0 && elapsed > compute, "bad matmul timing window");
+    }
     void test_apps() {
         cmd("fib 30", "832040\r\n");
         cmd("fib 47", "2971215073\r\n");
         cmd("fib 48", "EINVAL");
         cmd("fib 3x", "EINVAL");
+        load_program("prime", 2);
         cmd("prime 1000", "168\r\n", 50000000);
         cmd("sort 9 3 7 1", "1 3 7 9\r\n");
-        cmd("matmul", "19 22\r\n43 50\r\nCycles: ");
+        load_program("matmul", 0);
+        cmd("matmul", "19 22\r\n43 50\r\nCompute: ");
+        check_matmul("matmul 1234 5678", "19 22\r\n43 50");
+        check_matmul("matmul 2 1234 5678", "19 22\r\n43 50");
+        check_matmul("matmul 2 2 2 1234 5678", "19 22\r\n43 50");
         cmd("matmul 1001 9876", "9 8\r\n7 6\r\n");
         cmd("matmul 2 3 2 1,-2,3,4,5,6 7,8,9,10,11,12", "22 24\r\n139 154\r\n");
-        cmd("time matmul 1 2 1 1,-2 3,4", "\r\n-5\r\nCycles: ");
+        check_matmul("matmul 1 2 1 1,-2 3,4", "-5");
         cmd("matmul 1 -2147483648 -1", "\r\n-2147483648\r\n");
-        cmd("run prime 300 2", "EINVAL");
-        cmd("run prime 1000001", "EINVAL");
+        cmd("prime 300 2", "EINVAL");
+        cmd("prime 1000001", "EINVAL");
 
         dut.btn = 0;
         cmd("run rider", "PID 1");
@@ -287,8 +302,10 @@ struct Board {
         cmd("run prime 1000", "PID 2");
         auto done = wait_for("tinyos > ", 50000000);
         std::cout << done << std::flush;
-        check(done.find("[PID 2] prime 1000 = 168\r\n") != std::string::npos,
+        check(done.find("[PID 2] prime: 168\r\n") != std::string::npos,
               "missing asynchronous prime result");
+        wait_for("[PID 2] prime = 0\r\n");
+        wait_for("tinyos > ");
         cmd("kill 2", "ESRCH");
         ps({"shell", "rider"});
         check(dut.led == paused && dut.display == paused, "lost paused lamp pattern");
@@ -301,61 +318,188 @@ struct Board {
         cmd("kill 1", "OK");
         check(!dut.led && !dut.display, "Rider retained LED or SEG");
     }
-    void load_app(const std::string &name, bool corrupt = false) {
-        constexpr unsigned payload = 16;
-        std::ifstream f("build/uart-check/" + name + ".app", std::ios::binary);
-        std::vector<uint8_t> packet(std::istreambuf_iterator<char>(f), {});
-        check(packet.size() >= payload && std::string(packet.begin(), packet.begin()+4) == "AP01",
-              "missing AP01 " + name);
-        const unsigned code = word_at(packet, 4), data = word_at(packet, 8);
-        check(code >= 4 && !(code & 3) && code <= live_bytes && data <= 2048 &&
-              packet.size() == payload + code + data, "inconsistent AP01 lengths");
-        // Leave the original CRC intact, corrupting only a byte of the text.
-        if (corrupt) packet[payload] ^= 1;
-        const unsigned writes = live_writes, reads = live_reads;
-        cmd("load", "APP READY\r\n", 3000000, "APP READY\r\n");
+    void load_program(const std::string &name, unsigned bank, bool corrupt = false) {
+        auto packet = packet_for(name, true);
+        if (corrupt) packet[32] ^= 1;
+        unsigned writes = live_writes;
+        bool ok = transfer(packet, 15000000, "load " + std::to_string(bank) + " " + name);
+        check(ok != corrupt, "AP03 wrong upload status");
+        if (corrupt) return;
+        unsigned start = bank == 0 ? 0 : bank == 1 ? 512 : 768;
+        check(live_writes - writes == (bank == 0 ? 512 : 256), "bad AP03 write bounds");
+        for (unsigned j = 0; j < word_at(packet, 4)/4; ++j)
+            check(live_code[start+j] == word_at(packet, 32+4*j), "AP03 wrong destination");
+    }
+    void test_banks() {
+        cmd("prime 1000000 &", "PID 1");
+        cmd("slots", "SLOTS 3");
+        cmd("load 2", "EBUSY");
+        cmd("load 1 prime", "EBUSY");
+        unsigned yields = live_yields;
+        load_program("matmul", 0, true);
+        check(dut.live_exec, "sibling CRC failure stopped live RAM");
+        load_program("matmul", 0);
+        cmd("time matmul", "19 22\r\n43 50\r\nCompute: ");
+        check(live_yields > yields, "prime did not resume after transfer");
+        ps({"shell", "prime"});
+        load_program("hold", 1);
+        cmd("hold &", "PID 2");
+        load_program("probe", 0);
+        cmd("time probe ok x", "\r\nprobe -42 1 ok x %\r\nTime ");
+        cmd("probe once y", "\r\nprobe -42 1 once y %\r\n");
+        cmd("probe wait keep &", "PID 3");
+        ps({"shell", "prime", "hold", "probe"});
+        cmd("slots", "SLOTS 0");
+        cmd("load", "EBUSY");
+        cmd("restart probe", "PID 3");
+        cmd("kill hold", "OK");
+        cmd("restart probe", "PID 2");
+        ps({"shell", "prime", "probe"});
+        cmd("kill probe", "OK");
+        cmd("kill prime", "OK");
+        cmd("slots", "SLOTS 7");
+        std::cout << "PASS AP03 concurrent prime + matmul, three users, restart, CRC isolation" << std::endl;
+    }
+    bool transfer(const std::vector<uint8_t> &packet, unsigned timeout = 15000000,
+                  const std::string &request = "load") {
+        cmd(request, "APP READY\r\n", 3000000, "APP READY\r\n");
         run(bit);
         for (auto b : packet) send(b);
-        auto reply = wait_for("tinyos > ", 15000000);
+        auto reply = wait_for("tinyos > ", timeout);
         std::cout << reply << std::flush;
-        check(dut.locked && !dut.live_load && live_reads == reads, "unexpected AP01 handoff");
+        check(dut.locked && !dut.live_load, "unexpected live handoff");
         const bool ok = reply.find("APP OK\r\n") != std::string::npos;
         const bool error = reply.find("EIO") != std::string::npos;
+        check(ok != error, "missing or ambiguous live upload status");
+        return ok;
+    }
+    std::vector<uint8_t> packet_for(const std::string &name, bool banked = false) {
+        std::ifstream f("build/uart-check/" + name + ".app", std::ios::binary);
+        std::vector<uint8_t> packet(std::istreambuf_iterator<char>(f), {});
+        const bool legacy = name == "legacy";
+        const unsigned payload = legacy ? 16 : 32;
+        check(packet.size() >= payload &&
+              std::string(packet.begin(), packet.begin()+4) == (legacy ? "AP01" : banked ? "AP03" : "AP02"),
+              "missing live packet " + name);
+        const unsigned code = word_at(packet, 4), data = word_at(packet, 8);
+        check(code >= 4 && !(code & 3) && code <= live_bytes && data <= 2048 &&
+              packet.size() == payload + code + data, "inconsistent live lengths");
+        return packet;
+    }
+    void load_app(const std::string &name, bool corrupt = false) {
+        auto packet = packet_for(name);
+        const unsigned payload = name == "legacy" ? 16 : 32;
+        const unsigned code = word_at(packet, 4), data = word_at(packet, 8);
+        if (corrupt) packet[payload] ^= 1;
+        const unsigned writes = live_writes;
+        const bool ok = transfer(packet);
         if (corrupt) {
-            check(error && !ok && !dut.live_exec, "bad CRC left executable code");
+            check(!ok && !dut.live_exec && live_writes > writes, "bad CRC left executable code");
             cmd("appinfo", "No app");
             return;
         }
-        check(ok && !error && dut.live_exec && live_writes > writes, "AP01 not committed");
+        check(ok && dut.live_exec && live_writes > writes, "live image not committed");
         for (unsigned i = 0; i < code/4; ++i)
             check(written[i] && live_code[i] == word_at(packet, payload + 4*i),
-                  "wrong AP01 text in live IMEM");
+                  "wrong text in live IMEM");
         std::ostringstream meta;
         meta << "app code=" << code << " data=" << data << " CRC32=0x"
              << std::uppercase << std::hex << std::setw(8) << std::setfill('0')
-             << word_at(packet, 12);
+             << word_at(packet, 12) << " ready name=" << (name == "legacy" ? "app" : name);
         cmd("appinfo", meta.str());
     }
-    void run_result(int value = 55) {
+    void run_result(const std::string &name, int value, bool alias = false) {
         const unsigned before = live_reads;
-        cmd("run app", "PID 2");
+        cmd("run " + (alias ? "app" : name), "PID 2");
         auto done = wait_for("tinyos > ", 5000000);
         std::cout << done << std::flush;
-        check(live_reads > before && done.find("[PID 2] app = " + std::to_string(value) + "\r\n") != std::string::npos,
+        check(live_reads > before && done.find("[PID 2] " + name + " = " +
+              std::to_string(value) + "\r\n") != std::string::npos,
               "wrong live result or missing asynchronous notice");
         cmd("kill 2", "ESRCH");
     }
+    void test_bad_headers() {
+        // Invalid ABI, unknown device, and malformed name all fail before
+        // the first write. A failed header must leave the old slot runnable.
+        const auto packet = packet_for("sum");
+        const unsigned writes = live_writes;
+        for (auto offset : {16u, 17u, 18u}) {
+            auto bad_header = packet;
+            bad_header[offset] = 0xff;
+            check(!transfer(bad_header) && dut.live_exec && live_writes == writes,
+                  "rejected header modified an existing image");
+        }
+        cmd("appinfo", "ready name=state");
+        run_result("state", 42);
+
+        // A byte timeout immediately before and after the first 32-bit store.
+        auto partial = packet;
+        partial.resize(32 + 3);
+        check(!transfer(partial, 60000000) && dut.live_exec && live_writes == writes,
+              "short first word invalidated previous app");
+        run_result("state", 42);
+        partial.push_back(packet[35]);
+        check(!transfer(partial, 60000000) && !dut.live_exec && live_writes == writes + 1,
+              "partial write did not invalidate executable state");
+        cmd("run app", "EINVAL");
+        load_app("state");
+
+        // A valid, differently spelled name still has to match the CRC.
+        const unsigned updated = live_writes;
+        auto tampered = packet;
+        tampered[18] = 'x';
+        check(!transfer(tampered) && !dut.live_exec && live_writes > updated,
+              "metadata tampering accepted");
+        cmd("appinfo", "No app");
+    }
+    void test_dice() {
+        dut.btn = 0;
+        load_app("dice");
+        cmd("run dice", "EBUSY");  // Blink already owns LED.
+        ps({"shell", "blink"});
+        cmd("kill blink", "OK");
+        cmd("run swsort", "PID 1");
+        cmd("run app", "EBUSY");   // SEG blocked, LED must remain free.
+        cmd("led 0xAAAA", "OK");
+        cmd("kill swsort", "OK");
+        cmd("run dice", "PID 1");
+        ps({"shell", "dice"});
+        auto gpio = cmd("gpio", "LED: dice (PID 1)");
+        check(gpio.find("SEG: dice (PID 1)") != std::string::npos, "missing dice owner");
+        cmd("run blink", "EBUSY");
+        cmd("run swsort", "EBUSY");
+        cmd("led 0x1234", "EBUSY");
+        dut.btn = 2;
+        auto notice = wait_for("tinyos > ", 3000000);
+        std::cout << notice << std::flush;
+        const unsigned face = dut.display;
+        check(face >= 1 && face <= 6 && dut.led == ((1u << face)-1) &&
+              notice.find("[PID 1] dice: " + std::to_string(face) + "\r\n") != std::string::npos,
+              "dice message and outputs disagree");
+        dut.btn = 0;
+        cmd("kill dice", "OK");
+        check(!dut.led && !dut.display, "dice retained devices after kill");
+        cmd("run rider", "PID 1");
+        cmd("kill rider", "OK");
+    }
     void test_live() {
         cmd("run blink", "PID 1");
-        cmd("appinfo", "No app");
-        auto hint = cmd("run app", "EINVAL");
-        check(hint.find("load <path>") != std::string::npos, "missing load hint");
+        if (!dut.live_exec) {
+            cmd("appinfo", "No app");
+            auto hint = cmd("run app", "EINVAL");
+            check(hint.find("load <path>") != std::string::npos, "missing load hint");
+        }
+        load_app("legacy");
+        run_result("app", 55);
         load_app("sum");
-        run_result();
-        run_result();  // Run the same image twice without a second transfer.
+        run_result("sum", 55);
+        run_result("sum", 55, true);  // Stable alias for the same named image.
         load_app("state");
-        run_result(42);
-        run_result(42);  // Reinitialize both writable data and BSS.
+        cmd("run sum", "EINVAL");
+        run_result("state", 42);
+        run_result("state", 42);  // Reinitialize both writable data and BSS.
+        test_bad_headers();
+        load_app("state");
         load_app("sum", true);
         const unsigned before = live_reads;
         cmd("run app", "EINVAL");
@@ -364,24 +508,25 @@ struct Board {
         load_app("wait");
         const unsigned committed = live_writes, yields = live_yields;
         cmd("run app", "PID 2");
-        ps({"shell", "blink", "app"});
+        ps({"shell", "blink", "wait"});
         check(live_reads > before && live_yields > yields, "loop did not yield");
-        cmd("run sort", "PID 3");
-        ps({"shell", "blink", "app", "sort"});
-        hint = cmd("run prime", "ENOSPC");
-        check(hint.find("ps") != std::string::npos, "missing full table hint");
+        cmd("restart wait", "PID 2");
+        cmd("run swsort", "PID 3");
+        ps({"shell", "blink", "wait", "swsort"});
+        cmd("slots", "SLOTS 0");
         cmd("kill sort", "OK");
         auto busy = cmd("load", "EBUSY");
         check(busy.find("APP READY") == std::string::npos && dut.live_exec &&
               live_writes == committed, "overwrote running code");
-        cmd("kill 2", "OK");
+        cmd("kill wait", "OK");
         const unsigned stopped = live_reads;
         ps({"shell", "blink"});
         check(live_reads == stopped && dut.locked, "failed to stop app independently");
         load_app("sum");
-        run_result();
-        cmd("kill 1", "OK");
-        std::cout << "PASS AP01 sum=55, state=42 twice, rerun, CRC rejection, yield, busy, kill, reload, writes="
+        run_result("sum", 55);
+        test_dice();
+        std::cout << "PASS AP01/AP02 names, sum=55, state=42 twice, header and first-word timeout boundaries, CRC, "
+                  << "yield, busy, kill, dice ownership, reload, writes="
                   << live_writes
                   << " reads=" << live_reads << " yields=" << live_yields << std::endl;
     }
@@ -401,19 +546,19 @@ struct Board {
         }
         for (auto b : frame) send(b);
         auto boot = wait_for("tinyos > ");
-        check(entered && boot.find("TinyOS Live v1.2") != std::string::npos, "wrong Shell");
+        check(entered && boot.find("TinyOS Live v1.4") != std::string::npos, "wrong Shell");
         if (live_only) {
             test_live();
-            std::cout << "PASS UART system (AP01 only), cycles=" << cycles << std::endl;
+            std::cout << "PASS UART system (live only), cycles=" << cycles << std::endl;
             return;
         }
         test_shell();
         cmd("run blink", "PID 1");
         cmd("run sort", "PID 2");
-        ps({"shell", "blink", "sort"});
+        ps({"shell", "blink", "swsort"});
         cmd("restart blink", "PID 1");
         auto gpio = cmd("gpio", "LED: blink (PID 1)");
-        check(gpio.find("SEG: sort (PID 2)") != std::string::npos, "missing SEG owner");
+        check(gpio.find("SEG: swsort (PID 2)") != std::string::npos, "missing SEG owner");
         check(dut.led == 0xffff && dut.display == 0xa372, "initial outputs");
         dut.btn = 1; run(1400000);
         check(dut.display == 0x237a, "ascending sort");
@@ -438,6 +583,7 @@ struct Board {
         check(paired == 5*64+4, "expected 320 timed and four between-round pairs");
         std::cout << "Verified " << paired << " worker/Shell round trips" << std::endl;
         test_apps();
+        test_banks();
         test_live();
         for (auto c : std::string("reboot\r")) send(c);
         wait_for("Rebooting\r\nREADY\r\n");

@@ -1,0 +1,477 @@
+TinyOS Live v1.3 / 2026-12-26 / software and RTL regression
+Hardware source e09dd9f (unchanged). Simulation only. No new board measurements.
+RISC-V GCC 13.2.0, Icarus Verilog 12.0, Verilator 5.020
+
+python3 scripts/build_system.py
+RV02 bytes=24592 CRC32=8FD5DD01
+RV02 SHA256=46e4812d697df4127db72f2d3b392ddf129016542c239254e49fd7f78c11a921
+.text=14584/16384 B   .rodata=1872 B   .data=4 B   .bss=696 B
+Static including alignment: 0x2000..0x2a0f (2576/3072 B). Spare: 496 B.
+Stack frames from GCC .su: shell 432 B, matrix_rect 240 B, dispatch 64 B.
+Four task slots, one dispatcher stack, one 4096 B Live IMEM.
+
+python3 -m unittest discover -s tests/system -p 'test_*.py' -v
+test_dice_devices_and_legacy_build (test_build_app.CompilerTests.test_dice_devices_and_legacy_build) ... ok
+test_examples (test_build_app.CompilerTests.test_examples) ... ok
+test_invalid_rebuild_does_not_leave_stale_upload (test_build_app.CompilerTests.test_invalid_rebuild_does_not_leave_stale_upload) ... ok
+test_multiply_divide_uses_m (test_build_app.CompilerTests.test_multiply_divide_uses_m) ... ok
+test_stack_rejection_removes_stale_upload (test_build_app.CompilerTests.test_stack_rejection_removes_stale_upload) ... ok
+test_ap02_name_and_devices_outside_app_data (test_build_app.PacketTests.test_ap02_name_and_devices_outside_app_data) ... ok
+test_invalid_resources_and_names (test_build_app.PacketTests.test_invalid_resources_and_names) ... ok
+test_layout_gaps_zero_fill_and_crc (test_build_app.PacketTests.test_layout_gaps_zero_fill_and_crc) ... ok
+test_minimum_and_maximum (test_build_app.PacketTests.test_minimum_and_maximum) ... ok
+test_reject_invalid_code_or_data (test_build_app.PacketTests.test_reject_invalid_code_or_data) ... ok
+test_source_names_are_normalized (test_build_app.PacketTests.test_source_names_are_normalized) ... ok
+test_budget_and_diagnostics (test_build_app.StackTests.test_budget_and_diagnostics) ... ok
+test_bad_elf (test_download.ImageTests.test_bad_elf) ... ok
+test_boot_constants_and_runtime_data (test_download.ImageTests.test_boot_constants_and_runtime_data) ... ok
+test_elf_addressing_and_padding (test_download.ImageTests.test_elf_addressing_and_padding) ... ok
+test_imem_limits_and_harvard_overlap (test_download.ImageTests.test_imem_limits_and_harvard_overlap) ... ok
+test_led_vector_and_crc_error (test_download.ImageTests.test_led_vector_and_crc_error) ... ok
+test_low_ram_is_never_sent (test_download.ImageTests.test_low_ram_is_never_sent) ... ok
+test_m_extension_instruction_accepted (test_download.ImageTests.test_m_extension_instruction_accepted) ... ok
+test_no_blind_retry_or_writes_without_ready (test_download.ProtocolTests.test_no_blind_retry_or_writes_without_ready) ... ok
+test_pyserial_link (test_download.ProtocolTests.test_pyserial_link) ... ok
+test_repeated_prompt_short_writes_and_console_boundary (test_download.ProtocolTests.test_repeated_prompt_short_writes_and_console_boundary) ... ok
+test_retry_limit (test_download.ProtocolTests.test_retry_limit) ... ok
+test_retry_twice_after_nak (test_download.ProtocolTests.test_retry_twice_after_nak) ... ok
+test_rv02_download_and_version_length_mismatches (test_download.ProtocolTests.test_rv02_download_and_version_length_mismatches) ... ok
+test_write_stall (test_download.ProtocolTests.test_write_stall) ... ok
+test_bad_ap02_metadata_never_reaches_board (test_load_app.LoadTests.test_bad_ap02_metadata_never_reaches_board) ... ok
+test_command_line_load_does_not_boot_run_or_start_a_terminal (test_load_app.LoadTests.test_command_line_load_does_not_boot_run_or_start_a_terminal) ... ok
+test_invalid_packets_never_enter_binary_mode (test_load_app.LoadTests.test_invalid_packets_never_enter_binary_mode) ... ok
+test_load_only_and_preserve_subsequent_output (test_load_app.LoadTests.test_load_only_and_preserve_subsequent_output) ... ok
+test_loader_error_keeps_prompt_for_editor (test_load_app.LoadTests.test_loader_error_keeps_prompt_for_editor) ... ok
+test_no_binary_on_boot_prompt_unsupported_busy_or_timeout (test_load_app.LoadTests.test_no_binary_on_boot_prompt_unsupported_busy_or_timeout) ... ok
+test_read_full_ap02_packet (test_load_app.LoadTests.test_read_full_ap02_packet) ... ok
+test_rejection_or_missing_final_prompt_no_retry (test_load_app.LoadTests.test_rejection_or_missing_final_prompt_no_retry) ... ok
+test_source_and_packaged_input_both_validated (test_load_app.LoadTests.test_source_and_packaged_input_both_validated) ... ok
+test_busy_leaves_prompt_for_receiver (test_load_app.TerminalTests.test_busy_leaves_prompt_for_receiver) ... ok
+test_ctrl_l_is_passed_through_not_upload (test_load_app.TerminalTests.test_ctrl_l_is_passed_through_not_upload) ... ok
+test_local_compiler_failure_keeps_terminal_alive (test_load_app.TerminalTests.test_local_compiler_failure_keeps_terminal_alive) ... ok
+test_upload_prompt_succeeds_at_prompt (test_load_app.TerminalTests.test_upload_prompt_succeeds_at_prompt) ... ok
+test_upload_returns_current_app_name (test_load_app.TerminalTests.test_upload_returns_current_app_name) ... ok
+test_context_tab_and_ambiguous_list (test_terminal.EditorTests.test_context_tab_and_ambiguous_list) ... ok
+test_edit_keys (test_terminal.EditorTests.test_edit_keys) ... ok
+test_history_prefix_draft_cursor_and_bounds (test_terminal.EditorTests.test_history_prefix_draft_cursor_and_bounds) ... ok
+test_long_line_limit_is_relaxed_for_matmul (test_terminal.EditorTests.test_long_line_limit_is_relaxed_for_matmul) ... ok
+test_named_application_is_local_to_one_session (test_terminal.EditorTests.test_named_application_is_local_to_one_session) ... ok
+test_reverse_search_recall_cancel (test_terminal.EditorTests.test_reverse_search_recall_cancel) ... ok
+test_compact_eight_by_eight_and_mixed_formats (test_terminal.MatrixInputTests.test_compact_eight_by_eight_and_mixed_formats) ... ok
+test_exact_board_line_capacity (test_terminal.MatrixInputTests.test_exact_board_line_capacity) ... ok
+test_exit_submit_returns_local_action (test_terminal.MatrixInputTests.test_exit_submit_returns_local_action) ... ok
+test_interactive_cancel_returns_none (test_terminal.MatrixInputTests.test_interactive_cancel_returns_none) ... ok
+test_interactive_prompts_build_rectangular_command (test_terminal.MatrixInputTests.test_interactive_prompts_build_rectangular_command) ... ok
+test_mm_submit_returns_local_action (test_terminal.MatrixInputTests.test_mm_submit_returns_local_action) ... ok
+test_reject_impossible_dimensions_before_rows_and_recheck_after_each_row (test_terminal.MatrixInputTests.test_reject_impossible_dimensions_before_rows_and_recheck_after_each_row) ... ok
+test_editor_tab_completes_load_path (test_terminal.PathCompletionTests.test_editor_tab_completes_load_path) ... ok
+test_load_path_with_spaces_is_not_split (test_terminal.PathCompletionTests.test_load_path_with_spaces_is_not_split) ... ok
+test_path_match_filters_types_and_marks_directories (test_terminal.PathCompletionTests.test_path_match_filters_types_and_marks_directories) ... ok
+test_path_prompt_tab_completes (test_terminal.PathCompletionTests.test_path_prompt_tab_completes) ... ok
+test_typed_load_path_returns_local_upload_action (test_terminal.PathCompletionTests.test_typed_load_path_returns_local_upload_action) ... ok
+test_end_to_end_attach_ctrl_l_clears_screen (test_terminal.SessionTest.test_end_to_end_attach_ctrl_l_clears_screen)
+Exercise the same event loop as uart.cmd with a responding fake FPGA. ... ok
+test_end_to_end_exit_command_disconnects (test_terminal.SessionTest.test_end_to_end_exit_command_disconnects) ... ok
+test_end_to_end_typed_load_without_ctrl_l (test_terminal.SessionTest.test_end_to_end_typed_load_without_ctrl_l) ... ok
+test_queued_mm_cancel_then_exit (test_terminal.SessionTest.test_queued_mm_cancel_then_exit) ... ok
+test_queued_mm_rows_then_ps_then_exit (test_terminal.SessionTest.test_queued_mm_rows_then_ps_then_exit) ... ok
+test_queued_upload_name_completion_and_no_reentry_on_nested_prompt (test_terminal.SessionTest.test_queued_upload_name_completion_and_no_reentry_on_nested_prompt) ... ok
+test_rejected_upload_never_starts_old_program_and_recovers_at_prompt (test_terminal.SessionTest.test_rejected_upload_never_starts_old_program_and_recovers_at_prompt) ... ok
+test_windows_extended_keys_and_ctrl_c (test_terminal.SessionTest.test_windows_extended_keys_and_ctrl_c) ... ok
+test_appinfo_restores_completion_after_reattach (test_terminal.TranscriptTests.test_appinfo_restores_completion_after_reattach) ... ok
+test_async_draft_cursor_and_single_echo (test_terminal.TranscriptTests.test_async_draft_cursor_and_single_echo) ... ok
+test_async_notification_inside_wire_echo_and_lookalike_payload (test_terminal.TranscriptTests.test_async_notification_inside_wire_echo_and_lookalike_payload) ... ok
+test_boot_rider_attach_and_reboot (test_terminal.TranscriptTests.test_boot_rider_attach_and_reboot) ... ok
+test_color_split_boot_errors_and_no_color (test_terminal.TranscriptTests.test_color_split_boot_errors_and_no_color) ... ok
+test_detailed_host_help_and_legacy_sort_alias (test_terminal.TranscriptTests.test_detailed_host_help_and_legacy_sort_alias) ... ok
+test_local_actions_never_send_keys_or_truncated_commands (test_terminal.TranscriptTests.test_local_actions_never_send_keys_or_truncated_commands) ... ok
+test_multi_command_paste_fragmentation_and_cancel (test_terminal.TranscriptTests.test_multi_command_paste_fragmentation_and_cancel) ... ok
+test_top_never_queues_ps_and_exits_locally (test_terminal.TranscriptTests.test_top_never_queues_ps_and_exits_locally) ... ok
+
+----------------------------------------------------------------------
+Ran 75 tests in 8.368s
+
+OK
+
+AP02 applications built by scripts/build_app.py
+arithmetic     text= 40 init= 6 devices=0 CRC32=193B3F07
+dice           text=236 init= 0 devices=3 CRC32=F8ED7718
+state          text= 44 init= 1 devices=0 CRC32=CA0E93F6
+sum            text= 64 init= 0 devices=0 CRC32=7E957918
+switches       text= 36 init= 0 devices=0 CRC32=8A930041
+triangular     text= 68 init= 0 devices=0 CRC32=FD3A9C9D
+wait           text= 20 init= 0 devices=0 CRC32=42EFB732
+
+python3 scripts/test_kernel.py
+TB PASS tasks cycles=123760 traps=138 restored=126 switches=34
+TB PASS guard PID0 sentinel detected, cycles=1083
+TB PASS frame detected injected PID0 x8 error cycles=1305
+TB PASS serial TX full, RX wait, framing, reboot cycles=103872
+
+python3 scripts/test_system.py --bad-crc
+UART pin-level transcript (line endings normalized and trailing spaces removed)
+Boot -> PC=0 cycles=226023179 writes=6144
+version
+TinyOS Live v1.3
+tinyos > help
+help [cmd]
+info
+version
+uptime
+echo TEXT
+reboot
+ps
+apps
+run blink|swsort|rider|prime [N]|app|NAME
+kill PID|name
+restart PID|name
+load <path> on PC
+appinfo
+gpio
+sw
+led 0xFFFF
+fib 0..47
+prime 0..10000 / run prime [0..1000000]
+sort D D D D
+matmul [N|M K N] A B
+time CMD
+bench sort|syscall|switch|memory
+tinyos > apps
+blink stopped
+swsort stopped
+rider stopped
+prime stopped
+No app - use load <path>
+tinyos > help prime
+prime 0..10000 / run prime [0..1000000]
+tinyos > prime 1000000
+EINVAL try run prime 1000000
+tinyos > matmull
+EINVAL did you mean matmul?
+tinyos > echo hello TinyOS
+hello TinyOS
+tinyos > uptime
+Uptime 0 s
+tinyos > time fib 30
+832040
+Time 5290 cycles (105 us)
+tinyos > time sort 9 3 7 1
+1 3 7 9
+Time 5436 cycles (108 us)
+tinyos > kill shell
+EPERM shell is protected
+tinyos > ps
+PID NAME          STATE         RUNS     YIELDS
+0   shell         RUNNING        919         69
+1/4 used
+tinyos > run blink
+PID 1
+tinyos > run sort
+PID 2
+tinyos > ps
+PID NAME          STATE         RUNS     YIELDS
+0   shell         RUNNING       1052         80
+1   blink         SLEEP            1          0
+2   swsort        SLEEP            2          0
+3/4 used
+tinyos > restart blink
+PID 1
+tinyos > gpio
+SW=0xA372 BTN=0x0000 LED=0xFFFF SEG=0xA372
+LED: blink (PID 1)  SEG: swsort (PID 2)
+tinyos > led 0x1234
+EBUSY LED: blink (PID 1), try kill 1
+tinyos > run rider
+EBUSY LED: blink (PID 1), try kill 1
+tinyos > kill 1
+OK
+tinyos > run rider
+EBUSY SEG: swsort (PID 2), try kill 2
+tinyos > kill 2
+OK
+tinyos > bench switch
+N=64 K=128
+C I C0 CHECK
+75180 61012 168 OK
+75178 61012 168 OK
+75178 61012 168 OK
+75178 61012 168 OK
+75178 61012 168 OK
+cycles/op min median max 587 587 587
+tinyos > Verified 324 worker/Shell round trips
+fib 30
+832040
+tinyos > fib 47
+2971215073
+tinyos > fib 48
+EINVAL fib 0..47
+tinyos > fib 3x
+EINVAL fib 0..47
+tinyos > prime 1000
+168
+tinyos > sort 9 3 7 1
+1 3 7 9
+tinyos > matmul
+19 22
+43 50
+Compute: 304 cycles
+tinyos > time matmul 1234 5678
+19 22
+43 50
+Compute: 302 cycles
+Time 86641 cycles (1732 us)
+tinyos > time matmul 2 1234 5678
+19 22
+43 50
+Compute: 302 cycles
+Time 86675 cycles (1733 us)
+tinyos > time matmul 2 2 2 1234 5678
+19 22
+43 50
+Compute: 302 cycles
+Time 86033 cycles (1720 us)
+tinyos > matmul 1001 9876
+9 8
+7 6
+Compute: 302 cycles
+tinyos > matmul 2 3 2 1,-2,3,4,5,6 7,8,9,10,11,12
+22 24
+139 154
+Compute: 2874 cycles
+tinyos > time matmul 1 2 1 1,-2 3,4
+-5
+Compute: 273 cycles
+Time 43201 cycles (864 us)
+tinyos > matmul 1 -2147483648 -1
+-2147483648
+Compute: 209 cycles
+tinyos > run prime 300 2
+EINVAL run blink|swsort|rider|prime [N]|app|NAME
+tinyos > run prime 1000001
+EINVAL run blink|swsort|rider|prime [N]|app|NAME
+tinyos > run rider
+PID 1
+tinyos > run blink
+EBUSY LED: rider (PID 1), try kill 1
+tinyos > run sort
+EBUSY SEG: rider (PID 1), try kill 1
+tinyos > led 0xAAAA
+EBUSY LED: rider (PID 1), try kill 1
+tinyos > bench switch
+EBUSY stop other tasks, check ps
+tinyos > run prime 1000
+PID 2
+tinyos >
+[PID 2] prime 1000 = 168
+tinyos > kill 2
+ESRCH check ps
+tinyos > ps
+PID NAME          STATE         RUNS     YIELDS
+0   shell         RUNNING       3187        699
+1   rider         SLEEP           10          0
+2/4 used
+tinyos > kill 1
+OK
+tinyos > run blink
+PID 1
+tinyos > appinfo
+No app - use load <path>
+tinyos > run app
+EINVAL No app - use load <path>
+tinyos > load
+APP READY
+APP OK
+tinyos > appinfo
+app code=64 data=0 CRC32=0x42C63B03 ready name=app
+tinyos > run app
+PID 2
+tinyos >
+[PID 2] app = 55
+tinyos > kill 2
+ESRCH check ps
+tinyos > load
+APP READY
+APP OK
+tinyos > appinfo
+app code=64 data=0 CRC32=0x7E957918 ready name=sum
+tinyos > run sum
+PID 2
+tinyos >
+[PID 2] sum = 55
+tinyos > kill 2
+ESRCH check ps
+tinyos > run app
+PID 2
+tinyos >
+[PID 2] sum = 55
+tinyos > kill 2
+ESRCH check ps
+tinyos > load
+APP READY
+APP OK
+tinyos > appinfo
+app code=44 data=1 CRC32=0xCA0E93F6 ready name=state
+tinyos > run sum
+EINVAL run blink|swsort|rider|prime [N]|app|NAME
+tinyos > run state
+PID 2
+tinyos >
+[PID 2] state = 42
+tinyos > kill 2
+ESRCH check ps
+tinyos > run state
+PID 2
+tinyos >
+[PID 2] state = 42
+tinyos > kill 2
+ESRCH check ps
+tinyos > load
+APP READY
+EIO: previous app kept
+tinyos > load
+APP READY
+EIO: previous app kept
+tinyos > load
+APP READY
+EIO: previous app kept
+tinyos > appinfo
+app code=44 data=1 CRC32=0xCA0E93F6 ready name=state
+tinyos > run state
+PID 2
+tinyos >
+[PID 2] state = 42
+tinyos > kill 2
+ESRCH check ps
+tinyos > load
+APP READY
+EIO: previous app kept
+tinyos > run state
+PID 2
+tinyos >
+[PID 2] state = 42
+tinyos > kill 2
+ESRCH check ps
+tinyos > load
+APP READY
+EIO: reload app
+tinyos > run app
+EINVAL No app - use load <path>
+tinyos > load
+APP READY
+APP OK
+tinyos > appinfo
+app code=44 data=1 CRC32=0xCA0E93F6 ready name=state
+tinyos > load
+APP READY
+EIO: reload app
+tinyos > appinfo
+No app - use load <path>
+tinyos > load
+APP READY
+APP OK
+tinyos > appinfo
+app code=44 data=1 CRC32=0xCA0E93F6 ready name=state
+tinyos > load
+APP READY
+EIO: reload app
+tinyos > appinfo
+No app - use load <path>
+tinyos > run app
+EINVAL No app - use load <path>
+tinyos > load
+APP READY
+APP OK
+tinyos > appinfo
+app code=20 data=0 CRC32=0x42EFB732 ready name=wait
+tinyos > run app
+PID 2
+tinyos > ps
+PID NAME          STATE         RUNS     YIELDS
+0   shell         RUNNING     194723     190953
+1   blink         SLEEP            6          0
+2   wait          READY          806        806
+3/4 used
+tinyos > restart wait
+PID 2
+tinyos > run swsort
+PID 3
+tinyos > ps
+PID NAME          STATE         RUNS     YIELDS
+0   shell         RUNNING     194966     190971
+1   blink         SLEEP            6          0
+2   wait          READY          899        899
+3   swsort        SLEEP            2          0
+4/4 used
+tinyos > run prime
+ENOSPC 4/4 used, check ps
+tinyos > kill sort
+OK
+tinyos > load
+EBUSY
+tinyos > kill wait
+OK
+tinyos > ps
+PID NAME          STATE         RUNS     YIELDS
+0   shell         RUNNING     195293     190995
+1   blink         SLEEP            6          0
+2/4 used
+tinyos > load
+APP READY
+APP OK
+tinyos > appinfo
+app code=64 data=0 CRC32=0x7E957918 ready name=sum
+tinyos > run sum
+PID 2
+tinyos >
+[PID 2] sum = 55
+tinyos > kill 2
+ESRCH check ps
+tinyos > load
+APP READY
+APP OK
+tinyos > appinfo
+app code=236 data=0 CRC32=0xF8ED7718 ready name=dice
+tinyos > run dice
+EBUSY LED: blink (PID 1), try kill 1
+tinyos > ps
+PID NAME          STATE         RUNS     YIELDS
+0   shell         RUNNING     198228     193575
+1   blink         SLEEP            6          0
+2/4 used
+tinyos > kill blink
+OK
+tinyos > run swsort
+PID 1
+tinyos > run app
+EBUSY SEG: swsort (PID 1), try kill 1
+tinyos > led 0xAAAA
+OK
+tinyos > kill swsort
+OK
+tinyos > run dice
+PID 1
+tinyos > ps
+PID NAME          STATE         RUNS     YIELDS
+0   shell         RUNNING     198494     193597
+1   dice          SLEEP            1          0
+2/4 used
+tinyos > gpio
+SW=0xA372 BTN=0x0000 LED=0x0000 SEG=0x0000
+LED: dice (PID 1)  SEG: dice (PID 1)
+tinyos > run blink
+EBUSY LED: dice (PID 1), try kill 1
+tinyos > run swsort
+EBUSY SEG: dice (PID 1), try kill 1
+tinyos > led 0x1234
+EBUSY LED: dice (PID 1), try kill 1
+tinyos >
+[PID 1] dice: 2
+tinyos > kill dice
+OK
+tinyos > run rider
+PID 1
+tinyos > kill rider
+OK
+tinyos > PASS AP01/AP02 names, sum=55, state=42 twice, header and first-word timeout boundaries, CRC, yield, busy, kill, dice ownership, reload, writes=8225 reads=31887 yields=3485
+Boot -> PC=0 cycles=475095211 writes=4096
+PASS UART system, A372/237A/A732, reboot, cycles=475141308 traps=207124 mret=207124

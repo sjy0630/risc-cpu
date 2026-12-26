@@ -65,7 +65,7 @@ class EditorTests(unittest.TestCase):
         self.type("ru\t")
         self.assertEqual(self.e.line, "run ")
         self.assertIsNone(self.e.edit("\t"))
-        self.assertEqual(self.e.edit("\t").split(), st.APPS)
+        self.assertEqual(self.e.edit("\t").split(), sorted(set(st.APPS) | st.programs().keys()))
         self.type("pr\t")
         self.assertEqual(self.e.line, "run prime ")
         for cmd, expected in [("p", ["prime", "ps"]), ("bench s", ["sort", "switch", "syscall"])]:
@@ -79,6 +79,17 @@ class EditorTests(unittest.TestCase):
         self.e.edit("\t")
         self.assertEqual(self.e.line, "time matmul ")
         self.assertIn("time", self.e.edit("\t"))
+
+    def test_named_application_is_local_to_one_session(self):
+        self.e.loaded_app = "sum"
+        for verb in ("run", "kill", "restart"):
+            self.e.reset()
+            self.type(verb + " su\t")
+            self.assertEqual(self.e.line, verb + " sum ")
+        self.e.reset()
+        self.type("run sw\t")
+        self.assertEqual(self.e.line, "run swsort ")
+        self.assertNotIn("sum", st.APPS)
 
     def test_reverse_search_recall_cancel(self):
         self.type("fi\x12rim")
@@ -186,6 +197,40 @@ class PathCompletionTests(unittest.TestCase):
         self.assertIsNone(t.submit())
         self.assertIn(b"load <path>", b"".join(screen))
 
+    def test_commands_follow_directory_changes_without_restarting(self):
+        with patch.dict(os.environ, TINYOS_PROGRAMS=str(self.dir)):
+            for name in ("blink.c", "help.c", "too_long_for_a_name.c", "bad-name.c"):
+                (self.dir / name).touch()
+            found = st.programs()
+            self.assertTrue({"alpha", "alpine", "fib", "matmul", "sort", "prime"} <= found.keys())
+            self.assertFalse({"beta", "other", "blink", "help", "too_long_for_a_name", "bad-name"}
+                             & found.keys())
+            screen, sent = bytearray(), []
+            t = st.ShellTerminal(screen.extend, sent.append)
+            t.receive(st.PROMPT)
+            custom = self.dir / "demo123.c"
+            custom.touch()
+            for prefix in ("", "run ", "kill ", "restart ", "time ", "help "):
+                t.editor.reset()
+                for c in prefix + "demo\t":
+                    t.key(c)
+                self.assertEqual(t.editor.line, prefix + "demo123 ")
+            for command in ("demo123", "demo123 a b &", "run demo123 a", "time demo123 b"):
+                t.editor.line = command
+                self.assertEqual(t.submit(), ("program", (custom, command)))
+            t.editor.line = "run demo123" + " a" * 12
+            self.assertIsNone(t.submit())
+            self.assertIn(b"at most 11 arguments", screen)
+            t.editor.line = "help demo123"
+            t.submit()
+            self.assertIn(b"demo123 [args]", screen)
+            t.editor.line = "apps"
+            t.submit()
+            self.assertIn(b"PC       ", screen)
+            self.assertEqual(sent, [b"apps\r"])
+            self.assertNotIn("myfile", found)
+            (self.dir / "myfile.c").touch()
+            self.assertIn("myfile", st.programs())
 
 class MatrixInputTests(unittest.TestCase):
     def _term(self):
@@ -211,6 +256,30 @@ class MatrixInputTests(unittest.TestCase):
         keys = iter(["\x03"])
         with patch.object(st, "read_key", side_effect=lambda c: next(keys)):
             self.assertIsNone(st.read_matrix_command(term))
+
+    def test_compact_eight_by_eight_and_mixed_formats(self):
+        term, _ = self._term()
+        rows = ["1 " * 8] * 16
+        with patch.object(st, "read_input_line", side_effect=["8 8 8"] + rows):
+            command = st.read_matrix_command(term)
+        self.assertEqual(command, "matmul 8 8 8 " + "1" * 64 + " " + "1" * 64)
+        self.assertEqual(len(command), 142)
+        with patch.object(st, "read_input_line", side_effect=["1 2 1", "0 1", "-4", "12"]):
+            self.assertEqual(st.read_matrix_command(term), "matmul 1 2 1 01 -4,12")
+
+    def test_reject_impossible_dimensions_before_rows_and_recheck_after_each_row(self):
+        term, written = self._term()
+        for lines in (["16 8 16"], ["8 8 8", "-2147483648 " * 8]):
+            with patch.object(st, "read_input_line", side_effect=lines) as reader:
+                self.assertIsNone(st.read_matrix_command(term))
+            self.assertEqual(reader.call_count, len(lines))
+            self.assertIn(b"255-character", written[-1])
+
+    def test_exact_board_line_capacity(self):
+        term, _ = self._term()
+        lines = ["1 8 29", "1 " * 8] + ["0 " * 29] * 8
+        with patch.object(st, "read_input_line", side_effect=lines):
+            self.assertEqual(len(st.read_matrix_command(term)), 255)
 
     def test_mm_submit_returns_local_action(self):
         screen, sent = [], []
@@ -276,7 +345,7 @@ class TranscriptTests(unittest.TestCase):
             self.assertFalse(other.color)
 
     def test_async_draft_cursor_and_single_echo(self):
-        self.receive(st.PROMPT)
+        self.receive(b"TinyOS Live v1.3\r\n" + st.PROMPT)
         self.type("fi 30")
         for _ in range(3):
             self.t.key("\x1b[D")
@@ -306,7 +375,7 @@ class TranscriptTests(unittest.TestCase):
 
     def test_multi_command_paste_fragmentation_and_cancel(self):
         self.t.receive(st.PROMPT)
-        self.type("run app\rps\rhelp prime\ruptime\r")
+        self.type("run app\rps\rhelp uptime\ruptime\r")
         self.assertEqual(self.tx, [b"run app\r"])
         self.screen.clear()
         self.t.receive(b"run app\r\nPID 3\r\ntinyos > \r\n[PID 3] app = 55\r\ntinyos > ")
@@ -314,9 +383,9 @@ class TranscriptTests(unittest.TestCase):
         self.assertIn(b"[PID 3] app = 55", self.screen)
         self.assertEqual(self.tx, [b"run app\r", b"ps\r"])
         self.receive(b"ps\r\n1/4 used\r\ntinyos > ")
-        self.assertEqual(self.tx[-1], b"help prime\r")
+        self.assertEqual(self.tx[-1], b"help uptime\r")
         self.type("\x03")
-        self.receive(b"help prime\r\nprime 0..10000\r\ntinyos > ")
+        self.receive(b"help uptime\r\nuptime\r\ntinyos > ")
         self.assertEqual(len(self.tx), 3)
         self.type("echo a long command\rreboot\r")
         self.receive(b"echo a lo\r\nEIO\r\ntinyos > ")
@@ -344,6 +413,44 @@ class TranscriptTests(unittest.TestCase):
         self.type("top\n\x03")
         self.assertFalse(self.t.top)
 
+    def test_top_keeps_background_result_and_exit_code_in_one_uart_chunk(self):
+        self.receive(st.PROMPT)
+        self.type("top\n")
+        self.t.tick(0)
+        self.t.receive(b"ps\r\n1/4 used\r\ntinyos > \r\n[PID 2] prime: 78498\r\ntinyos > "
+                       b"\r\n[PID 2] prime = 0\r\ntinyos > ")
+        self.assertIn(b"[PID 2] prime: 78498", self.screen)
+        self.assertIn(b"[PID 2] prime = 0", self.screen)
+
+    def test_detailed_host_help_and_legacy_sort_alias(self):
+        self.receive(st.PROMPT)
+        self.type("help\rhelp run\rhelp sort\rhelp matmul\rhelp mm\r")
+        for word in (b"swsort", b"cooperative", b"Compute", b"255 characters"):
+            self.assertIn(word, self.screen)
+        self.assertFalse(self.tx)
+        self.type("run sort\r")
+        self.assertEqual(self.tx, [b"run sort\r"])
+        self.t.editor.loaded_app = "sum"
+        self.receive(b"run sort\r\nPID 1\r\nREADY\r\n")
+        self.assertIsNone(self.t.editor.loaded_app)
+
+    def test_appinfo_restores_completion_after_reattach(self):
+        self.receive(st.PROMPT)
+        self.type("appinfo\r")
+        self.receive(b"appinfo\r\napp code=64 data=0 CRC32=0x12345678 ready name=sum\r\ntinyos > ")
+        self.type("run su\t")
+        self.assertEqual(self.t.editor.line, "run sum ")
+        self.type("\x15apps\r")
+        self.receive(b"apps\r\nNo app - use load <path>\r\ntinyos > ")
+        self.assertIsNone(self.t.editor.loaded_app)
+        self.type("appinfo\r")
+        self.receive(b"appinfo\r\nbank 0 app code=64 data=0 PID 1 name=baseprog\r\n"
+                     b"bank 2 app code=32 data=0 ready name=otherprog\r\ntinyos > ")
+        self.type("run base\t")
+        self.assertEqual(self.t.editor.line, "run baseprog ")
+        self.type("\x15time otherp\t")
+        self.assertEqual(self.t.editor.line, "time otherprog ")
+
     def test_local_actions_never_send_keys_or_truncated_commands(self):
         self.receive(st.PROMPT)
         self.type("clear\nhistory\nhelp keys\n")
@@ -362,6 +469,144 @@ class TranscriptTests(unittest.TestCase):
 
 
 class SessionTest(unittest.TestCase):
+    def test_background_then_matrix_then_foreground_and_failed_launch(self):
+        term, sent = MagicMock(), []
+        port = term.serial
+        wire = bytearray(b"TinyOS Live v1.4\r\ntinyos > ")
+        screen = bytearray()
+        term.console.write_bytes.side_effect = screen.extend
+        type(port).in_waiting = PropertyMock(side_effect=lambda: len(wire))
+        slots = iter([7, 3, 3, 0])
+        compiler = MagicMock()
+        compiler.ProgramTooLarge = type("ProgramTooLarge", (RuntimeError,), {})
+
+        def packet(name, slot):
+            body = struct.pack("<BB14sI", 2, slot << 2, name.encode(), 0x13)
+            return struct.pack("<4sIII", b"AP03", 4, 0, zlib.crc32(body)) + body
+
+        def compile_cached(path, slot):
+            if path.stem == "matmul" and slot:
+                raise compiler.ProgramTooLarge("too large")
+            return packet(path.stem, slot)
+
+        def read(n):
+            result = bytes(wire[:n])
+            del wire[:n]
+            return result
+
+        def write(data):
+            sent.append(data)
+            if data == b"slots\r":
+                wire.extend(f"slots\r\nSLOTS {next(slots)}\r\ntinyos > ".encode())
+            elif data.startswith(b"load "):
+                wire.extend(data + b"\nAPP READY\r\n")
+            elif data.startswith(b"AP03"):
+                wire.extend(b"APP OK\r\ntinyos > ")
+            else:
+                wire.extend(data + b"\n" + {
+                    b"prime 1000000 &\r": b"PID 1\r\n",
+                    b"matmul 1 2 1 12 -3,4\r": b"5\r\n",
+                    b"time fib 10\r": b"55\r\nTime 123 cycles (2 us)\r\n",
+                    b"ps\r": b"4/4 used\r\n",
+                }[data] + st.PROMPT)
+            return len(data)
+
+        compiler.compile_cached.side_effect = compile_cached
+        port.write.side_effect, port.read.side_effect = write, read
+        commands = "prime 1000000 &\rmm\r1 2 1\r1 2\r-3\r4\rtime fib 10\rsort 3 1 4 2\rps\rexit\r"
+        with patch.dict(sys.modules, compile_local=compiler), \
+                patch.object(st, "console_mode", return_value=nullcontext()), \
+                patch.object(st, "read_key", side_effect=commands):
+            st.interact(term, download.AppKeys(term), download._write_all)
+        self.assertEqual(sent, [
+            b"slots\r", b"load 2 prime\r", packet("prime", 2), b"prime 1000000 &\r",
+            b"slots\r", b"load 0 matmul\r", packet("matmul", 0), b"matmul 1 2 1 12 -3,4\r",
+            b"slots\r", b"load 1 fib\r", packet("fib", 1), b"time fib 10\r",
+            b"slots\r", b"ps\r",
+        ])
+        self.assertIn(b"Time 123 cycles", screen)
+        self.assertNotIn(b"APP READY", screen)
+        self.assertTrue(any("ENOSPC" in c.args[0] for c in term.console.write.call_args_list))
+
+    def _paste_while_busy(self, pasted, replies, *, frame=None, after="", during_compile=b""):
+        """Hold fib's response until all pasted keys have reached the editor queue."""
+        term = MagicMock()
+        port = term.serial
+        wire = bytearray(b"TinyOS Live v1.3\r\n" + st.PROMPT)
+        sent, screen = [], bytearray()
+        term.console.write_bytes.side_effect = screen.extend
+        type(port).in_waiting = PropertyMock(side_effect=lambda: len(wire))
+
+        def read(count):
+            result = bytes(wire[:count])
+            del wire[:count]
+            return result
+
+        def write(data):
+            sent.append(data)
+            if data != b"fib 10\r":
+                wire.extend(replies[data])
+            return len(data)
+
+        def compile_app(path):
+            self.assertEqual(path, Path("demo.app"))
+            wire.extend(during_compile)
+            return frame
+
+        def keyboard():
+            yield from "fib 10\r" + pasted
+            self.assertEqual(sent, [b"fib 10\r"])
+            wire.extend(b"fib 10\r\n55\r\ntinyos > ")
+            yield None
+            yield from after
+            # A replayed command can enqueue a new reply during receive().
+            # Give the event loop another iteration to consume it.
+            for _ in range(len(replies)):
+                if not wire:
+                    break
+                yield None
+            self.fail("exit was lost or needed another keyboard event")
+
+        port.read.side_effect, port.write.side_effect = read, write
+        with patch.object(download, "read_app", side_effect=compile_app), \
+                patch.object(st, "console_mode", return_value=nullcontext()), \
+                patch.object(st, "read_key", side_effect=keyboard()):
+            st.interact(term, download.AppKeys(term), download._write_all)
+        self.assertFalse(wire)
+        return sent, screen
+
+    def test_queued_mm_rows_then_ps_then_exit(self):
+        command = b"matmul 1 2 1 12 -3,4\r"
+        replies = {command: command + b"\n5\r\ntinyos > ", b"ps\r": b"ps\r\n1/4 used\r\ntinyos > "}
+        for eol in ("\r", "\r\n", "\n"):
+            pasted = eol.join(["mm", "1 2 1", "1 2", "-3", "4", "ps", "exit", ""])
+            sent, _ = self._paste_while_busy(pasted, replies)
+            self.assertEqual(sent, [b"fib 10\r", command, b"ps\r"])
+
+    def test_queued_mm_cancel_then_exit(self):
+        sent, _ = self._paste_while_busy("mm\r\rexit\r", {})
+        self.assertEqual(sent, [b"fib 10\r"])
+
+    def test_queued_upload_name_completion_and_no_reentry_on_nested_prompt(self):
+        body = struct.pack("<BB14s", 1, 0, b"sum") + b"1234"
+        frame = struct.pack("<4sIII", b"AP02", 4, 0, zlib.crc32(body)) + body
+        replies = {b"load\r": b"load\r\nAPP READY\r\n", frame: b"APP OK\r\ntinyos > ",
+                   b"run sum \r": b"run sum \r\nPID 1\r\ntinyos > "}
+        sent, screen = self._paste_while_busy(
+            "load demo.app\rrun su\t\rexit\r", replies, frame=frame,
+            during_compile=b"\r\n[PID 1] prime 10 = 4\r\ntinyos > ")
+        self.assertIn(b"[PID 1] prime 10 = 4", screen)
+        self.assertEqual(sent, [b"fib 10\r", b"load\r", frame, b"run sum \r"])
+
+    def test_rejected_upload_never_starts_old_program_and_recovers_at_prompt(self):
+        frame = struct.pack("<4sIII", b"AP01", 4, 0, zlib.crc32(b"abcd")) + b"abcd"
+        sent, screen = self._paste_while_busy(
+            "load demo.app\rrun app\r",
+            {b"load\r": b"load\r\nEBUSY\r\ntinyos > ", b"ps\r": b"ps\r\ntinyos > "},
+            frame=frame, after="ps\rexit\r")
+        self.assertIn(b"Cleared queued input", screen)
+        self.assertEqual(sent, [b"fib 10\r", b"load\r", b"ps\r"])
+
     def test_windows_extended_keys_and_ctrl_c(self):
         console = MagicMock()
         console.navcodes = {"H": "\x1b[A", "S": "\x1b[3~"}

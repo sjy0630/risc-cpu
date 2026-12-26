@@ -90,13 +90,27 @@ python3 scripts/run_isa.py --suite random --sim verilator
 
 [当前系统构建](../scripts/build_system.py)和[独立 Rider](../scripts/build_rider.py)共用 `-march=rv32im_zicsr -mabi=ilp32`。在线应用使用 RV32IM。三个入口都可生成 32 位整数乘除指令，均禁用压缩指令。固定镜像的 `build_program.py` 默认仍为 RV32I。
 
-**从旧版升级**要先构建 Boot 和 TinyOS，使用 `build_uart.tcl` 重建位流，再通过 JTAG 配置 FPGA。旧的 `ENABLE_M=0` 位流执行到 M 扩展指令时会停机，串口重传无法改变硬件参数。首次部署和应用替换见[在线加载流程](LiveC.md#deploy)。
+从 **未启用 RV32M 的旧版** 升级时要先构建 Boot 和 TinyOS，使用 `build_uart.tcl` 重建位流，再通过 JTAG 配置 FPGA。旧的 `ENABLE_M=0` 位流执行到 M 扩展指令时会停机，串口重传无法改变硬件参数。首次部署和应用替换见[在线加载流程](LiveC.md#deploy)。
 
 | 触发时机 | 对象与生成方法 | 串口协议 |
 | --- | --- | --- |
 | 首次启动或复位后 | `python3 scripts/build_system.py` 生成 Boot 和 TinyOS Live。当前系统指令 RAM 4096 字，数据 RAM 4096 字。 | Boot 收 RV02，16 KiB 指令加 8 KiB 数据，含首尾字段共 24,592 B。 |
-| 在 TinyOS 内换应用 | `python3 scripts/build_app.py software/live/sum.c --out build/sum.app`。采用 `-march=rv32im -mabi=ilp32`，`ENTRY(main)`，入口 PC `0x4000`。 | Shell 收 AP01，含指令和初始数据。`run app` 启动执行，保留 OS。 |
+| 按名运行程序 | 增强终端查找 `software/programs/NAME.c` 或 `TINYOS_PROGRAMS`，自动选择分区和缓存。可手动运行 `python3 scripts/build_app.py software/programs/prime.c --slot 2`。 | AP03，分区 0/1/2 分别链接到 PC `0x4000`、`0x4800`、`0x4C00`，详见[内存图](LiveC.md#protocol)。 |
+| 在 TinyOS 内换应用 | `python3 scripts/build_app.py software/live/sum.c --out build/sum.app`。采用 `-march=rv32im -mabi=ilp32`，`ENTRY(main)`，入口 PC `0x4000`。 | 默认生成 AP02，含名称、设备声明、指令和初始数据。用 `run sum` 或 `run app` 执行。`--ap01` 为未声明设备的程序生成旧格式。 |
 | 切换为独立裸机镜像 | `python3 scripts/build_rider.py`。在 Shell 执行 `reboot` 后下载。 | Boot 收 RV01，共 16,400 B，原任务结束。 |
+
+### TinyOS Live v1.4 的独立应用
+
+[程序目录](../software/programs)独立于固件构建。每份源文件提供 `int main(int argc, char **argv)` 或 `int main(void)`。使用 [tinyos.h](../software/include/tinyos.h) 的输出函数，系统会通过 Shell 统一写串口。程序退出码与输出内容分开。长循环需主动让出。修改用户程序后可直接再次输入程序名，终端按预处理后的源代码、工具链、构建脚本、链接脚本和分区检查缓存。
+
+| 示例 | 结果 | 参数与调度 |
+| --- | --- | --- |
+| `fib 30` | `832040` | 0 至 47，按无符号整数显示 |
+| `sort 9 3 7 1` | `1 3 7 9` | 四个十进制数字，独立于外设任务 `swsort` |
+| `prime 1000` | `168` | 0 至 1000000，省略时取 100000，每 16 次试除主动让出 |
+| `time matmul` | 两行 `19 22` 和 `43 50` | 也可用 `matmul M K N A B`。每个维度 1 至 32，元素可用连续数字或逗号分隔的带符号整数 |
+
+`prime 1000000 &` 启动后，前台还可执行 `time matmul`。两者各占一个任务槽。矩阵程序预先解析逗号列表，`Compute` 逐行累加计算周期，含读取计数器的部分 ECALL 开销，排除参数解析、结果输出和行间让出。`Time` 包括板上的任务创建、调度与输出，不含编译和传输。不同版本的 `Compute` 测量边界有差异。
 
 ### 课程版构建记录（历史 RV32I 配置）
 

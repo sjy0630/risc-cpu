@@ -26,8 +26,8 @@ FLAGS = [*COMMON_FLAGS, "-mno-relax", "-Wl,--no-relax"]
 OS_FLAGS = [*COMMON_FLAGS, "-mrelax", "-Wl,--relax,--no-check-sections"]
 
 
-def _sections(elf, entry):
-    """Walk ELF32 section VMAs. Only the two project linker layouts are accepted."""
+def _sections(elf, entry, *, metadata=None):
+    """Walk ELF32 sections, optionally including one non-loaded metadata section."""
     if len(elf) < 52 or elf[:7] != b"\x7fELF\x01\x01\x01":
         raise ValueError("expected a little-endian ELF32 file")
     kind, cpu, version, pc, _, shoff, flags, _, _, _, stride, count, strings = \
@@ -44,12 +44,19 @@ def _sections(elf, entry):
     # Instruction and data VMAs can overlap across the two physical memories.
     used = {True: [], False: []}
     for index, kind, flags, addr, off, length in table:
-        if not flags & 2 or not length:
+        if not length or (not flags & 2 and metadata is None):
             continue
         end = names.find(b"\0", index)
         if end < 0:
             raise ValueError("invalid section name")
         name = names[index:end].decode("ascii")
+        if not flags & 2:
+            # Non-ALLOC metadata does not occupy instruction or data memory.
+            if name == metadata:
+                if kind != 1 or off + length > len(elf):
+                    raise ValueError(f"invalid metadata section: {name}")
+                yield name, addr, length, elf[off:off + length]
+            continue
         expected = {".text": (1, 6), ".rodata": (1, 2), ".data": (1, 3), ".bss": (8, 3)}
         if expected.get(name) != (kind, flags & 7):
             raise ValueError(f"unexpected allocated section or attributes: {name}")

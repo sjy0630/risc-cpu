@@ -1,14 +1,17 @@
-"""Boot RV01/RV02 images or upload an AP01 application to a live TinyOS."""
+"""Boot RV01/RV02 images or upload an AP01, AP02 or AP03 app to TinyOS."""
 import argparse
 from pathlib import Path
+import re
 import struct
 import sys
 import time
 import zlib
 
 if __package__:
+    from .build_app import HEADER as APP_HEADER, HEADER2 as APP_HEADER2, CODE_SIZE, DATA_SIZE, parse_app
     from .build_system import system_images
 else:
+    from build_app import HEADER as APP_HEADER, HEADER2 as APP_HEADER2, CODE_SIZE, DATA_SIZE, parse_app
     from build_system import system_images
 
 
@@ -17,22 +20,13 @@ ACK, NAK = b"\x06", b"\x15"
 HEADERS = {8192: struct.pack("<4sII", b"RV01", 8192, 8192),
            16384: struct.pack("<4sII", b"RV02", 16384, 8192)}
 HEADER = HEADERS[8192]  # legacy callers
-APP_HEADER = struct.Struct("<4sIII")
 APP_READY = b"APP READY\r\n"
 APP_OK = b"APP OK\r\n"
 PROMPT = b"tinyos > "
 
 
 def validate_app(frame):
-    """Validate the complete AP01 packet before entering binary mode."""
-    if len(frame) < APP_HEADER.size:
-        raise ValueError("truncated AP01 header")
-    magic, code, data, crc = APP_HEADER.unpack_from(frame)
-    if (magic != b"AP01" or not 4 <= code <= 4096 or code % 4 or data > 2048
-            or len(frame) != APP_HEADER.size + code + data):
-        raise ValueError("invalid AP01 magic, section sizes or packet length")
-    if zlib.crc32(frame[APP_HEADER.size:]) != crc:
-        raise ValueError("AP01 payload CRC mismatch")
+    parse_app(frame)
 
 
 def read_app(path):
@@ -46,7 +40,7 @@ def read_app(path):
         frame = compile_source(path)
     elif path.suffix.lower() == ".app":
         with path.open("rb") as src:
-            frame = src.read(APP_HEADER.size + 4096 + 2048 + 1)
+            frame = src.read(APP_HEADER2.size + CODE_SIZE + DATA_SIZE + 1)
     else:
         raise ValueError("select a .c source file or an .app packet")
     validate_app(frame)
@@ -63,32 +57,95 @@ def _write_all(port, data):
     port.flush()
 
 
-def _app_reply(port, ready, timeout):
-    # Accept only complete protocol lines. A Boot ROM READY, an echoed
-    # partial command or an unknown firmware must never trigger a transfer.
-    accepted = (APP_READY, b"load\r\n" + APP_READY) if ready else (APP_OK + PROMPT,)
-    response = bytearray()
+def _app_reply(port, command, expected, timeout, notify):
+    """Accept only exact replies, allowing TinyOS to redraw an interrupted echo."""
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        response.extend(port.read(1))
-        if response in accepted:
-            return
-        for error in (b"EBUSY", b"EINVAL", b"EIO"):
-            if response.endswith(error + b"\r\n"):
-                raise OSError("TinyOS load failed: " + error.decode())
-        if response.endswith(PROMPT) or len(response) > 512 or response == READY:
-            raise OSError(f"unexpected TinyOS load response: {bytes(response[:80])!r}")
-    stage = "APP READY" if ready else "APP OK and the Shell prompt"
-    raise TimeoutError(f"missing {stage}; no automatic retry")
+
+    def read(prompt=False):
+        buf = bytearray()
+        while time.monotonic() < deadline:
+            buf.extend(port.read(1))
+            if prompt:
+                if buf == PROMPT:
+                    return
+                if not PROMPT.startswith(buf):
+                    break
+            elif buf.endswith(b"\r\n"):
+                return bytes(buf)
+            elif buf == PROMPT or len(buf) > 512:
+                break
+        else:
+            raise TimeoutError("missing TinyOS reply or prompt; no automatic retry")
+        raise OSError(f"unexpected TinyOS response: {bytes(buf[:80])!r}")
+
+    while True:
+        line = read()
+        if line in expected:
+            if line != APP_READY:
+                read(prompt=True)
+            return line
+        if command and line == command + b"\r\n":
+            command = None
+            continue
+        if command and command.startswith(line[:-2]):
+            # A task may finish during compilation or after some echo bytes.
+            # Its event is followed by a prompt and the full command echo.
+            event = read()
+            if re.fullmatch(rb"\[PID [1-3]\] [^\r\n]*\r\n", event):
+                read(prompt=True)
+                if notify:
+                    notify(event)
+                continue
+        # Leave the prompt for the editor on rejection. Never send binary
+        # after a Boot READY, a partial command or an unfamiliar response.
+        raise OSError("TinyOS load failed: " + line[:-2].decode("ascii", "replace"))
 
 
-def load_app(port, frame, *, timeout=4.0):
+def load_app(port, frame, *, timeout=4.0, notify=None):
     """At an empty TinyOS prompt, load one app without running it or rebooting."""
-    validate_app(frame)
-    _write_all(port, b"load\r")
-    _app_reply(port, True, timeout)
+    app = parse_app(frame)
+    command = b"load" if app.slot is None else f"load {app.slot} {app.name}".encode()
+    _write_all(port, command + b"\r")
+    _app_reply(port, command, (APP_READY,), timeout, notify)
     _write_all(port, frame)
-    _app_reply(port, False, timeout)
+    _app_reply(port, None, (APP_OK,), timeout, notify)
+    return app.name
+
+
+def _program_frame(source, free):
+    """Prefer a small bank. Banks 1 and 2 have identical capacity."""
+    if not free:
+        raise RuntimeError("ENOSPC: no free task or app bank. Check ps and apps.")
+    if __package__:
+        from .compile_local import compile_cached, ProgramTooLarge
+    else:
+        from compile_local import compile_cached, ProgramTooLarge
+    slot = free.bit_length() - 1
+    try:
+        frame = compile_cached(source, slot)
+    except ProgramTooLarge:
+        if not slot:
+            raise
+        if not (free & 1):
+            raise RuntimeError("ENOSPC: this program needs bank 0. Check ps and apps.") from None
+        slot = 0
+        frame = compile_cached(source, slot)
+    app = parse_app(frame)
+    if app.slot != slot or app.name != source.stem:
+        raise ValueError("compiled app does not match the requested name and bank")
+    return frame
+
+
+def prepare_program(port, source, *, timeout=4.0, notify=None):
+    """Select a free bank and load the linked image. The caller issues the command."""
+    _write_all(port, b"slots\r")
+    masks = [f"SLOTS {i}\r\n".encode() for i in range(8)]
+    reply = _app_reply(port, b"slots", masks, timeout, notify)
+    try:
+        frame = _program_frame(Path(source), masks.index(reply))
+    except OSError as err:  # file error with a known-good board prompt
+        raise RuntimeError(f"local build failed: {err}") from err
+    return load_app(port, frame, timeout=timeout, notify=notify)
 
 
 def frame_from_images(rom, ram):
@@ -160,7 +217,7 @@ def download(port, frame, *, ready_timeout=10.0, reply_timeout=3.0):
 
 
 class AppKeys:
-    """Host-side terminal helper: key passthrough, display, and AP01 upload."""
+    """Host-side terminal helper: key passthrough, display, and app upload."""
 
     def __init__(self, term):
         self.term = term
@@ -179,6 +236,34 @@ class AppKeys:
         self.pending = key not in ("\r", "\n")
         self.tail = b""
         return key
+
+    def _take_prompt(self):
+        # The single-threaded editor may have been compiling while a task
+        # printed an event. Finish receiving any partial redraw first.
+        port = self.term.serial
+        count = port.in_waiting
+        if count:
+            self.receive(port.read(count))
+        deadline = time.monotonic() + 2.0
+        while self.tail != PROMPT and time.monotonic() < deadline:
+            self.receive(port.read(1))
+        if self.tail != PROMPT:
+            raise OSError("Shell is no longer at an empty prompt")
+        self.tail = b""
+
+    def prepare(self, source):
+        """Prepare a PC command in the single-reader editor without a nested prompt."""
+        console = self.term.console
+        try:
+            self._take_prompt()
+            name = prepare_program(self.term.serial, source, notify=console.write_bytes)
+            self.tail = PROMPT
+            return name
+        except (RuntimeError, ValueError, ImportError) as err:
+            self.tail = PROMPT  # local error after the slots response
+            console.write(f"{err}\r\n")
+        except OSError as err:
+            console.write(f"{err}. Wait for the Shell prompt before retrying.\r\n")
 
     def upload(self, *, threaded=True, path=None):
         term = self.term
@@ -205,18 +290,16 @@ class AppKeys:
         if threaded:
             term._stop_reader()
         try:
-            if not threaded:
-                # The single-threaded editor was away during compilation.
-                # Show any intervening [PID ...] messages before the handshake.
-                count = term.serial.in_waiting
-                if count:
-                    self.receive(term.serial.read(count))
-            if self.tail != PROMPT:
-                raise OSError("Shell is no longer at an empty prompt")
-            self.tail = b""
-            load_app(term.serial, frame)
-            term.console.write("APP OK. Enter 'run app' to start.\r\n")
+            if threaded:
+                if self.tail != PROMPT:
+                    raise OSError("Shell is no longer at an empty prompt")
+                self.tail = b""
+            else:
+                self._take_prompt()
+            name = load_app(term.serial, frame, notify=term.console.write_bytes)
+            term.console.write(f"APP OK. Enter 'run {name}' to start.\r\n")
             self.receive(PROMPT)
+            return name
         except OSError as err:
             term.console.write(f"\r\n{err}. Wait for the Shell prompt before retrying.\r\n")
         finally:
@@ -240,7 +323,8 @@ def terminal(port, *, raw=False):
             from .shell_terminal import interact
         else:
             from shell_terminal import interact
-        print("At tinyos > use arrows, Tab, Ctrl+R or help keys.", file=sys.stderr, flush=True)
+        print("At tinyos > use apps to list programs. Try prime 100000 & or time fib 30. "
+              "Use arrows, Tab, Ctrl+R or help keys.", file=sys.stderr, flush=True)
         return interact(term, keys, _write_all)
     term.console.getkey = keys.getkey
     term.console.write_bytes = keys.receive
@@ -281,7 +365,7 @@ def main():
         args.port = resolve_port(args.port)
         if args.load:
             frame = read_app(args.load)
-            print(f"AP01 {len(frame)} bytes. Expecting an empty TinyOS prompt on {args.port}.",
+            print(f"{frame[:4].decode()} {len(frame)} bytes. Expecting an empty TinyOS prompt on {args.port}.",
                   file=sys.stderr, flush=True)
         elif not args.attach:
             frame = led_test_frame() if args.led_test else frame_from_elf(args.elf.read_bytes())
@@ -294,8 +378,8 @@ def main():
                 print(f"Attached to {args.port}. Press Enter at the Shell for a prompt.", file=sys.stderr)
                 return terminal(port, raw=args.raw)
             if args.load:
-                load_app(port, frame)
-                print("APP OK. Reattach and enter 'run app' to start.")
+                name = load_app(port, frame)
+                print(f"APP OK. Reattach and enter 'run {name}' to start.")
                 return
             attempts = download(port, frame)
             print(f"ACK after {attempts} attempt(s)", file=sys.stderr, flush=True)

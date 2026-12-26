@@ -5,7 +5,7 @@ import re
 import sys
 import time
 
-from download import download, read_reply, wait_ready, NAK, frame_from_elf
+from download import download, load_app, read_reply, wait_ready, NAK, frame_from_elf
 
 PROMPT = b"tinyos > "
 
@@ -56,6 +56,11 @@ def run(port, frame, demo):
         require(match in out, f"{line!r}: expected {match!r}")
         return out
 
+    def stage(name, slot):
+        from compile_local import compile_cached
+        load_app(port, compile_cached(Path(__file__).resolve().parents[1] /
+                                      "software/programs" / f"{name}.c", slot))
+
     def load():
         attempts = download(port, frame)
         log(f"ACK attempts={attempts} crc32={int.from_bytes(frame[-4:], 'little'):08X}")
@@ -68,8 +73,8 @@ def run(port, frame, demo):
 
     def launch():
         command(b"run blink", b"PID 1\r\n")
-        command(b"run sort", b"PID 2\r\n")
-        return tasks(b"blink", b"sort")
+        command(b"run " + display, b"PID 2\r\n")
+        return tasks(b"blink", display)
 
     # Raw writes are intentional here. The production sender rejects corrupt frames.
     bad = bytearray(frame)
@@ -82,23 +87,45 @@ def run(port, frame, demo):
         log(f"NAK {name}")
     # Keep the original course image testable via the optional ELF argument.
     modern = load()
+    banked = False
+    display = b"sort"
     if modern:
         version = command(b"version", b"TinyOS Live v1.")
-        if b"Live v1.2" in version:
+        banked = b"Live v1.4" in version
+        current = banked or b"Live v1.3" in version
+        if banked:
+            command(b"slots", b"SLOTS 7")
+            command(b"fib 30", b"EINVAL")
+            stage("matmul", 0)
+            stage("fib", 1)
+            stage("prime", 2)
+        if current:
+            display = b"swsort"
+            for line in (b"time matmul", b"time matmul 1234 5678", b"time matmul 2 1234 5678"):
+                out = command(line, b"\r\n19 22\r\n43 50\r\n")
+                times = re.search(rb"Compute: (\d+) cycles\r\nTime (\d+) cycles \((\d+) us\)", out)
+                require(times and 0 < int(times[1]) < int(times[2])
+                        and int(times[2]) // 50 == int(times[3]), "invalid matrix timing")
+        if current or b"Live v1.2" in version:
+            label = b"Compute: " if current else b"Cycles: "
             command(b"matmul 2 3 2 1,-2,3,4,5,6 7,8,9,10,11,12",
-                    b"\r\n22 24\r\n139 154\r\nCycles: ")
-            command(b"time matmul 1 2 1 1,-2 3,4", b"\r\n-5\r\nCycles: ")
+                    b"\r\n22 24\r\n139 154\r\n" + label)
+            command(b"time matmul 1 2 1 1,-2 3,4", b"\r\n-5\r\n" + label)
             command(b"matmul 1 2 1 1,-2 3,4", b"\r\n-5\r\n")
             command(b"matmul 1 -2147483648 -1", b"\r\n-2147483648\r\n")
             command(b"matmul 1 2 1 2147483647,1 1,1", b"\r\n-2147483648\r\n")
             command(b"matmul 2 3 2 1234 5678", b"EINVAL")
             command(b"fib 30".ljust(255), b"\r\n832040\r\n")
         command(b"help", b"appinfo")
-        require(b"1000000" in command(b"help prime", b"run prime"), "prime limits")
-        require(b"matmul" in command(b"matmull", b"EINVAL").split(b"EINVAL", 1)[1],
-                "missing spelling suggestion")
-        require(b"run prime 1000000" in command(b"prime 1000000", b"EINVAL"),
-                "missing background suggestion")
+        if banked:
+            command(b"help slots", b"slots")
+            require(b"restart" in command(b"restatr", b"EINVAL"), "missing spelling hint")
+        else:
+            require(b"1000000" in command(b"help prime", b"run prime"), "prime limits")
+            require(b"matmul" in command(b"matmull", b"EINVAL").split(b"EINVAL", 1)[1],
+                    "missing spelling suggestion")
+            require(b"run prime 1000000" in command(b"prime 1000000", b"EINVAL"),
+                    "missing background suggestion")
         command(b"echo hello TinyOS", b"\r\nhello TinyOS\r\n")
         timed = command(b"time fib 30", b"\r\n832040\r\n")
         elapsed = re.search(rb"Time (\d+) cycles \((\d+) us\)\r\n", timed)
@@ -122,15 +149,28 @@ def run(port, frame, demo):
         (b"prime 10000", b"1229"), (b"sort 9 3 7 1", b"1 3 7 9"),
         (b"matmul", b"19 22\r\n43 50"), (b"matmul 1001 9876", b"9 8\r\n7 6"),
     ):
+        if banked and expr.startswith(b"sort "):
+            stage("sort", 1)
         command(expr, b"\r\n" + answer + b"\r\n")
+    if banked:
+        stage("fib", 1)
     for expr in (b"fib 48", b"fib -1", b"prime 10001", b"run prime 1000001",
                  b"run prime 1 2", b"run prime 99999999999999999", b"sort 1 2 3",
                  b"matmul 1234 56x8", b"matmul 0 1234"):
+        if banked:
+            if expr == b"prime 10001":
+                command(expr, b"1229")
+                continue
+            if expr.startswith(b"sort "):
+                stage("sort", 1)
+            expr = expr.removeprefix(b"run ")
         command(expr, b"EINVAL")
+    if banked:
+        stage("fib", 1)
     first = launch()
     command(b"run rider", b"EBUSY")
     command(b"run prime 1000000", b"PID 3\r\n")
-    tasks(b"blink", b"sort", b"prime")
+    tasks(b"blink", display, b"prime")
     command(b"run prime", b"EBUSY")
     command(b"kill 3", b"\r\nOK\r\n")
     command(b"kill 3", b"ESRCH")
@@ -139,7 +179,7 @@ def run(port, frame, demo):
     if modern:
         require(b"blink" in busy and b"kill 1" in busy, "missing LED recovery hint")
         gpio = command(b"gpio", b"LED: blink (PID 1)")
-        require(b"SEG: sort (PID 2)" in gpio, "missing SEG owner")
+        require(b"SEG: " + display + b" (PID 2)" in gpio, "missing SEG owner")
     command(b"bench sort", b"EBUSY")
     command(b"kill 0", b"EPERM")
     seen = set()
@@ -150,15 +190,15 @@ def run(port, frame, demo):
         require(m, "missing LED readback")
         seen.add(m[1])
     require(seen == {b"0000", b"FFFF"}, "LED did not alternate")
-    second = tasks(b"blink", b"sort")
-    for task in (b"blink", b"sort"):
+    second = tasks(b"blink", display)
+    for task in (b"blink", display):
         require(second[task] > first[task], f"{task!r} made no progress")
     if modern:
         command(b"restart blink", b"PID 1\r\n")
-        tasks(b"blink", b"sort")
+        tasks(b"blink", display)
         command(b"kill blink", b"\r\nOK\r\n")
         command(b"kill 1", b"ESRCH")
-        command(b"gpio", b"SEG: sort (PID 2)")
+        command(b"gpio", b"SEG: " + display + b" (PID 2)")
         command(b"run blink", b"PID 1\r\n")
     command(b"kill 1", b"\r\nOK\r\n")
     command(b"kill 1", b"ESRCH")
@@ -172,13 +212,17 @@ def run(port, frame, demo):
     command(b"run sort", b"EBUSY")
     command(b"led 0x1234", b"EBUSY")
     command(b"info", b"SEG=0xCAFE")
-    command(b"run prime 30000", b"PID 2\r\n")
+    command(b"prime 30000 &" if banked else b"run prime 30000", b"PID 2\r\n")
     command(b"bench switch", b"EBUSY")
     command(b"fib 30", b"832040\r\n")
     # Completion must wake a blocked reader and restore its unfinished line.
     send(b"fi")
     notice = expect(PROMPT + b"fi", timeout=10)
-    require(b"fi\r\n[PID 2] prime 30000 = 3245\r\n" in notice, "completion or redraw")
+    if banked:
+        require(b"fi\r\n[PID 2] prime: 3245\r\n" in notice, "result or redraw")
+        require(b"[PID 2] prime = 0\r\n" in expect(PROMPT + b"fi"), "completion or redraw")
+    else:
+        require(b"fi\r\n[PID 2] prime 30000 = 3245\r\n" in notice, "completion or redraw")
     command(b"b 30", b"832040\r\n")
     command(b"kill 2", b"ESRCH")
     command(b"kill 1", b"\r\nOK\r\n")
@@ -205,7 +249,7 @@ def run(port, frame, demo):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port", required=True)
-    ap.add_argument("--demo", action="store_true", help="leave blink and sort running")
+    ap.add_argument("--demo", action="store_true", help="leave blink and the switch sorter running")
     ap.add_argument("elf", nargs="?", type=Path, default=Path("build/system/tinyos.elf"))
     args = ap.parse_args()
     import serial

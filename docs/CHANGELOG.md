@@ -1,7 +1,7 @@
 # TinyOS 更新日志
 
 本文件记录 TinyOS 串口操作系统的版本更新，版本号对应板端 `version` 命令的输出。TinyOS Live 沿用 RV02 Boot
-协议和 AP01 应用包格式。12 月 26 日的 v1.2 启用了硬件乘除和动态预测，升级时需更新位流。TinyOS Live 之前的课程版（RV01）作为前身一并列出。
+协议。v1.4 的按名启动使用 AP03，手动装载支持 AP01 和 AP02。12 月 26 日的 v1.2 启用了硬件乘除和动态预测，升级时需更新位流。TinyOS Live 之前的课程版（RV01）作为前身一并列出。
 
 历史版本的详细实现与实测依据见 [Shell.md](Shell.md)、[LiveC.md](LiveC.md)、[System.md](System.md)、
 [BoardResults.md](BoardResults.md) 和 [UartBoot.md](UartBoot.md)。
@@ -10,6 +10,8 @@
 
 | 版本 | 时间 | 代码 | 摘要 |
 | --- | --- | --- | --- |
+| **v1.4** | 2026-12-26 | 基于 v1.3 | 电脑端应用目录、编译缓存、AP03 三分区、前后台独立任务和标准输出 |
+| **v1.3** | 2026-12-26 | 基于 `e09dd9f` | 统一任务注册、设备、事件与矩阵计时，AP02 命名应用，四槽协作调度保持不变。 |
 | **v1.2** | 2026-12-26 | `dd357dc` 及矩阵优化 | 串口位流启用 M 扩展与 BPU=2，矩阵改用硬件 MUL。[实板复测](BoardResults.md#live-v12) |
 | v1.2 初版 | 2026-12-25 | `7efbab4` | `load 路径` + 路径补全、交互式 `mm`、任意维含负数 `matmul`、`exit`、Ctrl+C/U/L（Ctrl+L 清屏）、`help` 排版；沿用 RV02/AP01、不改位流 |
 | **v1.1** | 2026-12-23 | `796df8a` | 电脑端行编辑/历史/补全/`top`；板端新增按名称管理任务、`time`、`appinfo`、`apps`、`gpio`、`uptime`、`version`、`restart`、`echo` 等；实板记录 CRC `2687DF4A` |
@@ -17,6 +19,21 @@
 | **课程版 TinyOS**（RV01，前身） | 2026-12-22 | `6a0a307`、`07eb0d5`、`722fc71` | UART 引导（RV01）、协作式四槽内核、Shell 与内置任务、Rider、后台 prime 与四任务实板验证；系统 CRC `83F713EB` |
 
 > `version` 命令和 v1.x 命名始于 `796df8a`；之前的 Live 初版在本文档中回溯记为 v1.0。
+
+## v1.4 · 程序与系统分离（2026-12-26）
+
+- `fib`、`sort`、`matmul`、`prime` 移到 [software/programs](../software/programs)。增强终端按名称查找，使用与板端空闲分区匹配的程序包。新程序可使用 `main(argc, argv)` 及 [tinyos.h](../software/include/tinyos.h) 的字符、整数和格式化输出。
+- `NAME args` 前台执行，`NAME args &` 或 `run NAME args` 后台执行。两种方式均占一个 PID。`time NAME args` 测量前台运行，不含编译和上传。`run sort` 继续作为 `run swsort` 的别名。
+- 保留四个 1 KiB 任务栈和协作式调度，最多三个不同的在线程序。AP03 按 2/1/1 KiB 分开链接代码、工作数据及快照。加载期间暂停其他在线任务，结束后恢复。旧格式可使用整个程序区。
+- 仅更新软件，已有匹配的 RV32IM Live 位流可直接更新系统和电脑端工具。[验证记录](SystemValidation.md)区分仿真与历史板测。
+
+## v1.3 · 任务与应用管理（2026-12-26）
+
+- [注册表](../software/kernel/registry.c)保存入口、名称、参数、设备和任务标志。`WAIT_EVENT` 统一收输入、退出和消息，`GETC` 只读字节。`ACQUIRE`、`RELEASE` 和 `OWNER` 管理 LED 与 SEG。骰子通过 `NOTIFY` 交给 Shell 打印。
+- [AP02](LiveC.md#protocol) 支持按名运行、停止和重启。首个完整指令字写入前失败可保留旧程序，覆盖后失败须重新加载。编译检查 880 B 栈预算，无法静态保证所有调用路径。
+- 板端拆分 Shell，精简帮助，保留拼写提示。`run swsort` 取代拨码任务的旧名称，`run sort` 仍兼容。终端处理本地动作排队、程序名补全、矩阵压缩和 255 字符预判。
+- 各种 `matmul` 输入共用逐行计时区间。`Compute` 计入访问和乘加，排除输出。`time matmul` 另报含输出与调度的 `Time`。
+- [构建与回归记录](evidence/tinyos-v13-sim.txt)来自交叉编译和 RTL 仿真。保持 4 个任务槽、单外部应用区和协作调度，本版没有改 RTL，也没有新增实板数据。
 
 ## v1.2 · RV32IM 位流与矩阵优化（2026-12-26）
 

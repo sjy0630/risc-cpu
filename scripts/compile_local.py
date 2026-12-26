@@ -8,8 +8,10 @@ import tempfile
 
 if __package__:
     from .build_program import ROOT, compiler
+    from .build_app import ProgramTooLarge
 else:
     from build_program import ROOT, compiler
+    from build_app import ProgramTooLarge
 
 
 def _run(argv):
@@ -20,15 +22,29 @@ def _run(argv):
         raise RuntimeError("local compiler timed out") from exc
     if result.returncode:
         message = (result.stderr or result.stdout).decode("utf-8", "replace")
+        if result.returncode == 3 and "--cache" in argv:
+            raise ProgramTooLarge(message.strip()[-500:])
         raise RuntimeError("Local compilation failed\n" + message.strip()[-1800:])
+    # The interactive path captures the compiler's stdout and stderr. Keep
+    # stack diagnostics visible without printing WSL startup chatter.
+    for line in result.stderr.decode("utf-8", "replace").splitlines():
+        if line.startswith("Stack warning:"):
+            print(line, file=sys.stderr)
     return result.stdout.decode("utf-8").strip()
 
 
-def compile_source(path):
+def compile_cached(path, slot):
+    """Build the source for a specific AP03 bank using the compiler-side cache."""
+    if slot not in (0, 1, 2):
+        raise ValueError("invalid AP03 bank")
+    return compile_source(path, slot=slot)
+
+
+def compile_source(path, *, slot=None):
     """Build before asking the board to enter binary mode. Do not reuse stale files."""
     source = Path(path).resolve(strict=True)
     if source.suffix != ".c" or not source.is_file():
-        raise ValueError("Select a .c file defining int main(void)")
+        raise ValueError("Select a .c file defining main")
     try:
         compiler()
         native = True
@@ -55,5 +71,7 @@ def compile_source(path):
                 argv.append("RISCV_GCC=" + root + "/" + cc.as_posix())
             argv += ["python3", "-B", "scripts/build_app.py", src,
                      "--out", output.relative_to(ROOT).as_posix()]
+        if slot is not None:
+            argv += ["--slot", str(slot), "--cache"]
         _run(argv)
         return output.read_bytes()
