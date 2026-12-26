@@ -126,7 +126,7 @@
 
 乘法每拍可发射一条。EX 在 `ex_fire && ex_is_mul && !flush_mem` 时锁存前递后的操作数及取高位标志。下一拍 `mem_mul_valid` 与 EX/MEM 中的 PC、rd 和写回控制对齐，MEM 计算乘积并在拍末写入 MEM/WB 的 ALU 结果字段。连续乘法可连续保持有效，下一条指令引起的 `flush_mem` 只影响即将进入 MEM 的指令。乘法不会置位 `ex_md_wait`。
 
-除法与取余独占 EX。从启动拍起冻结 IF、ID、EX，随后 `div_busy` 保持 32 拍。`div_done` 有效时解冻，拍末将 `div_result` 锁存进 EX/MEM，合计占用 EX 34 拍。独立除法可在前一条乘法经过 MEM 时启动。同步复位清除乘法有效位并取消除法。
+除法与取余独占 EX。从启动拍起冻结 IF、ID、EX。普通请求按被除数幅值的有效字节数迭代 4、8、12 或 16 拍，期间 `div_busy=1`。除数幅值为 0 或 1，或被除数幅值小于除数时，启动后下一拍直接置 `div_done=1`，全程 `div_busy=0`。两条路径都在 `div_done=1` 的交付拍解除除法阻塞，拍末将 `div_result` 锁存进 EX/MEM。总占用见[架构说明第 3.3 节](Architecture.md)。独立除法可在前一条乘法经过 MEM 时启动。同步复位清除乘法有效位并取消除法。
 
 ### 2.4 CSR、异常与停机
 
@@ -344,9 +344,9 @@ ID 中的系统指令（CSR/`ECALL`/`MRET`）需等待 EX、MEM、WB 全部排�
 | `input` | `src_b` | 32 | 乘数 / 除数（前递后） |
 | `output` | `mul_valid` | 1 | 上拍发射的乘法有效，接到 `mem_mul_valid` |
 | `output` | `mul_result` | 32 | 乘积的高字或低字，接到 `mem_mul_result` |
-| `output` | `div_busy` | 1 | 除法迭代中 |
+| `output` | `div_busy` | 1 | 仅在 Radix-4 迭代时拉高，快速返回时始终为 0 |
 | `output` | `div_done` | 1 | 除法结果有效，解除 EX 阻塞 |
-| `output` | `div_result` | 32 | 商或余数，含除零和有符号溢出处理 |
+| `output` | `div_result` | 32 | 仅在 `div_done` 有效时采样，含除零和有符号溢出处理 |
 
 ### 4.4 访存对齐检查与字节对齐单元（`lsu_align.v`）
 

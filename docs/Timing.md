@@ -1,6 +1,6 @@
 # Timing — 时序收敛记录与 50 MHz 时钟方案
 
-> 当前 TinyOS Live v1.2 的 RV32IM 位流见[第 11 节](#timing-v12)。[第 10 节](#live-timing)保留早期 Live 位流数据。
+> 流水乘法和 Radix-4 除法尚未完成 Vivado 布局布线和 Basys3 复测。下列时序数据均来自改动前的位流。TinyOS Live v1.2 的 RV32IM 位流见[第 11 节](#timing-v12)。[第 10 节](#live-timing)保留早期 Live 位流数据。
 
 > 本文记录 [eb2abef](https://github.com/sjy0630/risc-cpu/commit/eb2abefdb1b890de7c24fd88a62b261cc15d5b63) 的 100 MHz 实现结果：默认配置达到 WNS **+0.406 ns**。
 > **2026-12-20 更新**　接入双镜像排序程序后，100 MHz 直连 `soc_top` 不收敛（WNS **−3.867 ns**）。改用 50 MHz `basys3_top` 后 WNS 为 **+4.038 ns**，已生成位流，详见[第 8 节](#sort-timing)。串口系统的独立验收见[第 9 节](#system-timing)。

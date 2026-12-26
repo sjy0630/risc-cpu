@@ -4,7 +4,7 @@
 
 > **TinyOS 串口位流**默认使用 RV32IM + Zicsr、完整前递和 2 位动态分支预测（`BPU_MODE=2`）。**固定裸机镜像**默认使用 RV32I、完整前递和静态不跳转。先读 [RTL 指南](rtl/README.md)，再按 [程序构建与回归](docs/Programs.md) 运行第一段 C 程序。板级时序见 [Timing.md](docs/Timing.md)。
 
-> **乘法流水线**　四种乘法均支持每拍发射一条独立指令，开启前递时紧邻的 EX 数据依赖停 1 拍。见[架构说明](docs/Architecture.md)与[整核测试](tb/core/tb_mul_pipeline.v)。下方板测、时序与资源数据对应改动前的 v1.2 位流。新版需重新综合、布局布线并上板验证。
+> **RV32M 乘除法**　四种乘法均可每拍发射一条独立指令，开启前递时紧邻的 EX 数据依赖停 1 拍。除法与取余采用 Radix-4，跳过被除数幅值的前导零字节，含启动和交付共占用 EX 2 至 18 拍。TinyOS 的 `prime` 已改用 `REMU`。见[架构说明](docs/Architecture.md)与[整核测试](tb/core/tb_mul_pipeline.v)。下方板测、时序与资源数据对应改动前的 v1.2 位流。新版需重新综合、布局布线并上板验证。
 
 ## TinyOS Live · 在运行中的系统里加载 C 应用
 

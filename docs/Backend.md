@@ -1,8 +1,6 @@
 # Backend — 成员 B 模块实现与验证（Interface v2.3）
 
-> 状态：**M1 后端基础模块已完成**；`mul_div`（M 扩展，P1）与 `csr_file`（Zicsr，P2）已同步实现。
-> 所有模块端口、位宽与编码严格遵循 [Interface.md](Interface.md) §4，未修改公共接口；
-> 仿真工具为 Vivado Simulator 2019.1，五个单元 TB 全部 PASS。
+> 当前实现包含流水乘法、Radix-4 除法和 Zicsr。端口和时序见 [Interface.md](Interface.md) 第 2.3 节与第 4 节。此前的 Vivado 报告对应旧版 RTL。
 
 ## 1. 交付清单
 
@@ -34,24 +32,20 @@
 - `ECALL`/`MRET` 分别重定向到 `csr_mtvec`/`csr_mepc`，且无论预测是否命中都会重定向。
 - 对齐检查：任何实际跳转的目标 `addr[1:0] != 0` 即拉高 `ex_target_misaligned`（IALIGN=32）。
 
-### 2.3 `mul_div`（多周期握手）
+### 2.3 `mul_div`（流水乘法与 Radix-4 除法）
 
-- 状态机：`IDLE → MUL/DIV → DONE → IDLE`；`busy = (state == MUL || state == DIV)`，
-  `done = (state == DONE)`，`done` 恰好拉高 1 拍且该拍 `busy = 0`，与 Interface §2.3 一致。
-- 乘法：启动边沿锁存操作数与 `md_op`，下一拍产生 32×32→64 组合乘积并寄存结果，**启动后第 2 拍 `done`**。
-  三种符号组合分别计算：`MULH`（S×S）、`MULHSU`（S×U）、`MULHU`（U×U）；`MUL` 取低 32 位。
-- 除法：32 拍恢复余数迭代（无符号幅值），**启动后第 33 拍 `done`**；有符号除法先取幅值，
-  收尾按符号修正（商符号 `a[31]^b[31]`，余数符号随被除数）。
-- RISC-V 边界规则：
+- 四种乘法在 EX 选择符号或零扩展，共用 MEM 中的一个 33×33 有符号乘法器。`mul_valid` 与 EX/MEM 对齐，乘积选出对应的 32 位进入 MEM/WB。独立乘法可逐拍发射。
+- 除法状态机走 `S_IDLE → S_DIV → S_DONE → S_IDLE`。启动时计算幅值、结果符号和 3 倍除数。每拍并行试减 1、2、3 倍除数，产生两位商。每个前导零字节省去 4 拍迭代。
+- 除数幅值为 0、1 或被除数幅值更小时，状态从 `S_IDLE` 直接转到 `S_DONE`。结果符号在交付拍修正。详见[架构说明第 3.3 节的周期表](Architecture.md)。
 
-  | 操作 | `b == 0` | `a = -2^31, b = -1` | 其他 |
-  |---|---|---|---|
-  | `DIV` | `0xFFFF_FFFF`（-1） | `0x8000_0000` | 向零截断 |
-  | `DIVU` | `0xFFFF_FFFF` | — | 无符号商 |
-  | `REM` | `a` | `0` | 余数符号随被除数 |
-  | `REMU` | `a` | — | 无符号余数 |
+| 操作 | `b == 0` | `a = -2^31, b = -1` | 其他 |
+|---|---|---|---|
+| `DIV` | `0xFFFF_FFFF`（-1） | `0x8000_0000` | 向零截断 |
+| `DIVU` | `0xFFFF_FFFF` | — | 无符号商 |
+| `REM` | `a` | `0` | 余数符号随被除数 |
+| `REMU` | `a` | — | 无符号余数 |
 
-- 复位同步取消当前运算（`busy = done = 0`，状态回 `IDLE`）；`done` 周期内 `start` 被忽略。
+同步复位清除 `mul_valid` 并取消除法。`div_busy` 仅在迭代时拉高。`div_done` 在交付拍拉高一次，此时不接受新请求。
 
 ### 2.4 `lsu_align`
 
@@ -78,8 +72,7 @@
 
 ## 3. 与顶层 / 其他成员的接口约定
 
-1. **EX 控制**：`start = rst_n && ex_valid && ex_is_md && !busy && !done && !stop_pending`；
-   `ex_md_wait = ex_valid && ex_is_md && !md_done`。`done` 拍顶层应把 `result` 锁入 EX/MEM 并解除阻塞。
+1. **EX 控制**。乘法在 `ex_fire && ex_is_mul && !flush_mem` 时发射。除法从启动到迭代结束保持 `ex_md_wait = ex_valid && ex_is_div && !div_done`。交付时把 `div_result` 锁入 EX/MEM。
 2. **防组合环**：`ex_actual_taken/target/misaligned` 与 `csr_access_err` 不得再与 `ex_stop`/`ex_fire` 组合；
    顶层只用 `ex_valid` 门控它们。
 3. **CSR 掩码由 `ex_stage` 计算**：`csr_re_mask = !(csr_op == CSR_RW && rd == 0)`；
@@ -93,24 +86,24 @@
 
 ## 4. 单元测试与结果
 
-运行环境：Vivado Simulator 2019.1，TB 时钟 100 MHz，`xvlog -i rtl/include`。
+以下为 Verilator 5.054 的回归结果。Icarus Verilog 12.0 也通过了这五个测试台。两种仿真器的随机输入序列不同，逐拍检查总数可能不同。
 
 | Testbench | 主要覆盖 | 检查数 | 结果 |
 |---|---|---:|---|
 | `tb_alu` | 11 种运算、回绕、移位量截断、有/无符号比较、非法编码 | 31 | PASS |
 | `tb_branch_resolve` | 6 种分支跳/不跳、负偏移、JAL/JALR、bit0 清零、对齐错误、ECALL/MRET、预测命中/失误、`ex_fire` 隔离 | 27 | PASS |
 | `tb_lsu_align` | 字节/半字/字对齐检查、4 种 byte lane、SB/SH/SW 掩码与移位、LB/LH/LW/LBU/LHU 扩展 | 40 | PASS |
-| `tb_mul_div` | 8 条 M 指令、除零、`-2^31/-1` 溢出、符号截断、握手时序、busy 忽略、运算中复位、每指令 40 组随机对拍 | 1415 | PASS |
+| `tb_mul_div` | 8 条 M 指令、连续乘法、除零和溢出、幅值边界、3D 位宽、握手周期、忙时忽略、运算中复位、每指令 40 组随机对拍 | 3325 | PASS |
 | `tb_csr_file` | 复位值、读写/置位/清零、读屏蔽、只读与非法 CSR、`csr_access_err` 门控、ECALL/MRET、计数器写入优先/进位/halt 冻结 | 88 | PASS |
 
-合计 **1601** 项检查，全部通过，无编译告警。
+合计 **3511** 项检查，全部通过。
 
 ### 4.1 对应 Development.md 测试计划的 B 侧条目
 
 | Development.md §4 条目 | 本侧覆盖情况 |
 |---|---|
 | ALU / Branch：有/无符号比较、算术右移、JAL/JALR、目标非对齐检测 | `tb_alu`、`tb_branch_resolve` 全覆盖；错误路径 Store 屏蔽由顶层 `ex_stop` 负责 |
-| M 扩展：`MULH`/`MULHSU`/`MULHU`、正负数除余、除零与 `-2^31/-1` 溢出、连续 M 指令、复位中断 | `tb_mul_div` 全覆盖；"启动当拍阻塞"由顶层 `ex_md_wait` 实现，模块提供对应 `busy/done` 时序 |
+| M 扩展：`MULH`/`MULHSU`/`MULHU`、正负数除余、除零与 `-2^31/-1` 溢出、连续 M 指令、复位中断 | `tb_mul_div` 核对结果和握手，`tb_mul_pipeline` 核对退休间隔和前递 |
 | LSU：四种 byte lane、符号/零扩展、`SB/SH/SW` 写掩码、自然对齐错误 | `tb_lsu_align` 全覆盖；读写互斥断言属 `cpu_top`/BRAM 集成项 |
 | CSR / Stop：CSR 旧值与读写掩码、非法 CSR、`ECALL` 不退休、`MRET` 返回、计数器写优先 | `tb_csr_file` 覆盖 CSR 侧；"不退休/年轻指令无副作用/EBREAK 停机"由顶层 `stop_pending` 与 `hazard_unit` 完成 |
 
@@ -128,6 +121,17 @@ xelab tb_mul_div -debug typical -s sim_tb_mul_div && xsim sim_tb_mul_div -R
 xelab tb_csr_file -debug typical -s sim_tb_csr_file && xsim sim_tb_csr_file -R
 ```
 
+### 4.2 `count_primes` 整核周期对照
+
+用 GCC 14.2 和 `scripts/build_system.py` 分别编译 `ded07d4` 与本版 TinyOS。测试台打开前递、M、CSR 和 BPU=2，从复位释放计到 `EBREAK` 停机。仅在测试镜像中把入口换成设置栈、装入上限、调用 `count_primes` 和停机的五条指令，并将 `yield` 入口改为 `ret`。表中不含系统调度及串口开销，正式镜像保留每 16 次试除让出 CPU 的行为。
+
+| 上限 | 素数个数 | 原软件求余（拍） | `REMU` 与原除法器（拍） | `REMU` 与 Radix-4 提前结束（拍） |
+|---:|---:|---:|---:|---:|
+| 1,000 | 168 | 152,488 | 102,730 | 44,898 |
+| 10,000 | 1,229 | 4,401,495 | 2,397,613 | 1,053,213 |
+
+后两列使用完全相同的机器码。上限为 10,000 时均退休 531,508 条指令，除法等待从 1,846,614 拍降至 502,214 拍。完整系统另用 `python scripts/test_system.py --bad-crc` 验证前后台 `prime 1000` 均得到 168。
+
 ## 5. 里程碑检查项
 
 - [x] M0：确认执行/访存/握手/CSR 语义，接口未改动。
@@ -136,12 +140,11 @@ xelab tb_csr_file -debug typical -s sim_tb_csr_file && xsim sim_tb_csr_file -R
 - [x] M4（提前）：CSR/Zicsr 最小机器模式、`ECALL`/`MRET` 与计数器。
 - [x] `tb_top` 已覆盖整核 M 等待、ECALL 冲刷及错误路径 Store 屏蔽。
 - [ ] 综合资源与时序：待整核上板后由 C 统计 WNS/LUT/FF/DSP/BRAM。
-- [ ] `riscv-tests` 适配后的 `rv32ui-p`/`rv32um-p` 回归（整核阶段）。
+- [x] 适配后的 `riscv-tests` 回归通过 RV32I 41 项和 RV32M 8 项。跳过 `fence_i` 和 `ma_data`。
 
 ## 6. 已知限制与后续
 
-- 乘除法为阻塞式多周期单元（乘法 2 拍、除法 33 拍），未做流水化或提前结束优化；
-  若 P1 性能对比显示除法占比过高，可增加"商位提前收敛"优化。
+- 除法与取余仍独占 EX，最坏占用 18 拍。流水乘法与新除法器的 50 MHz 时序需用 Vivado 重新验证。
 - `csr_file` 仅覆盖 Interface §2.4 的最小清单，不包含中断、`mtval`、`mscratch`、特权级切换与
   `mstatus` 其余字段；`mstatus.MPP` 固定为 M。
 - `mtvec` 写入按 WARL 处理：忽略 MODE 并强制 Direct/4 字节对齐，不产生非法访问错误。

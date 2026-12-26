@@ -27,7 +27,7 @@ module tb_mul_pipeline;
         .debug_trap_valid(trap), .debug_trap_pc(), .debug_trap_cause()
     );
 
-    // rd=0 表示不写寄存器。gap=0 表示只核对顺序和结果，不约束除法或重定向延迟。
+    // rd=0 表示不写寄存器。gap=0 表示首条或重定向后只核对顺序和结果。
     integer words = 0, count = 0;
     reg [31:0] want_pc [0:255], want_data [0:255];
     reg [4:0] want_rd [0:255];
@@ -91,11 +91,22 @@ module tb_mul_pipeline;
 
         // 独立 DIV 启动会清空下一拍 EX/MEM，仍须保留本拍较老的乘积。
         md(`MD_MUL, 24,  1,  4, -3, 1);
-        md(`MD_DIV, 25,  2,  3, -1, 0);
+        md(`MD_DIV, 25,  2,  3, -1, 6); // 启动、4 拍迭代、交付
         md(`MD_MUL, 16,  4,  4,  9, 1);
-        md(`MD_DIV, 17, 16,  3,  4, 0);
+        md(`MD_DIV, 17, 16,  3,  4, 7); // 另等 1 拍乘积
         md(`MD_MUL, 18, 17,  4, 12, 1);
-        md(`MD_REM, 19, 18, 16,  3, 0);
+        md(`MD_REM, 19, 18, 16,  3, 7);
+        // 连续快速返回和依赖前递。x28 为除零余数，x29 为 -2 / -1。
+        md(`MD_DIVU, 27,  3,  4,  0, 2);
+        md(`MD_REM,  28,  2, 27, -2, 2);
+        md(`MD_DIV,  29, 28,  1,  2, 2);
+        md(`MD_MUL,  30, 29,  4,  6, 1);
+        // 补齐 2、3、4 个有效字节的整核退休间隔，含背靠背除法。
+        emit(32'h000012b7, 5,  4096, 1); // lui x5,1
+        emit(32'h00010337, 6, 65536, 1); // lui x6,16
+        md(`MD_DIVU, 5, 5, 3,         2048, 10);
+        md(`MD_REMU, 6, 6, 4,            1, 14);
+        md(`MD_DIVU, 7, 1, 3, 32'h7fff_ffff, 18);
         md(`MD_MUL, 20, 19,  3,  6, 1);
         emit(32'h008a0463, 0, 0, 2);   // beq x20,x8,+8
         rom[words] = 32'h02420433;     // 错误路径的 mul x8,x4,x4 不得写回

@@ -152,7 +152,7 @@ flowchart TD
 - **blink** 独占 LED，从 `FFFF` 开始，每次睡眠 500 ms 后与 `0000` 交替。占用期间 Shell 的 LED 写操作返回 EBUSY。
 - **sort** 独占 SEG，每隔约 10 ms 采样。初始显示拨码原值，方向默认升序，记录启动时的上键电平。上键上升沿切换排序，左、右键分别选升序、降序，同按时右键优先，松开后方向保持。输入 `A372` 应依次能显示 `237A` 和 `A732`。
 - **rider** 同时独占 LED 和 SEG，每轮调用 SLEEP_MS(10)。暂停时仍读取开关，退出时清零两项输出。可与 prime 并发。
-- **prime** 统计不大于给定上限的素数个数，试除每满 16 次执行一次 YIELD。自然完成时依次写 `done.limit`、`done.count` 和 `done.pid`，随后经返回桩 EXIT。槽回收后结果仍有效，Shell 确认前重复申请 prime 返回 EBUSY。提前 KILL 不发布完成通知。
+- **prime** 用 `REMU` 做奇数试除，统计不大于给定上限的素数个数。每满 16 次试除执行一次 YIELD。自然完成时依次写 `done.limit`、`done.count` 和 `done.pid`，随后经返回桩 EXIT。槽回收后结果仍有效，Shell 确认前重复申请 prime 返回 EBUSY。提前 KILL 不发布完成通知。
 - **bench** 仅在无其他后台任务时启动，运行期间拒绝新后台任务。模式 0…3 分别测 sort、syscall、switch、memory。Shell 在前台以 YIELD 等待，switch 由 Shell 配合往返切换。各轮分段运行并在段间让出，除 switch 外计时窗口内不主动调度。使用直接 CSR 读取划定窗口，初始化、输出与校验放在窗口外。结果写入共享静态区后 EXIT，由 Shell 确认已回收再打印。次数和单位以[验收规格](SystemValidation.md)为准。
 
 ## 7. 验证顺序

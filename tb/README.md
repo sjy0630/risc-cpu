@@ -16,9 +16,11 @@
 
 各流水级、system、core、soc 目录见上表；全局控制由 `control/tb_hazard_fwd.v` 单独验证。ID、WB 既有独立单元测试，也在 `core/tb_top.v` 中联合验证。
 
-## 乘法流水线
+## 乘法流水线和 Radix-4 除法
 
 运行 `python scripts/run_sim.py tb_mul_div tb_hazard_fwd tb_mul_pipeline tb_top`。整核测试开启前递、M、CSR 和 BPU=2。以 `debug_wb_valid` 对齐每条退休指令的 PC、写使能、目的寄存器和写回值。100 条连续独立 MUL 的退休间隔必须始终为 1 拍，另 100 条链式 MUL 的相邻退休间隔为 2 拍。紧邻 EX 消费者应相隔 2 拍，只有 Store 写数据相关时相隔 1 拍。测试还覆盖高位乘法、相同目的寄存器、Load、除法、错误路径、x0 和停机排空。
+
+`tb_mul_div` 逐拍检查 0、4、8、12、16 拍迭代、符号和除零边界、3D 的高位、忙时忽略请求及复位取消。`tb_mul_pipeline` 检查整核连续快速返回的退休间隔为 2 拍，普通除法按被除数幅值的有效字节数分别为 6、10、14、18 拍。紧跟所依赖的乘法时另等 1 拍。除法结果可直接前递给下一条乘法。
 
 ## 程序级回归
 
