@@ -1,6 +1,8 @@
 # Architecture — CPU 架构设计
 
-> v2.3 审阅稿 | 三人协作数字逻辑课程项目。本文阐述架构目标与微架构设计取舍；具体信号、位宽与周期契约以 [Interface.md](Interface.md) 为准。
+> 三人协作数字逻辑课程项目。本文阐述架构目标与微架构设计取舍；具体信号、位宽与周期契约以 [Interface.md](Interface.md) 为准。
+
+> 第 1–3.6 节描述原核心与裸机配置。课程新增的[串口引导与协作式系统](System.md)复用这颗核心，板级组合见第 3.7 节，[实测](BoardResults.md)单列。
 
 ## 1. 项目目标与边界
 
@@ -43,10 +45,10 @@ flowchart LR
 | 流水级 | 主要职责 | 对应模块 |
 |---|---|---|
 | **IF** | 同步取指、PC 更新、预测下一 PC | `pc_bpu.v`、IMEM |
-| **ID** | 指令译码、立即数拼接、寄存器读取、冒险检测 | `decoder.v`、`imm_gen.v`、`regfile.v`、`hazard_unit.v` |
-| **EX** | 操作数前递选择、ALU/分支/乘除/CSR 执行、提前发出 Load 请求与对齐检查 | `forwarding_unit.v`、`alu.v`、`branch_resolve.v`、`mul_div.v`、`lsu_addr_check`、`csr_file.v` |
-| **MEM** | Load 字节对齐与符号扩展、Store 写入与 Store 数据前递 | `lsu_align.v`、DMEM/MMIO |
-| **WB** | 写回数据选择、GPR 提交、指令退休与停机状态锁存 | `cpu_top.v`、`regfile.v` |
+| **ID** | 指令译码、立即数拼接、寄存器读取、冒险检测 | `id_stage.v`、`decoder.v`、`imm_gen.v`、`regfile.v`、`hazard_unit.v` |
+| **EX** | 操作数前递选择、ALU/分支/乘除/CSR 执行、提前发出 Load 请求与对齐检查 | `ex_stage.v`、`forwarding_unit.v`、`alu.v`、`branch_resolve.v`、`mul_div.v`、`lsu_addr_check`、`csr_file.v` |
+| **MEM** | Load 字节对齐与符号扩展、Store 写入与 Store 数据前递 | `mem_stage.v`、`lsu_align.v`、DMEM/MMIO |
+| **WB** | 写回数据选择、GPR 提交、指令退休与停机状态锁存 | `wb_stage.v`、`stop_control.v`、`regfile.v` |
 
 `pipe_regs.v` 与 `cpu_top.v` 由成员 C 负责顶层连线，详细分工见 [Development.md](Development.md)。
 
@@ -60,7 +62,7 @@ flowchart LR
 
 ### 3.2 控制冒险与分支预测
 
-P0 采用静态不跳转（predict-not-taken）；P1 升级为直接映射 BTB + 2-bit 饱和计数器 BHT（表容量在 M0 确定）。静态与动态策略通过编译/综合期参数 `BPU_MODE` 切换，用于仿真与综合对比；最终 FPGA 固定部署已验证配置（目标为 2-bit BHT），不在板上预留运行时切换按键。
+P0 采用静态不跳转（predict-not-taken）；P1 升级为直接映射 BTB + 2-bit 饱和计数器 BHT（64 项）。静态与动态策略通过编译/综合期参数 `BPU_MODE` 切换，用于仿真与综合对比；最终 FPGA 固定部署已验证配置（目标为 2-bit BHT），不在板上预留运行时切换按键。
 
 EX 阶段将 `branch_resolve` 算出的真实下一 PC 与 IF 携带的预测下一 PC 比对，失配则触发重定向并冲刷年轻指令。`JALR` 按规范清零目标地址 bit 0；由于未实现 C 扩展，所有实际跳转目标仍须 4 字节对齐。
 
@@ -75,7 +77,7 @@ EX 阶段将 `branch_resolve` 算出的真实下一 PC 与 IF 携带的预测下
 - **IMEM**：采用地址前移（`pc_next` 直连 IMEM 地址端），确保 `pc`、读出指令与预测元数据严格对齐。
 - **DMEM**：Load 在 EX 阶段发出读请求，MEM 阶段接收整字并做字节截取/扩展；Store 在 MEM 阶段写入。当较老 Store 处于 EX、较新 Load 处于 ID 时，`hazard_unit` 提前插入 1 拍气泡，彻底规避单端口读写冲突，无需依赖 FPGA 的 read-during-write 特性。
 
-CPU 对外暴露固定延迟字节地址接口；SoC 负责 BRAM 封装、程序镜像装载、地址译码与 MMIO 映射（板卡、容量、地址映射与链接脚本在 M0 确定）。
+IMEM 使用 2048 × 32 位同步 ROM，DMEM 使用 4096 × 32 位单端口 RAM。Load 请求地址由独立加法器计算。Store 写译码取 EX/MEM 寄存的地址，避免在写使能路径重复经过 EX。上电初始化和链接地址见 [Programs.md](Programs.md)。当前结构、实例路径和示例程序见 [RTL 阅读指南](../rtl/README.md)。
 
 ### 3.5 FPGA 上板与可视化展示（P0）
 
@@ -88,11 +90,54 @@ Minimal M-Mode 支持核心机器模式 CSR（`mstatus`、`mtvec`、`mepc`、`mc
 - `ECALL` 更新异常状态并跳转至 `mtvec`，输出独立 trap 事件，不计入指令退休；`MRET` 恢复 `mstatus` 并返回 `mepc`。
 - `EBREAK` 与硬件故障（非法指令、非对齐访存/跳转、非法 CSR 访问）统一在 EX 生成停机标记、阻断年轻指令，传递至 WB 后置位 sticky `halt` 并记录停机原因与 PC。
 
+### 3.7 串口启动与多任务（系统设计）
+
+系统版只改变 SoC 存储器和外设连接以及核心参数。保留五级流水线、单端口数据访存、Load 一拍响应和既有停机语义。总线没有等待信号，低速 UART 用 FIFO 吸收收发速率差。原有 P0/P1/P2 指核心能力分组，系统版复用其中的 CSR，目标配置为 50 MHz、静态预测、完整前递、关闭乘除法。
+
+1. **下载期**。CPU 在独立 Boot ROM 中执行。Store 经地址窗口写入可写 IMEM，高半区 DMEM 接收数据镜像。低半区存放 Boot 自己的常量、变量和栈。
+2. **交接期**。Boot 验证长度和 CRC 后锁定写窗口，发送确认并跳转到 0。硬件使 IMEM 写入与取指互斥。该约定只适用于本平台的装载期，不增加运行期自修改代码或 Zifencei 支持。
+3. **运行期**。直接模式 `mtvec` 指向内核的陷阱入口。任务用 `ECALL` 请求服务，软件根据调用决定恢复哪一份寄存器和 PC，`MRET` 完成返回。空闲时轮询 `mcycle` 与串口，没有异步时间片中断。
+
+完整[启动协议](UartBoot.md)、[任务切换](Kernel.md)和[系统测试](SystemValidation.md)分别维护。程序改变后需重做功能验证，硬件与 Boot 初始化内容改变时还要重做板级实现。
+
 ## 4. 验证与性能评估
 
 正确性优先于性能。所有微架构配置需通过相同的指令集与裸机程序回归，核对 PC、GPR、内存写入及异常/停机行为。
 
 核心性能对比聚焦**完整前递下的静态不跳转 vs. BTB + 2-bit BHT**，评估指标包括：总周期、退休指令数、CPI、分支预测准确率、重定向次数、分类冒险停顿周期，以及 FPGA 资源占用（LUT/FF/DSP/BRAM）与时序（WNS/实际主频）。统计口径与实验矩阵见 [Development.md](Development.md)。
+
+<a id="timing"></a>
+
+### 4.1 100 MHz 时序演进
+
+[Timing.md](Timing.md) 记录了访存路径优化。默认 RV32I 配置在 `eb2abef` 实现后 WNS 为 +0.406 ns，建立时间违例为 0 / 4,838。该次优化的直接基线是 −3.320 ns（544 / 4,848）。这两组数据与下面更早的流水线重构版本分开统计。新镜像和新配置各自重新布局布线。
+
+#### 历史基线：流水线重构后
+
+以下是 [bf93ef9](https://github.com/sjy0630/risc-cpu/commit/bf93ef9f7001dfced323643daa59586eb1764345) 的 Basys3 布线后结果。使用 Vivado 2019.1，开启前递、静态不跳转、关闭 M 和 CSR。两种顶层使用同一份板级输入时钟约束。50 MHz 版本在芯片内部用 MMCM 分频。
+
+| 顶层 | 周期 | 建立时间违例端点 / 总端点 | WNS | TNS | 保持时间违例端点 | WHS |
+|---|---:|---:|---:|---:|---:|---:|
+| `soc_top` | 10 ns | 792 / 4,964 | −4.535 ns | −2,317.570 ns | 0 | +0.088 ns |
+| `basys3_top` | 20 ns | 0 / 4,964 | +2.032 ns | 0 ns | 0 | +0.135 ns |
+
+100 MHz 的最慢路径从 `u_cpu/u_ex/u_ex_mem/ex_mem_stop_reason_reg[2]` 出发，终点是 `u_imem/mem_reg_2/ADDRBWRADDR[6]`。读 RTL 时可按以下顺序追踪同一周期内的组合逻辑。
+
+1. [MEM](../rtl/mem_stage/mem_stage.v) 判断前一条指令的结果是否可前递，停机标记参与判断。
+2. [前递单元](../rtl/control/forwarding_unit.v) 给出选择信号，[EX](../rtl/ex_stage/ex_stage.v) 选出分支比较的操作数。
+3. [分支单元](../rtl/ex_stage/branch_resolve.v) 判断是否跳转，比较真实下一 PC 与预测地址，产生重定向。
+4. [取指单元](../rtl/if_stage/pc_bpu.v) 选择下一 PC，同步 IMEM 必须在下一个上升沿前收到稳定的地址。
+
+这条路径有 19 级逻辑，数据路径延迟 13.955 ns，其中逻辑 3.911 ns，布线 10.044 ns。再计入 BRAM 建立时间 0.566 ns、时钟不确定度 0.035 ns 和时钟偏斜 +0.021 ns，余量为 `10 + 0.021 − 0.035 − 0.566 − 13.955 = −4.535 ns`。
+
+违例端点按接收端统计，多条路径可以共享前段逻辑。TNS 累加各违例端点的最差负余量，不能当作一条指令的延迟。两次实现分别布局布线，不能直接给原来的 WNS 加上 10 ns 来预测新结果。
+
+复核时在 Vivado 中打开已布线的设计，在 Tcl Console 执行以下命令。第一条汇总所有端点，第二条列出最慢的 20 条建立时间路径。
+
+```tcl
+report_timing_summary
+report_timing -delay_type max -max_paths 20 -nworst 1
+```
 
 ## 5. 参考资料
 

@@ -1,6 +1,8 @@
 # Interface — RTL 接口与时序契约
 
-> v2.3 审阅稿 | 本文是模块端口、公共宏编码与跨模块时序的唯一规范来源，待 A/B/C 在 M0 确认同步 BRAM 实测波形后冻结。
+> 本文记录模块端口、公共宏及跨模块时序。程序镜像与链接地址见 [Programs.md](Programs.md)。
+
+> 第 6.3 节是现有板级接口。[第 6.4 节](#uart-boot-interface)为已实现的串口引导配置，见 [SoC](../rtl/soc/soc_top.v)。
 
 ## 1. 全局约定
 
@@ -321,7 +323,7 @@ ID 中的系统指令（CSR/`ECALL`/`MRET`）需等待 EX、MEM、WB 全部排�
 | `output` | `ex_actual_taken` | 1 | 分支/跳转是否实际发生跳转（不依赖 `ex_fire`） |
 | `output` | `ex_actual_target` | 32 | 候选跳转目标（条件分支未跳时仍输出 `PC+imm`；`JALR` 已清 bit 0；不依赖 `ex_fire`） |
 | `output` | `ex_target_misaligned` | 1 | 有效控制流实际跳转时目标地址未 4 字节对齐（`IALIGN=32`；不依赖 `ex_fire`） |
-| `output` | `ex_bpu_update_en` | 1 | `ex_fire && (ex_is_branch || ex_is_jal || ex_is_jalr)` |
+| `output` | `ex_bpu_update_en` | 1 | `ex_fire && (ex_is_branch \|\| ex_is_jal \|\| ex_is_jalr)` |
 | `output` | `ex_redirect_en` | 1 | `ex_fire` 时预测下一 PC 与真实下一 PC 不匹配，或执行 `ecall`/`mret` |
 | `output` | `ex_redirect_pc` | 32 | 送往 `pc_bpu` 的正确下一条指令地址 |
 
@@ -395,13 +397,15 @@ ID 中的系统指令（CSR/`ECALL`/`MRET`）需等待 EX、MEM、WB 全部排�
 
 ### 4.6 控制流与 BPU 补充约定
 
-`branch_resolve` 直接使用前递后的 `ex_rs1_fwd` 与 `ex_rs2_fwd` 完成条件比较，与 ALU 输入选择解耦。普通指令真实下一 PC：实际跳转时为 `ex_actual_target`，否则为 `ex_pc_plus4`；`ECALL`/`MRET` 始终重定向。BTB/BHT 复位为 invalid / 弱不跳，采用直接映射、完整 tag、索引取 `PC[2 +: log2(entries)]`（表容量在 M0 确定）。BHT 对条件分支采用 2-bit 饱和计数，无条件跳转按 `taken = 1` 更新；P0 静态模式始终预测 `PC + 4`。
+`branch_resolve` 直接使用前递后的 `ex_rs1_fwd` 与 `ex_rs2_fwd` 完成条件比较，与 ALU 输入选择解耦。普通指令真实下一 PC：实际跳转时为 `ex_actual_target`，否则为 `ex_pc_plus4`；`ECALL`/`MRET` 始终重定向。BTB/BHT 复位为 invalid / 弱不跳，采用直接映射、完整 tag、索引取 `PC[2 +: log2(entries)]`（64 项）。BHT 对条件分支采用 2-bit 饱和计数，无条件跳转按 `taken = 1` 更新；P0 静态模式始终预测 `PC + 4`。
 
 ## 5. 成员 C：数据汇聚与段间寄存器
 
+本节保留原始寄存器端口名。顶层连线使用当前流水级前缀，例如 `id_ex_pc` 接 `ex_pc`，`ex_mem_mem_read` 接 `mem_load`，`mem_wb_wb_sel` 接 `wb_sel`。控制字段分组和层次路径见 [RTL 阅读指南](../rtl/README.md)。
+
 ### 5.1 数据汇聚
 
-- `mem_forward_valid = mem_valid && mem_reg_write && !mem_mem_read && (mem_stop_reason == STOP_NONE)`，按 `ex_mem_wb_sel` 选择 ALU/M、PC+4 或 CSR 旧值。Load 统一在 WB 阶段前递。
+- `mem_forward_valid = mem_valid && mem_reg_write && !mem_load`，按 `ex_mem_wb_sel` 选择 ALU/M、PC+4 或 CSR 旧值。Load 统一在 WB 阶段前递。停机标记在 EX/MEM 已清除写使能。
 - `wb_write_data` 按 `mem_wb_wb_sel` 选择 ALU/M、扩展后的 Load、PC+4 或 CSR 旧值，送往寄存器堆、EX 前递 MUX 与 MEM Store 数据前递 MUX。
 - EX 阶段先完成 `rs1`/`rs2` 前递，再进入 ALU `src_a`/`src_b` 选择；Store 原始写数据取前递后的 `rs2`（非 ALU `src_b`）。
 
@@ -517,9 +521,9 @@ Load                EX(req)     MEM(data)   WB          -
 仅 rs2 依赖的 Store ID          EX          MEM(fwd)    WB
 ```
 
-> `req`/`write` 发生在对应周期末尾的上升沿，`data` 在该周期内有效。EX Load 请求条件：`ex_fire && ex_mem_read`；MEM Store 请求条件：`rst_n && mem_valid && mem_mem_write && (mem_stop_reason == STOP_NONE) && !halt`。顶层满足互斥断言 `!(dmem_re && |dmem_we)`，`dmem_en = dmem_re || (|dmem_we)`。
+> `req`/`write` 发生在对应周期末尾的上升沿，`data` 在该周期内有效。EX Load 请求条件：`ex_fire && ex_mem_read`；MEM Store 请求条件：`rst_n && mem_valid && mem_store`（`mem_stage` 内部信号，顶层传入的 `mem_valid` 已门控 `!halt`）。顶层满足互斥断言 `!(dmem_re && |dmem_we)`，`dmem_en = dmem_re || (|dmem_we)`。
 
-存储器对外统一使用小端字节地址，内部按 `addr[31:2]` 索引（byte lane 0 对应最低字节），半字/字须自然对齐。MMIO 外设遵循与 BRAM 相同的固定 1 拍读、边沿写时序。
+存储器对外统一使用小端字节地址，IMEM 按相对 `RESET_PC` 的地址位 `[12:2]`、DMEM 按地址位 `[13:2]` 索引（byte lane 0 对应最低字节），半字/字须自然对齐。MMIO 外设遵循与 BRAM 相同的固定 1 拍读、边沿写时序。
 
 ### 6.2 CPU 核心顶层（`cpu_top.v`）
 
@@ -531,6 +535,7 @@ Load                EX(req)     MEM(data)   WB          -
 | `output` | `imem_en` | 1 | 来自 `pc_bpu` 的实际读使能 |
 | `input` | `imem_rdata` | 32 | IMEM 读出的 32 位指令 |
 | `output` | `dmem_addr` | 32 | Load 时为 EX 字节地址，Store 时为 MEM 字节地址 |
+| `output` | `dmem_st_addr` | 32 | EX/MEM 寄存的 `mem_alu_result`，只在写周期用于区域译码，此时须等于 `dmem_addr` |
 | `output` | `dmem_en` | 1 | DMEM / MMIO 总片选使能 |
 | `output` | `dmem_re` | 1 | DMEM / MMIO 读使能 |
 | `output` | `dmem_we` | 4 | 4 位字节写掩码 |
@@ -552,9 +557,11 @@ Load                EX(req)     MEM(data)   WB          -
 
 ### 6.3 SoC 与板级展示接口（`soc_top.v`，P0）
 
-板级目标为 Basys3，约束见 [`fpga/constraints/basys3.xdc`](../fpga/constraints/basys3.xdc)，综合顶层为 `soc_top`。100 MHz 输入时钟，BTNC 接高有效 `rst`，同步后转换为 CPU 内部低有效 `rst_n`；四个方向键依次为 `btn[0]`（上）、`btn[1]`（下）、`btn[2]`（左）、`btn[3]`（右）。保留 16 位 SW、16 位 LED、7 位段选及 4 位位选；`dp` 固定高电平关闭小数点。BUTTON 低 4 位有效，高位补零。以下 MMIO 地址仍为 M0 初稿：
+板级目标为 Basys3，约束见 [`fpga/constraints/basys3.xdc`](../fpga/constraints/basys3.xdc)，综合顶层为 `soc_top`。100 MHz 输入时钟，BTNC 接高有效 `rst`，同步后转换为 CPU 内部低有效 `rst_n`；四个方向键依次为 `btn[0]`（上）、`btn[1]`（下）、`btn[2]`（左）、`btn[3]`（右）。保留 16 位 SW、16 位 LED、7 位段选及 4 位位选；`dp` 固定高电平关闭小数点。BUTTON 低 4 位有效，高位补零。IMEM 为 8 KiB，DMEM 为 16 KiB。`IMEM_FILE` 和 `DMEM_FILE` 分别指定 ROM 和 RAM 的初始化文件。默认演示只加载 ROM，RAM 参数为空串时不保证初值。`CLK_HZ` 用于保持按键消抖和数码管刷新时间。可选板级顶层 `basys3_top` 使用相同板级端口，由 100 MHz 生成 50 MHz。
 
-| 字节地址（初稿） | 寄存器 | 访问 | 说明 |
+**写译码与读返回**。MMIO 的 `wr_addr[31:0]` 接 `dmem_st_addr`，输出 `hit` 表示写地址命中，在 SoC 顶层留空。RAM 写掩码由 `ram_hit_st` 门控。读选择使用 `dmem_addr`，在 `dmem_re` 时锁存 `ram_read_q` 与 `io_read_q`，下一拍选出数据。未映射地址读零、写忽略。
+
+| 字节地址 | 寄存器 | 访问 | 说明 |
 |---|---|---|---|
 | `0x4000_0000` | `SWITCH` | RO | 拨码开关状态，零扩展为 32 位 |
 | `0x4000_0004` | `BUTTON` | RO | 同步消抖后的按键电平，零扩展为 32 位 |
@@ -563,9 +570,42 @@ Load                EX(req)     MEM(data)   WB          -
 
 外设采用单系统时钟配合 clock enable 进行消抖与数码管扫描；外部输入须经同步器。MMIO 读响应与 BRAM 同为固定 1 拍延迟，读源选择信号需锁存 1 拍与数据对齐；LED/SEG 按字节写掩码更新，复位清零。
 
-## 7. v2.3 修订要点与 M0 冻结项
+<a id="uart-boot-interface"></a>
 
-相较 v2.2，本版优化了四处模块接口边界：
+### 6.4 UART 与 Boot 接口增量
+
+在 `basys3_top` 和 `soc_top` 之间传递 `uart_rx`（输入）、`uart_tx`（输出）及 `ENABLE_UART_BOOT`（默认 0）。串口配置从板级显式设置 `RESET_PC=32'h0001_0000`、`CLK_HZ=50_000_000`、`ENABLE_CSR=1`、`ENABLE_M=0`、`BPU_MODE=0`、`ENABLE_FORWARDING=1`。`cpu_top` 不增加串口或中断端口。固定镜像模式继续使用原地址、复位入口与装载方法，串口引脚仍有 XDC 约束，固定模式忽略 RX，TX 保持高电平。
+
+| 边界 | 生产者与消费者 | 每拍约定 |
+|---|---|---|
+| 取指 | `imem_en`、`imem_addr` → 取指译码 → `imem_rdata` | 请求有效才锁存来源，按整段地址区分 ROM、IMEM、无效。停顿保持，重定向按新地址取指 |
+| 加载 | `dmem_re`、`dmem_addr` → RAM/GPIO/UART/控制寄存器 | 读源选择与响应同拍寄存，下一拍给 MEM。有效读 RXDATA 时只弹出一次，返回弹出前的队头 |
+| 存储 | `dmem_en`、`dmem_we[3:0]`、`dmem_st_addr`、`dmem_wdata` | 使用 EX/MEM 寄存地址。各目标写选互斥，禁止按并行的 EX 地址触发写副作用 |
+| UART 接收 | 同步 RX → 接收器 → RX FIFO | 有效字节脉冲和 8 位数据同时有效一拍。停止位错误时只报告错误 |
+| UART 发送 | TX FIFO → 发送器 | 空闲且有数据时取一个字节。FIFO 空且停止位结束后才报告完全空闲 |
+| 复位 | BTNC、时钟锁定、`BOOT_CTRL` → SoC | 时钟未锁定时保持复位。软件请求等待 TX 排空，硬件复位可立即中止本次传输 |
+
+新增 MMIO 为 `0x4000_0010` 至 `0x4000_0023`，与 GPIO 原有 16 B 单独译码。IMEM 写窗口始于 `0x1000_0000`。位定义、访问宽度、FIFO 同拍事件和写锁语义以 [UartBoot.md](UartBoot.md) 为准。系统调用号与帧偏移只在 [Kernel.md](Kernel.md) 维护。
+
+联调断言应覆盖 `dmem_re` 与写掩码互斥、IMEM 读写互斥、写锁仅复位清零、接收出队数与非空有效读取数相等、复位期间无有效写事务。锁定后不得改变应用指令内容，错误帧不得进入应用入口。
+
+<a id="live-interface"></a>
+
+### 6.5 TinyOS Live 的增量接口
+
+启用 UART Boot 时，系统指令窗口扩至 `0x10000000..0x10003FFF`。Boot 交接后该窗口永久锁定至下次复位。下表补充 `soc_top` 的独立应用区译码。CPU 流水线和板级端口保持原接口。
+
+| 路径 | 命中条件 | 行为 |
+| --- | --- | --- |
+| 控制字 `0x40000024` | 系统已接管、对齐的 32 位整字写 | 写 0 关闭，写 1 开放加载，仅在加载状态下写 2 才允许取指。复位默认关闭。 |
+| 写窗 `0x10004000..0x10004FFF` | 加载状态、`dmem_en`、`dmem_we=1111`、字对齐 | 写入 1024×32 bit 指令 RAM，地址取自 `dmem_st_addr`。 |
+| PC `0x4000..0x4FFF` | 执行状态、`imem_en`、字对齐 | 选通独立 RAM 同步读结果。停顿时保持选择。 |
+
+程序接收时关闭取指，执行时关闭写窗。软件在 CRC 通过后切换到执行状态。硬件负责状态互斥，CRC、长度及运行中拒绝覆盖由 TinyOS 检查。M 态下该机制不提供进程间权限隔离。参见[协议和内存布局](LiveC.md#protocol)及[引脚级监视器](../tests/system/uart_system.cpp)。
+
+## 7. 历史接口修订与验收项
+
+v2.3 相较 v2.2 有四处调整。
 - `hazard_unit` 新增 `ex_is_ecall`，统一接管 `flush_mem`，不再在 `cpu_top` 中拆分冲刷逻辑。
 - 条件分支比较由 `alu` 移至 `branch_resolve`，`alu` 仅保留纯算术逻辑功能，同时 `branch_resolve` 新增 `ex_target_misaligned` 并明确与 `ex_fire` 的防环隔离。
 - `lsu_align.v` 拆分为 `lsu_addr_check`（EX）与 `lsu_align`（MEM）两个独立模块，消除端口悬空。

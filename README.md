@@ -2,100 +2,128 @@
 
 面向数字逻辑课程的 32 位 RISC-V 五级流水线处理器（三人协作），目标是在 FPGA 上运行裸机程序，并通过自动化测试与微架构性能实验验证设计。
 
-> 当前进度：M0 阶段（架构与接口审阅、RTL 空壳已建立，待同步存储时序验证后冻结接口）。
+> 默认配置为 RV32I、完整前递、静态不跳转。先读 [RTL 指南](rtl/README.md)，再按 [程序构建与回归](docs/Programs.md) 运行第一段 C 程序。板级时序见 [Timing.md](docs/Timing.md)。
+
+## TinyOS Live · 在运行中的系统里加载 C 应用
+
+当前 `main` 包含 [TinyOS Live](https://github.com/sjy0630/risc-cpu/commit/51f2e750704f0b9d16a2904ed2aac3e1ee51d7c9)，基于[课程版 722fc71](https://github.com/sjy0630/risc-cpu/commit/722fc718b5426a69dfaee06edc43c91980b0ab5f)。当前版本为 **v1.2**，历次变更见[更新日志](docs/CHANGELOG.md)。电脑用 RISC-V GCC 编译本地 C 文件，运行中的 TinyOS 经 UART 加载机器码并分配 PID，板上 CPU 执行后将 `main` 的返回值送回终端。换新程序时可以保留 `blink` 和 `sort`。最多同时运行一个外部应用，代码上限 4 KiB，静态数据上限 2 KiB。
+
+| 需要做什么 | 从这里开始 |
+| --- | --- |
+| 首次拉取、建工程、上板 | [部署步骤与配套镜像](docs/LiveC.md#deploy) |
+| 使用增强版 Shell | [只更新 TinyOS 软件、键盘操作与上板验收](docs/Shell.md) |
+| 现场改 C 程序 | [两分钟演示与 C API](docs/LiveC.md)、[示例目录](software/live) |
+| 同步报告 | [实板结论与图表来源](docs/BoardResults.md#live-results)、[时序及资源对照](docs/Timing.md#live-timing) |
+| 核对测试依据 | [实板验收日志](docs/evidence/live-board.txt)、[仿真回显](docs/evidence/live-sim.txt)、[Vivado 报告摘录](docs/evidence/live-implementation.txt) |
+
+已在 `TinyOS Live` 的空提示符下时，输入 `load software/live/sum.c` 并回车（路径可用 Tab 补全）。收到 `APP OK` 后输入 `run app`，应看到 `[PID 3] app = 55`（PID 取决于空闲槽位）。首次使用需更新位流，之后换应用无需复位或重新下载 OS。
+
+## 课程版基线与内置任务
+
+以下素数统计及旧版资源数据对应课程版。请按上表单独引用TinyOS Live 的验收结果。
+
+在 Basys3 上通过 UART 下载内核与应用镜像。TinyOS 支持前台计算、后台素数统计、跑马灯、LED 闪烁、拨码排序和四项性能基准。内核采用 M 态协作式轮转，提供 4 个任务槽。见[新版应用演示与板端数据](docs/BoardResults.md#os-apps)。
+
+**2026-12-23 已在 Basys3 上验证。** Shell、blink、sort 和 prime 同时占用四个任务槽。后台统计一百万以内的素数期间，前台完成了矩阵乘法。统计结果为 78498，任务结束后 `ps` 恢复为三行。见[四任务复现与计数分析](docs/BoardResults.md#four-tasks)、[人工实测摘录](docs/evidence/four-tasks.txt)、[自动验收日志](docs/evidence/apps-session.txt)和[性能数据](docs/BoardResults.md#3-性能数据)。
+
+课程版操作保留在[板卡准备和操作步骤](docs/BoardResults.md)。[系统总览](docs/System.md)、[串口引导](docs/UartBoot.md)、[内核设计](docs/Kernel.md)与[验收表](docs/SystemValidation.md)列出各模块的实现和验证依据。
+
+```sh
+# 仓库根目录，Ubuntu 24.04 的 RISC-V 裸机工具链
+python3 scripts/build_system.py
+python3 scripts/build_rider.py
+# 在已配置 Vivado 的终端执行。首次构建要求 build/vivado 为空
+vivado -mode batch -source fpga/scripts/build_uart.tcl
+vivado -mode batch -source fpga/scripts/program_uart.tcl
+# 下载主机需安装 pySerial。端口按实机替换
+python scripts/download.py --port COM12 build/system/tinyos.elf
+```
+
+Windows 可在仓库根目录用 [uart.cmd](uart.cmd)。先运行 `.\uart.cmd COM12 check` 检查 Python 和 pySerial。板上已有 Shell 时用 `.\uart.cmd COM12` 接入，回车后试 `help`、`run blink`、`run sort`、`ps`、`info`。
+
+在只有 Shell 时输入 `run rider`，再输入 `run prime 100000`。跑灯期间可试 `fib 30`、`prime 1000`、`sort 9 3 7 1` 和 `matmul`。后台计算完成后终端自动显示结果。用 `ps` 查 Rider 编号，`kill 1` 可停止 PID 1 的 Rider，无需重启。若 blink 或 sort 仍占用设备，先用 `kill` 释放相应任务。
+
+若要切换到**独立裸机镜像**，在 TinyOS 输入 `reboot`，看到 `READY` 后按 `Ctrl+]` 退出终端，再运行 `.\uart.cmd COM12 rider`。在裸机 Rider 中按 `?` 回读灯型，按 `q` 返回 Boot。再次等到 `READY` 并退出终端，用 `.\uart.cmd COM12 download` 重新启动 TinyOS。退出终端本身不会复位板卡。断电后需重新配置 FPGA。
 
 ## 项目目标与范围
 
 - **P0（基础交付）**：RV32I 整数数据通路、IF/ID/EX/MEM/WB 五级流水线、完整数据前递、Load-Use 与单端口结构冒险处理、静态不跳转预测、同步 BRAM、最小 SoC/MMIO 以及 FPGA 现场展示。
 - **P1（进阶微架构）**：RV32M 乘除法扩展（多周期握手）、BTB + 2-bit BHT 动态分支预测、性能计数及静/动态预测对比。
-- **P2（可选扩展）**：Zicsr 与教学级 Minimal M-Mode（`ECALL`/`MRET` 与基础 CSR）、参考模型比对（DiffTest），以及 1-bit BHT / 无前递对照实验。
+- **P2（可配置扩展）** 包含 Zicsr 与教学级 Minimal M-Mode（`ECALL`/`MRET` 与基础 CSR）、[Spike 差分比对脚本](scripts/difftest.py)及 1-bit BHT / 无前递对照实验。串口系统要求启用 CSR。DiffTest 的通过范围需单独记录。
 
 **功能边界**：本项目聚焦教学与板级验证，不实现 MMU、Cache、压缩指令（C 扩展）、原子指令、外部中断及乱序执行；`EBREAK` 约定为测试停机指令；分支预测与前递开关均为编译/综合期常量，FPGA 最终固定部署已验证配置。
 
-## 架构概览
+## 代码从哪里读起
 
-```text
- IMEM -> IF -> ID -> EX -> MEM -> WB
-          ^          |      ^     |
-          | redirect |      |     | writeback
-          +----------+      +-----+ store-data forwarding
-                     ^            |
-                     +------------+ forwarding
-                     |      |
-                 Load req  Store / Load response
-                     +-- DMEM / MMIO --+
+[CPU 顶层](rtl/core/cpu_top.v) 按 IF、ID、EX、MEM、WB 排列实例。每个流水级负责数据选择，三个全局控制单元分别处理前递、停顿与冲刷、停机。四组段间寄存器仍在 [pipe_regs.v](rtl/core/pipe_regs.v) 中定义。
+
+| 目录 | 内容 |
+|---|---|
+| [rtl/if_stage](rtl/if_stage)、[rtl/id_stage](rtl/id_stage) | PC、预测、译码、立即数、寄存器堆 |
+| [rtl/ex_stage](rtl/ex_stage)、[rtl/system](rtl/system) | ALU、分支、乘除、CSR 与异常 |
+| [rtl/mem_stage](rtl/mem_stage)、[rtl/wb_stage](rtl/wb_stage) | 访存端口、字节对齐、写回和退休 |
+| [rtl/control](rtl/control)、[rtl/core](rtl/core) | 流水线控制、段间寄存器与整核连接 |
+| [rtl/soc](rtl/soc)、[fpga](fpga) | 同步 BRAM、MMIO、板级时钟、XDC 与建工程脚本 |
+| [tb](tb)、[tests/mem](tests/mem)、[scripts](scripts) | 测试台、镜像与仿真入口 |
+
+## 快速验证
+
+从仓库根目录运行。Ubuntu 24.04 需要 Python 3、Git、`gcc-riscv64-unknown-elf` 和 `iverilog`。Windows 可用 WSL 执行相同命令。原有 Vivado 仿真入口保留。
+
+```sh
+python3 scripts/build_program.py data
+python3 scripts/run_isa.py --program-expected 42
+python3 scripts/run_isa.py
 ```
 
-四组段间寄存器（IF/ID、ID/EX、EX/MEM、MEM/WB）统一传递数据、控制信号与有效位。数据与控制冒险由 `hazard_unit` 与 `forwarding_unit` 协同处理；EX 负责算术、分支结算、多周期乘除及 CSR，MEM 负责访存对齐与写入，WB 负责结果写回与指令退休。完整设计见 [Architecture.md](docs/Architecture.md)。
+第一条生成 ELF 和两份镜像，第二条验证 C 程序退出值，第三条执行完整程序回归。首次全量回归需要获取固定版本的上游源码。没有交叉编译器时，可单独运行 `python3 scripts/run_isa.py --suite random --sim verilator`。
 
-## 目录结构
-
-```text
-.
-├── README.md
-├── .gitignore
-├── docs/
-│   ├── Architecture.md     # 架构、功能边界与设计取舍
-│   ├── Interface.md        # 公共编码、模块端口与时序契约
-│   ├── Development.md      # 三人分工、里程碑、测试与验收计划
-│   └── Workflow.md         # Git 与 Vivado 工程协作
-├── rtl/                    # RTL 源码（当前为接口空壳）
-│   ├── include/riscv_defines.vh
-│   ├── frontend/           # PC/BPU、Decoder、ImmGen、RegFile、Hazard、Forwarding
-│   ├── backend/            # ALU、Branch、MulDiv、LSU、CSR
-│   ├── core/               # pipe_regs.v、cpu_top.v
-│   └── soc/                # soc_top.v、BRAM、MMIO
-├── tb/                     # 模块级与整核 Testbench（待建）
-├── tests/                  # 定向汇编、测试环境与参考模型适配（待建）
-├── scripts/                # 构建、镜像转换、仿真、回归与性能统计脚本（待建）
-├── fpga/
-│   ├── constraints/basys3.xdc
-│   └── scripts/create_project.tcl
-└── build/vivado/           # 本地生成，不进入 Git
-```
-
-RTL 空壳说明与语法检查命令见 [rtl/README.md](rtl/README.md)。
-
-## 开发进度
-
-| 阶段 | 核心目标 | 状态 |
+| 测试层 | 覆盖 | 结果 |
 |---|---|---|
-| M0 | 接口冻结、同步 RAM 时序验证、工具链就绪 | 进行中 |
-| M1 | P0 基础模块实现与单元测试 | 待开始 |
-| M2 | RV32I 五级流水线整核、基础 SoC 上板与演示 | 待开始 |
-| M3 | M 扩展与 2-bit 动态预测、性能对比实验 | 待开始 |
-| M4 | 可选 CSR / DiffTest、最终回归、性能分析、现场验收与提交 | 待开始 |
+| [模块、整核与默认 SoC](tb/README.md) | 17 个测试台，含四种整核配置和 UART | Icarus 12.0 通过 17 项，UART 另经 XSim 验证 |
+| [上游指令用例](docs/Programs.md) | RV32I 和 RV32M，适配本项目的停机协议 | 41 + 8 项通过，2 项跳过 |
+| [本地程序](docs/Programs.md) | 汇编签名、C 数据初始化、流水线冒险、8 组随机写回比对 | 11 项通过 |
 
-团队分工：A 负责前端与流水线控制，B 负责后端执行与特权状态，C 负责系统集成、整核验证与 FPGA 上板，详见 [Development.md](docs/Development.md)。
+[首次自动回归](https://github.com/sjy0630/risc-cpu/actions/runs/49749236539) 共 60 项通过，2 项跳过。跳过项为 `fence_i` 和 `ma_data`。本次复跑结果相同，17 个常规测试台单独计数。测试范围、失败排查和自定义程序见 [Programs.md](docs/Programs.md)。
 
-## 课程交付与板级展示
+在 Vivado 命令行可执行 `python scripts/run_sim.py`，或用 `python scripts/run_sim.py tb_top tb_soc` 只跑整核与默认演示。
 
-依据《荣誉课实验要求-5.pdf》，本项目需完成自主设计的 RISC CPU、FPGA 上板验证与可视化展示，并参加现场验收；压缩工程与实验报告于 **2026 年 12 月 27 日 24:00** 前提交至 elearning（无需视频）。报告大纲、目录格式与 AI 使用声明要求见 [Development.md](docs/Development.md)。
+## Basys3 演示
 
-板级展示计划采用拨码开关/按键输入与 LED/七段数码管输出，CPU 通过 MMIO 运行计算或排序等裸机程序；目标板卡为 Basys3；地址映射及演示程序将在 M0 阶段确认。
-
-## 构建与验证
-
-推荐团队使用 Vivado 2019.1（待全员确认）。关闭已有 Vivado 工程，在 Tcl Console 中进入本地仓库根目录并执行：
+在仓库根目录的 Vivado Tcl Console 执行以下命令，使用 100 MHz 直连顶层和仓库自带的拨码开关演示。
 
 ```tcl
-cd {D:/Projects/risc-cpu}
+set use_basys3_50mhz 0
+set use_custom_program 0
 source fpga/scripts/create_project.tcl
 ```
 
-生成 `build/vivado/risc_cpu.xpr`，RTL/XDC 直接引用 Git 工作区，不复制源码。已有工程不会被覆盖；新增或删除源文件后按 [Workflow.md](docs/Workflow.md) 更新或重建工程。当前仍为 RTL 骨架，不代表整核已通过综合或运行测试。
+把第一个变量设为 1 可选择 MMCM 分频的 50 MHz 顶层。把第二个变量设为 1 可选择 `build/program/` 中生成的双镜像。切换方法和工程重建要求见 [Workflow.md](docs/Workflow.md)。
 
+[布线记录](docs/Timing.md)中，`eb2abef` 的默认演示在 100 MHz 下 WNS 为 +0.406 ns。自定义排序镜像在 100 MHz 下 WNS 为 −3.867 ns，改用 50 MHz 后为 +4.038 ns。启用 CSR 的串口系统在 50 MHz 下 WNS 为 +1.443 ns，WHS 为 +0.032 ns。
 
-项目计划采用 Verilog-2001 RTL、RISC-V 裸机 GCC 工具链、RTL 仿真器及 FPGA 综合工具（软件工具链、仿真器版本将在 M0 确定后补充）。验证包含定向汇编用例、适配后的 `riscv-tests` 以及可选的参考模型比对。当前阶段的空壳语法检查见 [rtl/README.md](rtl/README.md)。
+## 课程交付
+
+团队分工：A 负责前端与流水线控制，B 负责后端执行与特权状态，C 负责系统集成、整核验证与 FPGA 上板，详见 [Development.md](docs/Development.md)。
+
+依据《荣誉课实验要求-5.pdf》，本项目需完成自主设计的 RISC CPU、FPGA 上板验证与可视化展示，并参加现场验收；压缩工程与实验报告于 **2026 年 12 月 27 日 24:00** 前提交至 elearning（无需视频）。报告大纲、目录格式与 AI 使用声明要求见 [Development.md](docs/Development.md)。
 
 ## 工程文档
 
 | 文档 | 内容 |
 |---|---|
+| [BoardResults.md](docs/BoardResults.md) | 上板复现、实测回归、性能与限制 |
+| [System.md](docs/System.md) | 系统结构、交付范围、Shell 与应用行为 |
+| [UartBoot.md](docs/UartBoot.md) | UART 外设、Boot ROM、RV01 协议与故障恢复 |
+| [Kernel.md](docs/Kernel.md) | 栈布局、陷入与返回、系统调用、任务管理 |
+| [SystemValidation.md](docs/SystemValidation.md) | 分阶段验收、上板演示、性能口径与报告图表 |
+| [Programs.md](docs/Programs.md) | 裸机工具链、镜像、程序回归与波形 |
+| [Timing.md](docs/Timing.md) | 100 MHz 访存通路优化和布线记录 |
 | [Architecture.md](docs/Architecture.md) | 功能范围、五级数据通路、微架构设计取舍 |
 | [Interface.md](docs/Interface.md) | 公共宏、模块端口、段间寄存器、流水线与 BRAM 时序 |
 | [Development.md](docs/Development.md) | 三人分工、开发里程碑、测试方案与性能评估口径 |
 | [Workflow.md](docs/Workflow.md) | 本地 Vivado 工程生成、Git 协作、交付归档 |
+| [CHANGELOG.md](docs/CHANGELOG.md) | TinyOS 终端与 Shell 更新日志 |
 
 ## 参考资料
 

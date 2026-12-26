@@ -1,0 +1,414 @@
+[  0.015] NAK bad magic
+[  0.265] NAK bad length
+[  1.515] NAK partial frame
+[  3.922] NAK bad CRC
+[  6.297] ACK attempts=1 crc32=2687DF4A
+[  6.312] TinyOS Live v1.1
+Basys3  RV32I+Zicsr  50MHz  5-stage
+[ OK ] 4 slots, cooperative round-robin
+[ OK ] UART 115200   help | Tab | Ctrl+L
+tinyos >
+[  6.328] version
+TinyOS Live v1.1
+tinyos >
+[  6.359] help
+System   help  info  version  uptime  echo  reboot
+Tasks    ps  apps  run  kill  restart  load  appinfo
+GPIO     gpio  sw  led
+Compute  fib  prime  sort  matmul  time  bench
+PC       history  clear  top  Ctrl+L upload  Ctrl+] exit
+help <cmd> for usage, e.g. help prime  |  help keys on PC
+tinyos >
+[  6.390] help prime
+prime 0..10000  foreground, e.g. prime 1000
+run prime [0..1000000]  background, default 100000
+tinyos >
+[  6.406] matmull
+EINVAL did you mean matmul?
+tinyos >
+[  6.422] prime 1000000
+EINVAL try run prime 1000000
+tinyos >
+[  6.437] echo hello TinyOS
+hello TinyOS
+tinyos >
+[  6.453] time fib 30
+832040
+Time 5966 cycles (119 us)
+tinyos >
+[  6.468] uptime
+Uptime 0 s
+tinyos >
+[  6.484] kill shell
+EPERM shell is protected
+tinyos >
+[  6.531] infz\b \bo
+TinyOS Live v1.1
+Basys3  RV32I+Zicsr  50MHz  5-stage
+4 slots, cooperative round-robin
+IMEM 12540/16384 B + 4KiB app
+16KiB DMEM  static 2824/3072 B  5x1KiB stacks
+SW=0x000F BTN=0x0000 LED=0x0000 SEG=0x0000
+LED: free  SEG: free
+tinyos >
+[  6.547] sw
+0x000F
+tinyos >
+[  6.547] led 0x1234
+OK
+tinyos >
+[  6.593] info
+TinyOS Live v1.1
+Basys3  RV32I+Zicsr  50MHz  5-stage
+4 slots, cooperative round-robin
+IMEM 12540/16384 B + 4KiB app
+16KiB DMEM  static 2824/3072 B  5x1KiB stacks
+SW=0x000F BTN=0x0000 LED=0x1234 SEG=0x0000
+LED: free  SEG: free
+tinyos >
+[  6.609] led 0x10000
+EINVAL led 0x0000..0xFFFF
+tinyos >
+[  6.625] run blink extra
+EINVAL run blink|sort|rider|app or run prime [0..1000000]
+tinyos >
+[  6.640] run blink
+EINVAL
+tinyos >
+[  6.656] unknown
+EINVAL try help
+tinyos >
+[  6.672] fib 0
+0
+tinyos >
+[  6.687] fib 30
+832040
+tinyos >
+[  6.703] fib 47
+2971215073
+tinyos >
+[  6.718] prime 1
+0
+tinyos >
+[  6.734] prime 2
+1
+tinyos >
+[  6.750] prime 1000
+168
+tinyos >
+[  6.937] prime 10000
+1229
+tinyos >
+[  6.953] sort 9 3 7 1
+1 3 7 9
+tinyos >
+[  6.968] matmul
+19 22
+43 50
+Cycles: 921
+tinyos >
+[  6.984] matmul 1001 9876
+9 8
+7 6
+Cycles: 945
+tinyos >
+[  7.000] fib 48
+EINVAL fib 0..47  e.g. fib 30
+tinyos >
+[  7.015] fib -1
+EINVAL fib 0..47  e.g. fib 30
+tinyos >
+[  7.031] prime 10001
+EINVAL try run prime 10001
+tinyos >
+[  7.047] run prime 1000001
+EINVAL run blink|sort|rider|app or run prime [0..1000000]
+tinyos >
+[  7.062] run prime 1 2
+EINVAL run blink|sort|rider|app or run prime [0..1000000]
+tinyos >
+[  7.078] run prime 99999999999999999
+EINVAL run blink|sort|rider|app or run prime [0..1000000]
+tinyos >
+[  7.093] sort 1 2 3
+EINVAL sort 9 3 7 1 (four digits, ascending)
+tinyos >
+[  7.109] matmul 1234 56x8
+EINVAL matmul [1234 5678] (2x2)
+tinyos >
+[  7.125] matmul 0 1234
+EINVAL matmul [1234 5678] (2x2)
+tinyos >
+[  7.140] run blink
+PID 1
+tinyos >
+[  7.156] run sort
+PID 2
+tinyos >
+[  7.187] ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING       5783       3820
+1   blink  SLEEP            1          0
+2   sort   SLEEP            3          0
+3/4 used
+tinyos >
+[  7.203] run rider
+EBUSY LED: blink (PID 1), try kill 1
+tinyos >
+[  7.234] run prime 1000000
+PID 3
+tinyos >
+[  7.265] ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING       6029       3838
+1   blink  SLEEP            1          0
+2   sort   SLEEP            9          0
+3   prime  READY          490        490
+4/4 used
+tinyos >
+[  7.281] run prime
+EBUSY prime (PID 3), try kill 3
+tinyos >
+[  7.297] kill 3
+OK
+tinyos >
+[  7.312] kill 3
+ESRCH check ps
+tinyos >
+[  7.328] run blink
+EBUSY LED: blink (PID 1), try kill 1
+tinyos >
+[  7.343] led 0x1234
+EBUSY LED: blink (PID 1), try kill 1
+tinyos >
+[  7.359] gpio
+SW=0x000F BTN=0x0000 LED=0xFFFF SEG=0x000F
+LED: blink (PID 1)  SEG: sort (PID 2)
+tinyos >
+[  7.375] bench sort
+EBUSY stop other tasks, check ps
+tinyos >
+[  7.390] kill 0
+EPERM shell is protected
+tinyos >
+[  7.625] info
+TinyOS Live v1.1
+Basys3  RV32I+Zicsr  50MHz  5-stage
+4 slots, cooperative round-robin
+IMEM 12540/16384 B + 4KiB app
+16KiB DMEM  static 2824/3072 B  5x1KiB stacks
+SW=0x000F BTN=0x0000 LED=0xFFFF SEG=0x000F
+LED: blink (PID 1)  SEG: sort (PID 2)
+tinyos >
+[  7.875] info
+TinyOS Live v1.1
+Basys3  RV32I+Zicsr  50MHz  5-stage
+4 slots, cooperative round-robin
+IMEM 12540/16384 B + 4KiB app
+16KiB DMEM  static 2824/3072 B  5x1KiB stacks
+SW=0x000F BTN=0x0000 LED=0x0000 SEG=0x000F
+LED: blink (PID 1)  SEG: sort (PID 2)
+tinyos >
+[  8.125] info
+TinyOS Live v1.1
+Basys3  RV32I+Zicsr  50MHz  5-stage
+4 slots, cooperative round-robin
+IMEM 12540/16384 B + 4KiB app
+16KiB DMEM  static 2824/3072 B  5x1KiB stacks
+SW=0x000F BTN=0x0000 LED=0x0000 SEG=0x000F
+LED: blink (PID 1)  SEG: sort (PID 2)
+tinyos >
+[  8.359] info
+TinyOS Live v1.1
+Basys3  RV32I+Zicsr  50MHz  5-stage
+4 slots, cooperative round-robin
+IMEM 12540/16384 B + 4KiB app
+16KiB DMEM  static 2824/3072 B  5x1KiB stacks
+SW=0x000F BTN=0x0000 LED=0xFFFF SEG=0x000F
+LED: blink (PID 1)  SEG: sort (PID 2)
+tinyos >
+[  8.609] info
+TinyOS Live v1.1
+Basys3  RV32I+Zicsr  50MHz  5-stage
+4 slots, cooperative round-robin
+IMEM 12540/16384 B + 4KiB app
+16KiB DMEM  static 2824/3072 B  5x1KiB stacks
+SW=0x000F BTN=0x0000 LED=0xFFFF SEG=0x000F
+LED: blink (PID 1)  SEG: sort (PID 2)
+tinyos >
+[  8.843] info
+TinyOS Live v1.1
+Basys3  RV32I+Zicsr  50MHz  5-stage
+4 slots, cooperative round-robin
+IMEM 12540/16384 B + 4KiB app
+16KiB DMEM  static 2824/3072 B  5x1KiB stacks
+SW=0x000F BTN=0x0000 LED=0x0000 SEG=0x000F
+LED: blink (PID 1)  SEG: sort (PID 2)
+tinyos >
+[  8.875] ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING       8129       3979
+1   blink  SLEEP            4          0
+2   sort   SLEEP          170          0
+3/4 used
+tinyos >
+[  8.890] restart blink
+PID 1
+tinyos >
+[  8.922] ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING       8330       3993
+1   blink  SLEEP            1          0
+2   sort   SLEEP          175          0
+3/4 used
+tinyos >
+[  8.937] kill blink
+OK
+tinyos >
+[  8.953] kill 1
+ESRCH check ps
+tinyos >
+[  8.968] gpio
+SW=0x000F BTN=0x0000 LED=0x0000 SEG=0x000F
+LED: free  SEG: sort (PID 2)
+tinyos >
+[  8.984] run blink
+PID 1
+tinyos >
+[  9.000] kill 1
+OK
+tinyos >
+[  9.015] kill 1
+ESRCH check ps
+tinyos >
+[  9.031] run blink
+PID 1
+tinyos >
+[  9.047] kill 1
+OK
+tinyos >
+[  9.062] kill 2
+OK
+tinyos >
+[  9.078] ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING       8685       4023
+1/4 used
+tinyos >
+[  9.109] info
+TinyOS Live v1.1
+Basys3  RV32I+Zicsr  50MHz  5-stage
+4 slots, cooperative round-robin
+IMEM 12540/16384 B + 4KiB app
+16KiB DMEM  static 2824/3072 B  5x1KiB stacks
+SW=0x000F BTN=0x0000 LED=0x0000 SEG=0x0000
+LED: free  SEG: free
+tinyos >
+[  9.125] run rider
+PID 1
+tinyos >
+[  9.140] run blink
+EBUSY LED: rider (PID 1), try kill 1
+tinyos >
+[  9.156] run sort
+EBUSY SEG: rider (PID 1), try kill 1
+tinyos >
+[  9.172] led 0x1234
+EBUSY LED: rider (PID 1), try kill 1
+tinyos >
+[  9.218] info
+TinyOS Live v1.1
+Basys3  RV32I+Zicsr  50MHz  5-stage
+4 slots, cooperative round-robin
+IMEM 12540/16384 B + 4KiB app
+16KiB DMEM  static 2824/3072 B  5x1KiB stacks
+SW=0x000F BTN=0x0000 LED=0xC003 SEG=0xCAFE
+LED: rider (PID 1)  SEG: rider (PID 1)
+tinyos >
+[  9.234] run prime 30000
+PID 2
+tinyos >
+[  9.250] bench switch
+EBUSY stop other tasks, check ps
+tinyos >
+[  9.265] fib 30
+832040
+tinyos >
+[ 10.172] fi
+[PID 2] prime 30000 = 3245
+tinyos > fi
+[ 10.187] b 30
+832040
+tinyos >
+[ 10.203] kill 2
+ESRCH check ps
+tinyos >
+[ 10.218] kill 1
+OK
+tinyos >
+[ 10.250] info
+TinyOS Live v1.1
+Basys3  RV32I+Zicsr  50MHz  5-stage
+4 slots, cooperative round-robin
+IMEM 12540/16384 B + 4KiB app
+16KiB DMEM  static 2824/3072 B  5x1KiB stacks
+SW=0x000F BTN=0x0000 LED=0x0000 SEG=0x0000
+LED: free  SEG: free
+tinyos >
+[ 10.281] bench sort
+N=64 K=64
+C I C0 CHECK
+9066 6484 290 OK
+9066 6484 290 OK
+9066 6484 290 OK
+9066 6484 290 OK
+9066 6484 290 OK
+cycles/op min median max 141 141 141
+tinyos >
+[ 10.312] bench syscall
+N=64 K=64
+C I C0 CHECK
+30250 20692 290 OK
+30250 20692 290 OK
+30250 20692 290 OK
+30250 20692 290 OK
+30250 20692 290 OK
+cycles/op min median max 472 472 472
+tinyos >
+[ 10.343] bench switch
+N=64 K=128
+C I C0 CHECK
+85354 59284 290 OK
+85354 59284 290 OK
+85354 59284 290 OK
+85354 59284 290 OK
+85354 59284 290 OK
+cycles/op min median max 666 666 666
+tinyos >
+[ 10.375] bench memory
+N=64 K=64
+C I C0 CHECK
+1001 727 545 OK
+1001 727 545 OK
+1001 727 545 OK
+1001 727 545 OK
+1001 727 545 OK
+cycles/op min median max 15 15 15
+tinyos >
+[ 10.390] reboot
+Rebooting
+[ 12.531] ACK attempts=1 crc32=2687DF4A
+[ 12.562] TinyOS Live v1.1
+Basys3  RV32I+Zicsr  50MHz  5-stage
+[ OK ] 4 slots, cooperative round-robin
+[ OK ] UART 115200   help | Tab | Ctrl+L
+tinyos >
+[ 12.578] ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING        169         12
+1/4 used
+tinyos >
+[ 12.593] reboot
+Rebooting
+READY
+[ 12.593] PASS UART board acceptance

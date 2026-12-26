@@ -1,0 +1,94 @@
+Boot -> PC=0 cycles=154916616 writes=4096
+run blink
+PID 1
+tinyos > run sort
+PID 2
+tinyos > ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 115 10
+1 blink SLEEP 1 0
+2 sort SLEEP 1 0
+tinyos > led 0x1234
+EBUSY
+tinyos > run rider
+EBUSY
+tinyos > kill 1
+OK
+tinyos > run rider
+EBUSY
+tinyos > kill 2
+OK
+tinyos > bench switch
+N=64 K=128
+C I C0 CHECK
+85482 59412 290 OK
+85482 59412 290 OK
+85482 59412 290 OK
+85482 59412 290 OK
+85482 59412 290 OK
+cycles/op min median max 667 667 667
+tinyos > Verified 324 worker/Shell round trips
+fib 30
+832040
+tinyos > fib 47
+2971215073
+tinyos > fib 48
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos > fib 3x
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos > prime 1000
+168
+tinyos > sort 9 3 7 1
+1 3 7 9
+tinyos > matmul
+19 22
+43 50
+Cycles: 921
+tinyos > matmul 1001 9876
+9 8
+7 6
+Cycles: 945
+tinyos > run prime 300 2
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos > run prime 1000001
+EINVAL
+help  info  ps  sw  led 0x1234  kill PID  reboot
+run blink|sort|rider  run prime [0..1000000]
+fib 0..47  prime 0..10000  sort 9 3 7 1  matmul [1234 5678]
+bench sort|syscall|switch|memory
+tinyos > run rider
+PID 1
+tinyos > run blink
+EBUSY
+tinyos > run sort
+EBUSY
+tinyos > led 0xAAAA
+EBUSY
+tinyos > bench switch
+EBUSY
+tinyos > run prime 1000
+PID 2
+tinyos >
+[PID 2] prime 1000 = 168
+tinyos > kill 2
+ESRCH
+tinyos > ps
+PID NAME STATE RUNS YIELDS
+0 shell RUNNING 2001 593
+1 rider SLEEP 9 0
+tinyos > kill 1
+OK
+tinyos > Boot -> PC=0 cycles=255056811 writes=4096
+PASS UART system, A372/237A/A732, reboot, cycles=255102898 traps=3629 mret=3629
