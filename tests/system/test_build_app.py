@@ -164,6 +164,12 @@ class CompilerTests(unittest.TestCase):
             entry = struct.unpack_from("<I", self.out.with_suffix(".elf").read_bytes(), 24)[0]
             self.assertEqual(entry, build_app.LAYOUTS[slot].pc)
 
+    def test_manual_source_with_spaces_uses_stable_packet_name(self):
+        src = self.folder / "My Demo.c"
+        src.write_text("int main(void) { return 7; }")
+        self.assertEqual(build_app.parse_app(build_app.cached_packet(src, 1, self.folder / "cache")).name,
+                         "my_demo")
+
     def test_cache_reuses_only_matching_source_headers_and_bank(self):
         src, inc = self.folder / "demo.c", self.folder / "local.h"
         src.write_text('#include "local.h"\nint main(void){return K;}\n')

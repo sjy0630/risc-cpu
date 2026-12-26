@@ -1,47 +1,47 @@
 # TinyOS Live 在线加载 C 程序
 
-TinyOS Live v1.4 运行于 Basys3（XC7A35T），CPU 50 MHz，UART 115200 8N1。电脑保存源文件、交叉编译并发送程序包，FPGA 上的单核 CPU 执行原生 RV32IM 代码。四个任务槽中一个常驻 Shell，另三个可同时调度不同的程序。
+TinyOS Live v1.5 运行于 Basys3（XC7A35T），CPU 50 MHz，UART 115200 8N1。电脑保存源文件、交叉编译并发送程序包，FPGA 上的单核 CPU 执行原生 RV32IM 代码。四个任务槽中一个常驻 Shell，另三个可同时调度不同的程序。
 
-首次上板请看[部署步骤](#deploy)。本页列出 v1.4 的操作预期。[v1.2 实板记录](BoardResults.md#live-v12)和[早期 Live 记录](#results)对应以前的配置。
+首次上板请看[部署步骤](#deploy)。本页列出 v1.5 的操作预期。[v1.2 实板记录](BoardResults.md#live-v12)和[早期 Live 记录](#results)对应以前的配置。
 
 ## 按名称运行电脑上的程序
 
 增强终端的 `ls` 按名称列出内置程序、电脑上的 C 程序和板上已装入的独立镜像。`ls -l` 显示名称、来源、状态和 PID，详见[串口操作](Shell.md#查看和启动程序)。普通串口助手用 `apps` 查看板上程序。
 
-原 `software/live` 下的示例和链接脚本已移入 [software/programs](../software/programs)。输入 `sum` 就能运行 `sum.c`，输入 `sort 9 3 7 1` 就能排序。常驻示例 `dice` 和 `wait` 默认后台运行，用 `kill 名称` 停止。也可配置 `TINYOS_PROGRAMS` 搜索自己的目录。从仅有 Shell 开始执行下列命令。
+原 `software/live` 下的示例和链接脚本已移入 [software/programs](../software/programs)。输入 `sum`，按提示输入上限。直接执行 `sum 10` 可得到 `55`。输入 `sort` 可按提示输入 1 至 11 个带符号整数。常驻示例 `dice` 和 `wait` 默认后台运行，用 `kill 名称` 停止。也可配置 `TINYOS_PROGRAMS` 搜索自己的目录。从仅有 Shell 开始执行下列命令。
 
 ```text
 ls
 blink
 ls -l
 prime 1000000 &
-time matmul
+time matmul 1234 5678
 ps
 ```
 
-后台素数统计、前台矩阵乘法和 LED 各占一槽。`time` 从板上创建任务前计至任务退出，包含调度和输出，排除主机编译和上传。若已启动 `swsort`，请先释放一个槽。应用返回后该槽可以立即复用。再次启动会利用电脑端编译缓存，仍会上传程序包。使用手动整块装载前，先等所有在线应用结束或按 PID 终止。
+后台素数统计、前台矩阵乘法和 LED 各占一槽。`time` 从板上创建任务前计至任务退出，包含调度和输出，排除主机编译和上传。若已启动 `swsort`，请先释放一个槽。应用返回后该槽可以立即复用。自动启动会检查编译缓存后上传。若板上保留了手动加载的同名程序，则直接启动板上镜像。使用手动整块装载前，先等所有在线应用结束或按 PID 终止。
 
 ## 手动装载演示
 
-要检查指定文件或运行预先编译好的 `.app`，可用 `load 路径` 手动上传。电脑端存在同名程序时，直接输入名称会重新从电脑装入。下文用 `run app` 启动最近装入的镜像。在同一终端刚手动装入后也可用 `run NAME`，例如 `run sum`。旧命令中的 `software/live` 路径仍可用于加载已迁移的示例。
+`load 路径` 只装入程序，不启动任务。手动加载的程序在退出后保留，`appinfo` 会在 AP03 分区上显示 `keep`。直接输入名称、`run NAME` 或 `time NAME` 均优先使用手动保留的镜像。更新源码后先执行 `unload NAME` 再加载。只需临时运行时，按名称启动即可，已结束的自动加载程序可被后续上传替换。
 
-1. 在已运行 v1.4 的板上用 `.\uart.cmd COM12` 连接，按回车看到 `tinyos >`。按实际端口替换 `COM12`，串口只开一个窗口。
+1. 在已运行 v1.5 的板上用 `.\uart.cmd COM12` 连接，按回车看到 `tinyos >`。按实际端口替换 `COM12`，串口只开一个窗口。
 2. 输入 `ps`。若只有 Shell，依次输入 `run blink` 和 `run swsort`。若两者都已启动，直接继续。`run sort` 仍可作为拨码排序任务的旧别名，`sort 9 3 7 1` 则在前台处理四个数字。
 3. 输入 `load software/programs/sum.c`，路径可用 Tab 补全。收到 `APP OK` 后输入 `appinfo` 核对名称和大小，再执行 `run app`。先看到 PID，再看到类似 `[PID 3] sum = 55` 的通知。PID 取决于空闲槽。
 4. 拨上 SW3、SW1，其余开关拨下。`sw` 应显示 `0x000A`。执行 `load software/programs/triangular.c`，再执行 `run app`，应得到 55。拨下 SW3，保留 SW1，再运行同一程序，应得到 3。
 5. 输入 `load software/programs/wait.c` 并执行 `run app`。输入两次 `ps`，观察四个任务及 `wait` 的 `YIELDS` 增长。运行中重复启动或尝试覆盖会返回 `EBUSY`。用 `restart wait` 重启，再用 `kill wait` 停止。`blink` 和 `swsort` 可继续运行。
 
-增强终端的 `load 路径` 在电脑上编译和校验包，随后只把 `load` 命令发往板子，收到完整的 `APP READY` 行才传二进制。`APP OK` 表示安装完成，启动还需要执行 `run`。引导程序单独发出的 `READY` 用来接收系统镜像，详见[串口阶段](UartBoot.md#uart-roles)。
+这时三个分区均已保留。用 `appinfo` 核对名称，输入 `unload wait` 释放一个分区，再继续下面的设备测试。`kill` 结束任务，`unload` 释放已停止的镜像，均保留电脑上的源文件。
 
 ### 验证设备互斥
 
 在 `blink` 和 `swsort` 仍运行时输入 `load software/programs/dice.c`。安装镜像不占用输出设备。此时 `run app` 应返回 `EBUSY`。只执行 `kill blink` 再试，数码管仍被占用，启动仍会失败。此时 `led 0xAAAA` 应成功，说明失败的申请没有占住 LED。
 
-执行 `kill swsort` 和 `run app` 后，用 `gpio` 检查 LED 与 SEG 是否都归 `dice`。按下板上的任一方向键，数码管显示 1 到 6 的点数，LED 点亮相应数量，Shell 打印类似 `[PID 1] dice: 4` 的消息。`kill dice` 释放并清零两项输出。中键 BTNC 会复位整机。
+执行 `kill swsort` 和 `run app` 后，用 `gpio` 检查 LED 与 SEG 是否都归 `dice`。按下板上的任一方向键，数码管显示 1 到 6 的点数，LED 点亮相应数量，Shell 打印类似 `[PID 1] dice: 4` 的消息。`kill dice` 释放并清零两项输出。执行 `unload dice`、`unload sum` 和 `unload triangular` 清理测试镜像。中键 BTNC 会复位整机。
 
 ### 验证硬件乘除法
 
-在空闲的 `tinyos >` 提示符下输入 `arithmetic`，预期回显 `[PID n] arithmetic = 457122`，其中 `n` 为分配的任务号。[示例源码](../software/programs/arithmetic.c)从 `volatile` 变量读取 12345 和 37，避免编译器直接折叠常量。乘积 456765、整数商 333 和余数 24 相加得到 457122。可在电脑上核对 `mul`、`div` 和 `rem` 指令，反汇编工具的前缀按本机工具链调整。
+输入 `arithmetic`，按提示依次输入 `12345` 和 `37`，也可直接输入 `arithmetic 12345 37`。[示例程序](../software/programs/arithmetic.c)依次显示乘积 456765、整数商 333、余数 24 和总和 457122。可在电脑上核对 `mul`、`div` 和 `rem` 指令，反汇编工具的前缀按本机工具链调整。
 
 ```sh
 python3 scripts/build_app.py software/programs/arithmetic.c --out build/arithmetic.app
@@ -65,6 +65,19 @@ int main(int argc, char **argv)
 一般程序默认在前台执行。对持续等待输入或循环运行的程序，可以像 [wait.c](../software/programs/wait.c) 一样，将 `/* tinyos: background */` 单独写在源文件第一行。增强终端识别这条注释后，直接输入程序名就会在后台启动，并拒绝对它使用 `time`。程序仍需定期调用 `yield()` 或休眠，让 Shell 有机会响应 `kill`。
 
 `argv[0]` 是启动时使用的程序名，`argv[argc]` 为空指针。最多 12 个词，整行不超过 255 字节。`tinyos.h` 提供 `putchar`、`puts`、`print_int`、`print_uint`，以及支持 `%d`、`%u`、`%s`、`%c`、`%%` 的精简 `printf`。输出经 `WRITE` 按行或每 48 字节交给 Shell，后台带 PID 和名称前缀。退出前未换行的数据也会交付。返回值为退出码，和打印内容分开。
+
+### 交互参数声明
+
+在 C 源文件第一行单独写入下列注释之一。按名称运行且未提供参数时，增强终端按声明读取输入，检查通过后才请求加载程序。空行或 Ctrl+C 取消本次操作。直接传入参数会跳过提示，程序仍需验证 `argc` 和参数值。普通串口、仅有板上镜像及 `app` 别名均不读取源码注释。
+
+| 首行注释 | 传入程序的参数 |
+| --- | --- |
+| `/* tinyos: input n=0..10000 */` | 一个十进制整数，含上下限。 |
+| `/* tinyos: input a=0..65535 b=1..32767 */` | 按声明顺序逐项输入，在 `argv[1]` 和 `argv[2]` 中读取。 |
+| `/* tinyos: input list */` | 同一行输入 1 至 11 个有符号 32 位整数，按空格或逗号分隔，每个数占一个参数。 |
+| `/* tinyos: input matrix */` | 按 `matmul` 的格式输入维度和矩阵，依次传入 `M K N A B`。 |
+
+### 拨码开关输入
 
 仍支持 `int main(void)`。下面的 [triangular.c](../software/programs/triangular.c) 读取低 8 位开关并计算从 1 到 n 的和。
 
@@ -130,7 +143,7 @@ int main(void)
 
 ### 1. 获取源码
 
-已有 v1.4 工作副本时直接在仓库根目录执行第 2 步。另建目录后检查 `software/programs` 是否存在，确认 `python3 scripts/build_app.py --help` 列出了 `--slot`。早期主线快照可能没有这些功能。
+已有 v1.5 工作副本时直接在仓库根目录执行第 2 步。另建目录后检查 `software/programs` 是否存在，确认 `python3 scripts/build_app.py --help` 列出了 `--slot`。早期主线快照可能没有这些功能。
 
 ```sh
 git clone --branch main https://github.com/sjy0630/risc-cpu.git risc-cpu-live
@@ -173,7 +186,7 @@ vivado -mode batch -source fpga/scripts/program_uart.tcl
 
 ### 4. 下载系统并接入 Shell
 
-Windows 直接用 PowerShell 访问串口，按实际编号更换 `COM12`。`check` 只检查 Python 和 pySerial。下载器等待 Boot 输出 `READY`，发送 RV02，收到 ACK 后进入终端。查看 `TinyOS Live v1.4` 和 `RV32IM+Zicsr` 横幅及 `tinyos >` 提示符。
+Windows 直接用 PowerShell 访问串口，按实际编号更换 `COM12`。`check` 只检查 Python 和 pySerial。下载器等待 Boot 输出 `READY`，发送 RV02，收到 ACK 后进入终端。查看 `TinyOS Live v1.5` 和 `RV32IM+Zicsr` 横幅及 `tinyos >` 提示符。
 
 ```powershell
 py -3 -m pip install --target .\build\host pyserial==3.5
@@ -195,7 +208,7 @@ Linux 主机有串口访问权限时，可安装 `python3-serial` 后执行 `pyt
 # 在串口终端按回车后输入 run app
 ```
 
-已用 GCC 编译好的 `.app` 可以直接替换命令中的 `.c`。Linux 可用 `python3 scripts/download.py --port /dev/ttyUSB1 --load build/sum.app`，随后用 `--attach` 重新接入。应用从 [app.ld](../software/programs/app.ld) 指定的 `main` 开始，在 [build_app.py](../scripts/build_app.py) 中封包。普通桌面可执行文件、裸机 ELF 和 TinyOS 系统 ELF 不能当作在线应用直接上传。
+用 `--slot` 编译的 AP03 包可直接指定路径，按包中链接的分区上传。整块加载请使用 `.\uart.cmd COM12 load --full 文件`。Linux 可用 `python3 scripts/download.py --port /dev/ttyUSB1 --load build/sum.app --full`，随后用 `--attach` 重新接入。应用从 [app.ld](../software/programs/app.ld) 指定的 `main` 开始，在 [build_app.py](../scripts/build_app.py) 中封包。普通桌面可执行文件、裸机 ELF 和 TinyOS 系统 ELF 不能当作在线应用直接上传。
 
 ### 兼容旧版和自定义应用名
 
@@ -204,10 +217,10 @@ python3 scripts/build_app.py software/programs/sum.c --name add10 --out build/ad
 python3 scripts/build_app.py software/programs/sum.c --ap01 --out build/sum-legacy.app
 ```
 
-- 默认编译 AP02。上传 `build/add10.app` 后，`run add10` 或 `run app` 都可以启动它。对正在运行的程序，`kill` 和 `restart` 同样接受名称、`app` 或 PID。
+- 单独使用 `build_app.py` 时默认编译 AP02。执行 `load --full build/add10.app` 后，`run add10` 或 `run app` 都可以启动它。对正在运行的程序，`kill` 和 `restart` 同样接受名称、`app` 或 PID。
 - 程序名默认来自 C 源文件名，去掉扩展名后转小写，将连续的非法字符替换为下划线，去掉首尾下划线，空名改为 `live`。数字开头或与保留名冲突时加 `user_` 前缀，最终截取前 13 个字符。`--name` 可显式指定合法名称。重命名已生成的 `.app` 文件不会改变包内名称。
-- v1.4 接受 AP01。此类程序始终叫 `app`，没有预分配设备，使用 `run app` 启动。v1.2 只接受 AP01。`--ap01` 与 `--name`、`--slot` 互斥。旧固件仅支持当时的系统调用。
-- `run app` 指向最近装入的应用。手动 `load` 一个 AP01 或 AP02 包会替换所有分区，任何在线应用仍在运行时都会拒绝这项操作。只需占一个分区时，可先运行 `python3 scripts/build_app.py software/programs/wait.c --slot 1 --out build/wait.app`，再在终端 `load build/wait.app` 和 `run app`。
+- v1.5 接受 AP01。此类程序始终叫 `app`，没有预分配设备，使用 `run app` 启动。v1.2 只接受 AP01。`--ap01` 与 `--name`、`--slot` 互斥。旧固件仅支持当时的系统调用。
+- `run app` 指向最近装入的应用。手动 `load --full` 一个 AP01 或 AP02 包会替换所有分区，任何在线应用仍在运行时都会拒绝这项操作。只需占一个分区时，可先运行 `python3 scripts/build_app.py software/programs/wait.c --slot 1 --out build/wait.app`，再在终端 `load build/wait.app` 和 `run app`。
 
 ### 常见问题
 
@@ -259,7 +272,11 @@ flowchart TD
 | 1 | `0x4800` | 1024 B | `0x1400` | `0x1C00` | 512 B |
 | 2 | `0x4C00` | 1024 B | `0x1600` | `0x1E00` | 512 B |
 
-`slots` 返回 `SLOTS n`，低三位中 1 代表该分区可用，任务槽已满时为零。增强终端优先选小分区，过大时尝试分区 0。AP03 头与 AP02 等长，偏移 0 为 ASCII `AP03`，偏移 16 为 ABI 2，偏移 17 为 `(分区号 << 2) | 设备掩码`。CRC32 从偏移 16 计算至包尾。`load N NAME` 只接受匹配的分区号和名称，板端再次检查长度。打包器按目标地址链接，无运行时重定位。
+`slots` 返回 `SLOTS n`，低三位中的 1 代表对应分区可供自动加载，任务槽已满时返回零。`slots NAME` 返回 `BANKS A E S K`，四个十进制位图依次表示可写分区、空分区、同名镜像和手动保留的分区。整块模式的 K 为 7。单独装入镜像不需要空闲任务槽。
+
+终端优先重用同名的自动镜像，其次选择空分区，最后才会替换其他闲置的自动镜像。同等条件下优先选择小分区，空间不足时再尝试分区 0。手动分区上传使用 `load N NAME keep`，自动上传使用 `load N NAME`。整块上传使用裸串口命令 `load`，占用整个应用区。主机只在收到 `APP READY` 后发包。
+
+AP03 头与 AP02 等长，偏移 0 为 ASCII `AP03`，偏移 16 为 ABI 2，偏移 17 为 `(分区号 << 2) | 设备掩码`。CRC32 从偏移 16 计算至包尾。`load N NAME` 只接受匹配的分区号和名称，板端再次检查长度。打包器按目标地址链接，无运行时重定位。
 
 ### AP02 和 AP01 的字节布局
 
@@ -291,7 +308,7 @@ AP02 头按 Python `struct` 的 `<4sIII16s` 排列。`meta` 对应偏移 16 到 
 
 ## 2026-12-23 实测与报告引用（历史版本）
 
-以下日志、表格和散列来自当时的 AP01 固件，加载、调度及失败恢复与 v1.4 不同。
+以下日志、表格和散列来自当时的 AP01 固件，加载、调度及失败恢复与 v1.5 不同。
 
 [实板验收日志](evidence/live-board.txt) 来自 [check_live.py](../scripts/check_live.py)，包括板端回显和主机记录的 ACK 次数、包长、CRC、上传状态及 PASS 判定。[RTL 仿真输出](evidence/live-sim.txt) 单独记录，不能把仿真周期当作板上基准。以下数据对应增强 Shell 之前的 Live 镜像，v1.1 的镜像大小、CRC 和验收记录见 [Shell 手册](Shell.md)，课程版的四任务素数记录仍见 [BoardResults.md](BoardResults.md#four-tasks)。
 
@@ -343,4 +360,4 @@ py -3 -B scripts\check_live.py --port COM12
 python3 scripts/check_live.py --port /dev/ttyUSB1
 ```
 
-通过时末行显示 `PASS live loading`。v1.4 脚本还会验证分区任务和前后台调度。结束后保留 Shell、blink、swsort 和可重复执行的 sum。再次连接可用 `run app` 重跑板上的 sum。测试中请保持拨码开关稳定。
+通过时末行显示 `PASS live loading`。v1.5 脚本还会验证分区任务和前后台调度。结束后保留 Shell、blink、swsort 和可重复执行的 sum。再次连接可用 `run app` 重跑板上的 sum。测试中请保持拨码开关稳定。

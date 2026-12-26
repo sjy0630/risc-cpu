@@ -1,6 +1,11 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 set "APP_FILE=%~f3"
+set "APP_MODE="
+if /i "%~3"=="--full" (
+    set "APP_FILE=%~f4"
+    set "APP_MODE=--full"
+)
 pushd "%~dp0" || exit /b 1
 set "PYTHONPATH=%CD%\build\host;%PYTHONPATH%"
 set "PORT=%~1"
@@ -31,18 +36,18 @@ if /i "%MODE%"=="check" (
     "%PY%" %PY_OPT% scripts\download.py --port "%PORT%" build\rider\rider.elf
 ) else if /i "%MODE%"=="load" (
     if not defined APP_FILE (
-        echo Usage: uart.cmd COM12 load path\to\example.c or path\to\example.app
+        echo Usage: uart.cmd COM12 load [--full] path\to\example.c or path\to\example.app
         set "RC=2"
         goto finish
     )
-    "%PY%" %PY_OPT% scripts\download.py --port "%PORT%" --load "%APP_FILE%"
+    "%PY%" %PY_OPT% scripts\download.py --port "%PORT%" --load "%APP_FILE%" %APP_MODE%
 ) else if /i "%MODE%"=="attach" (
     echo TinyOS: press Enter. Type exit at tinyos ^> to disconnect. Rider: press ? for status.
-    echo Type ls for programs, ls -l for status, or load ^<path^> to upload a .c or .app file.
+    echo Type ls for programs, ls -l for status, load [--full] ^<path^> to upload, or unload NAME.
     echo At READY, disconnect and run uart.cmd %PORT% download for TinyOS or uart.cmd %PORT% rider for Rider.
     "%PY%" %PY_OPT% scripts\download.py --port "%PORT%" --attach
 ) else (
-    echo Usage: uart.cmd [port] [attach^|download^|rider^|check^|load FILE]
+    echo Usage: uart.cmd [port] [attach^|download^|rider^|check^|load [--full] FILE]
     set "RC=2"
     goto finish
 )

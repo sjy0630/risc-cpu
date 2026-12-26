@@ -1,3 +1,4 @@
+/* tinyos: input limit=0..1000000 */
 #include "tinyos.h"
 
 int main(int argc, char **argv)

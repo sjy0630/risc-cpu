@@ -91,7 +91,7 @@ def run(port, frame, demo):
     display = b"sort"
     if modern:
         version = command(b"version", b"TinyOS Live v1.")
-        banked = b"Live v1.4" in version
+        banked = b"Live v1.4" in version or b"Live v1.5" in version
         current = banked or b"Live v1.3" in version
         if banked:
             command(b"slots", b"SLOTS 7")
@@ -151,8 +151,14 @@ def run(port, frame, demo):
     ):
         if banked and expr.startswith(b"sort "):
             stage("sort", 1)
+            command(b"sort 17 -3 0", b"\r\n-3 0 17\r\n")
         command(expr, b"\r\n" + answer + b"\r\n")
     if banked:
+        stage("sum", 1)
+        command(b"sum 100", b"\r\n5050\r\n")
+        stage("arithmetic", 1)
+        command(b"arithmetic 17 4", b"product = 68\r\nquotient = 4\r\nremainder = 1\r\ntotal = 73\r\n")
+        command(b"arithmetic 17 0", b"EINVAL")
         stage("fib", 1)
     for expr in (b"fib 48", b"fib -1", b"prime 10001", b"run prime 1000001",
                  b"run prime 1 2", b"run prime 99999999999999999", b"sort 1 2 3",
@@ -163,6 +169,7 @@ def run(port, frame, demo):
                 continue
             if expr.startswith(b"sort "):
                 stage("sort", 1)
+                expr = b"sort 1 2 x"
             expr = expr.removeprefix(b"run ")
         command(expr, b"EINVAL")
     if banked:

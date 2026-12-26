@@ -46,7 +46,7 @@ class ProgramTests(unittest.TestCase):
         self.compiler.compile_source.assert_called_once_with(root / "software" / "programs" / "dice.c")
 
     def replies(self, mask, slot):
-        return (f"slots\r\nSLOTS {mask}\r\ntinyos > load {slot} prime\r\n".encode() +
+        return (f"slots prime\r\nBANKS {mask} {mask} 0 0\r\ntinyos > load {slot} prime\r\n".encode() +
                 dl.APP_READY + dl.APP_OK + dl.PROMPT)
 
     def test_smallest_bank_and_command_echo(self):
@@ -55,7 +55,7 @@ class ProgramTests(unittest.TestCase):
                 port = FakePort(self.replies(mask, slot) + b"next", chunk=2)
                 self.assertEqual(dl.prepare_program(port, "prime.c"), "prime")
                 self.compiler.compile_cached.assert_called_with(Path("prime.c"), slot)
-                self.assertEqual(port.outgoing, f"slots\rload {slot} prime\r".encode() + packet3(slot))
+                self.assertEqual(port.outgoing, f"slots prime\rload {slot} prime\r".encode() + packet3(slot))
                 self.assertEqual(port.incoming, b"next")
 
     def test_oversized_program_uses_large_bank_only_when_available(self):
@@ -63,18 +63,18 @@ class ProgramTests(unittest.TestCase):
         self.compiler.compile_cached.side_effect = [large, packet3(0), large, large]
         port = FakePort(self.replies(7, 0))
         self.assertEqual(dl.prepare_program(port, "prime.c"), "prime")
-        self.assertEqual(port.outgoing, b"slots\rload 0 prime\r" + packet3(0))
-        for mask, why in [(6, "bank 0"), (1, "too big"), (0, "ENOSPC")]:
+        self.assertEqual(port.outgoing, b"slots prime\rload 0 prime\r" + packet3(0))
+        for mask, why in [(6, "bank 0"), (1, "--full"), (0, "ENOSPC")]:
             port = FakePort(self.replies(mask, 1))
             with self.assertRaisesRegex(RuntimeError, why):
                 dl.prepare_program(port, "prime.c")
-            self.assertEqual(port.outgoing, b"slots\r")
+            self.assertEqual(port.outgoing, b"slots prime\r")
 
     def test_background_redraw_during_echo_and_compilation(self):
         notices = []
         event = b"[PID 1] other: hello\r\n"
         done = b"[PID 1] other = 0\r\n"
-        port = FakePort(b"slo\r\n" + event + dl.PROMPT + b"slots\r\nSLOTS 7\r\n" + dl.PROMPT +
+        port = FakePort(b"slo\r\n" + event + dl.PROMPT + b"slots prime\r\nBANKS 7 7 0 0\r\n" + dl.PROMPT +
                         b"\r\n" + done + dl.PROMPT + b"load 2 prime\r\n" +
                         dl.APP_READY + dl.APP_OK + dl.PROMPT)
         self.assertEqual(dl.prepare_program(port, "prime.c", notify=notices.append), "prime")
@@ -87,17 +87,88 @@ class ProgramTests(unittest.TestCase):
             port = FakePort(self.replies(7, 2))
             with self.assertRaises(ValueError):
                 dl.prepare_program(port, "prime.c")
-            self.assertEqual(port.outgoing, b"slots\r")
-        for response in (b"slots\r\nEINVAL\r\n", b"slots\r\nSLOTS 8\r\n", b"READY\r\n"):
+            self.assertEqual(port.outgoing, b"slots prime\r")
+        for response in (b"slots prime\r\nEINVAL\r\n", b"slots prime\r\nBANKS 8 7 0 0\r\n", b"READY\r\n"):
             port = FakePort(response + dl.PROMPT)
             with self.assertRaises(OSError):
                 dl.prepare_program(port, "prime.c")
-            self.assertEqual(port.outgoing, b"slots\r")
+            self.assertEqual(port.outgoing, b"slots prime\r")
         port = FakePort(b"load 1 prime\r\nEBUSY\r\n" + dl.PROMPT)
         with self.assertRaisesRegex(OSError, "EBUSY"):
             dl.load_app(port, packet3(1))
         self.assertEqual(port.outgoing, b"load 1 prime\r")
         self.assertEqual(port.incoming, dl.PROMPT)
+
+    def test_manual_banks_preserve_three_images_and_refuse_a_fourth(self):
+        self.compiler.compile_cached.side_effect = lambda path, bank: packet3(bank, path.stem.encode())
+        for name, mask, bank in [("sum", 7, 2), ("dice", 3, 1), ("wait", 1, 0)]:
+            data = (f"slots {name}\r\nBANKS {mask} {mask} 0 {7-mask}\r\ntinyos > "
+                    f"load {bank} {name} keep\r\n").encode()
+            port = FakePort(data + dl.APP_READY + dl.APP_OK + dl.PROMPT, chunk=1)
+            item = dl.manual_input(name + ".c", False)
+            self.assertEqual(dl.manual_upload(port, item), name)
+            self.assertEqual(port.outgoing, f"slots {name}\rload {bank} {name} keep\r".encode()
+                             + packet3(bank, name.encode()))
+        port = FakePort(b"slots next\r\nBANKS 0 0 0 7\r\n" + dl.PROMPT)
+        with self.assertRaisesRegex(RuntimeError, "ENOSPC"):
+            dl.prepare_program(port, "next.c", keep=True)
+        self.assertEqual(port.outgoing, b"slots next\r")
+        self.assertEqual(self.compiler.compile_cached.call_count, 3)
+
+    def test_manual_has_priority_even_after_reconnect(self):
+        for status in (b"BANKS 3 3 4 4", b"BANKS 0 0 1 7"):
+            for manual in (False, True):
+                port = FakePort(b"slots prime\r\n" + status + b"\r\n" + dl.PROMPT)
+                if manual:
+                    with self.assertRaisesRegex(RuntimeError, "unload prime"):
+                        dl.prepare_program(port, "prime.c", keep=True)
+                else:
+                    self.assertEqual(dl.prepare_program(port, "prime.c"), "prime")
+                self.assertEqual(port.outgoing, b"slots prime\r")
+                self.assertFalse(port.incoming)
+        self.compiler.compile_cached.assert_not_called()
+
+    def test_fresh_bank_then_reuse_then_running_rejection(self):
+        for mask, slot in [(b"7 3 0 0", 1), (b"7 1 0 0", 0), (b"7 4 2 0", 1), (b"6 0 0 1", 2)]:
+            port = FakePort(b"slots prime\r\nBANKS " + mask + b"\r\n" + dl.PROMPT +
+                            dl.APP_READY + dl.APP_OK + dl.PROMPT)
+            self.assertEqual(dl.prepare_program(port, "prime.c"), "prime")
+            self.compiler.compile_cached.assert_called_with(Path("prime.c"), slot)
+        port = FakePort(b"slots prime\r\nBANKS 3 3 4 0\r\n" + dl.PROMPT)
+        with self.assertRaisesRegex(RuntimeError, "EBUSY"):
+            dl.prepare_program(port, "prime.c", keep=True)
+        self.assertEqual(port.outgoing, b"slots prime\r")
+
+    def test_v14_fallback_never_clobbers_on_bank_load(self):
+        old = b"slots prime\r\nEINVAL slots\r\n" + dl.PROMPT
+        port = FakePort(old)
+        with self.assertRaisesRegex(RuntimeError, "v1.5"):
+            dl.prepare_program(port, "prime.c", keep=True)
+        self.assertEqual(port.outgoing, b"slots prime\r")
+        port = FakePort(old + b"slots\r\nSLOTS 7\r\n" + dl.PROMPT + dl.APP_READY + dl.APP_OK + dl.PROMPT)
+        self.assertEqual(dl.prepare_program(port, "prime.c"), "prime")
+
+    def test_preserve_prelinked_format_and_require_explicit_full(self):
+        with patch.object(dl, "read_app", return_value=packet2()):
+            with self.assertRaisesRegex(ValueError, "--full"):
+                dl.manual_input("dice.app", False)
+            self.assertEqual(dl.manual_input("dice.app", True), packet2())
+        with patch.object(dl, "read_app", return_value=packet3(1)):
+            with self.assertRaisesRegex(ValueError, "AP03"):
+                dl.manual_input("a.app", True)
+            port = FakePort(dl.APP_READY + dl.APP_OK + dl.PROMPT)
+            dl.manual_upload(port, dl.manual_input("a.app", False))
+            self.assertEqual(port.outgoing, b"load 1 prime keep\r" + packet3(1))
+
+    def test_cli_uses_same_banked_loader(self):
+        serial = MagicMock()
+        port = FakePort(b"slots prime\r\nBANKS 7 7 0 0\r\n" + dl.PROMPT +
+                        dl.APP_READY + dl.APP_OK + dl.PROMPT)
+        serial.Serial.return_value.__enter__.return_value = port
+        with patch.dict(sys.modules, {"serial": serial}), patch("builtins.print"), \
+                patch.object(sys, "argv", ["download.py", "--port", "COM99", "--load", "prime.c"]):
+            dl.main()
+        self.assertEqual(port.outgoing, b"slots prime\rload 2 prime keep\r" + packet3(2))
 
 
 class LoadTests(unittest.TestCase):
@@ -190,7 +261,7 @@ class LoadTests(unittest.TestCase):
         port = FakePort(dl.APP_READY + dl.APP_OK + dl.PROMPT)
         serial.Serial.return_value.__enter__.return_value = port
         with patch.dict(sys.modules, {"serial": serial}), \
-                patch.object(sys, "argv", ["download.py", "--port", "COM99", "--load", "a.c"]), \
+                patch.object(sys, "argv", ["download.py", "--port", "COM99", "--load", "a.c", "--full"]), \
                 patch.object(dl, "read_app", return_value=packet()) as read, \
                 patch.object(dl, "terminal") as terminal, patch("builtins.print"):
             dl.main()
@@ -220,7 +291,7 @@ class TerminalTests(unittest.TestCase):
         self.keys.receive(dl.PROMPT)
         with patch("builtins.input", return_value='"my app.c"'), \
                 patch.object(dl, "read_app", return_value=packet()) as read:
-            self.assertEqual(self.keys.upload(), "app")
+            self.assertEqual(self.keys.upload(full=True), "app")
             read.assert_called_once_with(Path("my app.c"))
         self.assertEqual(self.term.serial.outgoing, b"load\r" + packet())
         self.term._stop_reader.assert_called_once()
@@ -229,7 +300,7 @@ class TerminalTests(unittest.TestCase):
     def test_upload_returns_current_app_name(self):
         self.keys.receive(dl.PROMPT)
         with patch.object(dl, "read_app", return_value=packet2(name=b"roll")):
-            self.assertEqual(self.keys.upload(path="other.app"), "roll")
+            self.assertEqual(self.keys.upload(path="other.app", full=True), "roll")
         self.assertIn("run roll", self.term.console.write.call_args[0][0])
         self.assertEqual(self.keys.tail, dl.PROMPT)
 
@@ -237,7 +308,7 @@ class TerminalTests(unittest.TestCase):
         self.keys.receive(dl.PROMPT)
         with patch("builtins.input", return_value="demo.c"), \
                 patch.object(dl, "read_app", side_effect=RuntimeError("compile failed")):
-            self.keys.upload()
+            self.keys.upload(full=True)
         self.term._stop_reader.assert_not_called()
         self.assertFalse(self.term.serial.outgoing)
 
@@ -246,7 +317,7 @@ class TerminalTests(unittest.TestCase):
         self.keys.receive(dl.PROMPT)
         with patch("builtins.input", return_value="demo.app"), \
                 patch.object(dl, "read_app", return_value=packet()):
-            self.keys.upload()
+            self.keys.upload(full=True)
         self.assertEqual(self.term.serial.outgoing, b"load\r")
         self.assertEqual(self.term.serial.incoming, dl.PROMPT)
         self.term._start_reader.assert_called_once()

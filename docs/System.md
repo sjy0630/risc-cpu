@@ -2,7 +2,7 @@
 
 **Live 版增加运行时装载。** 电脑将独立 C 文件编译为应用包。TinyOS 保留系统指令区，利用第二个写窗接收程序，再把应用作为一个协作式任务调度。系统共四槽，典型组合为 Shell、blink、swsort 和一个外部 app。[完整操作与限制](LiveC.md)及[TinyOS Live v1.2 实测](BoardResults.md#live-v12)单独列出。
 
-**[TinyOS Live v1.4](Shell.md)** 保留四个任务槽和协作式调度。串口位流启用 RV32M 和 2 位动态分支预测。从关闭 M 扩展的旧版升级时，先[重建并配置位流](LiveC.md#deploy)，再下载 TinyOS。
+**[TinyOS Live v1.5](Shell.md)** 保留四个任务槽和协作式调度。串口位流启用 RV32M 和 2 位动态分支预测。从关闭 M 扩展的旧版升级时，先[重建并配置位流](LiveC.md#deploy)，再下载 TinyOS。
 
 配套终端在电脑上查找程序、编译并缓存对应分区的机器码，板端加载并创建任务。`ls` 列出可按名称运行的程序，`ls -l` 显示来源、状态和 PID，`ps` 查看正在运行的任务。可用 `prime 1000000 &` 加 `time matmul` 验证同一块 FPGA 上的两个计算任务。历次变更见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -43,7 +43,7 @@ CPU 在下载阶段和运行阶段复用同一条流水线。下载时，CPU 执
 
 | 项目 | 默认求和 | 裸机排序 | 串口系统 |
 |---|---|---|---|
-| 程序来源 | [demo.S](../tests/asm/demo.S) 固定 ROM | [sort_demo.c](../tests/c/sort_demo.c) 双镜像 | Boot 固化，系统通过 RV02 下载，外部应用使用 AP03，手动加载兼容 AP02 和 AP01 |
+| 程序来源 | [demo.S](../tests/asm/demo.S) 固定 ROM | [sort_demo.c](../tests/c/sort_demo.c) 双镜像 | Boot 固化，系统通过 RV02 下载，外部应用使用 AP03，整块加载兼容 AP02 和 AP01 |
 | 复位入口 | 0 | 0 | `0x00010000`，成功后跳到 0 |
 | 板级时钟 | 可用 100 MHz 直连 | 50 MHz MMCM | 50 MHz MMCM，周期 20 ns |
 | 前递 / BPU / M / CSR | 1 / 0 / 0 / 0 | 1 / 0 / 0 / 0 | **1 / 2 / 1 / 1** |
@@ -82,7 +82,7 @@ S1–S2 可以用只写 LED 的微程序联调。S3–S5 可先将系统镜像�
 | [设备访问](../software/kernel/kernel.c) | Boot 和内核直接访问 MMIO。应用通过系统调用写外设，Shell 的 `info` 额外只读 GPIO 快照 |
 | [software/include](../software/include) | `abi.h` 定义共用编号及完成通知，`apps.h` 提供系统调用封装和基准结果定义 |
 | [software/apps](../software/apps) | Shell、加载器、微基准和内置外设任务。`software/link.ld` 定义系统镜像 |
-| [software/programs](../software/programs) | 电脑端全部[独立 C 示例](Programs.md#tinyos-live-v14-的独立应用)和链接脚本 `app.ld`。程序可通过 [tinyos.h](../software/include/tinyos.h) 输出。新增同目录源文件无需重建系统 |
+| [software/programs](../software/programs) | 电脑端全部[独立 C 示例](Programs.md#tinyos-live-v15-的独立应用)和链接脚本 `app.ld`。程序可通过 [tinyos.h](../software/include/tinyos.h) 输出。新增同目录源文件无需重建系统 |
 | `scripts/` | 新增系统构建与下载入口，沿用已有 ELF 拆分规则。主机串口由一个进程独占 |
 | `tb/soc/`、`tests/system/` | 模块级自检与需镜像、串口激励的集成测试分开，避免裸机回归误启动常驻系统 |
 
@@ -90,7 +90,7 @@ S1–S2 可以用只写 LED 的微程序联调。S3–S5 可先将系统镜像�
 
 ### 4.1 控制台规则
 
-收到二进制 ACK 后，主机转为终端。内核初始化完成后，Shell 打印 `TinyOS`、实际时钟、可用任务槽、调度方式和 `tinyos > ` 提示符。内置任务与系统一起构建。增强终端支持按名称启动，也可用 `load 路径` 和 `run app` 手动装载并启动一个外部应用。`apps`、`appinfo` 显示已装载的镜像名。
+收到二进制 ACK 后，主机转为终端。内核初始化完成后，Shell 打印 `TinyOS`、实际时钟、可用任务槽、调度方式和 `tinyos > ` 提示符。内置任务与系统一起构建。增强终端支持按名称启动，也可用 `load 路径` 分别保留最多三个应用，按名启动后用 `kill 名称` 停止、`unload 名称` 卸载。`apps`、`appinfo` 显示已装载的镜像名。
 
 - 板端接收 255 个有效 ASCII 字节，另留一个零结尾。增强终端的短命令默认 63 字符，带参数的用户程序及加载路径上限 255。CR 或 LF 提交，连续 CRLF 合并。支持 BS 和 DEL 退格。
 - 以空格或制表符分词。程序最多 12 个词，含 `argv[0]`，不含 `time`、`run` 或尾部独立的 `&`。不解析管道、重定向或带引号的程序参数。

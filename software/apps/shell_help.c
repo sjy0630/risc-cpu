@@ -4,7 +4,7 @@
 static const char manual[] =
     "help [cmd]\0info\0version\0uptime\0echo TEXT\0reboot\0"
     "ps\0apps\0run blink|swsort|rider|app|NAME [args]\0"
-    "kill PID|name\0restart PID|name\0load <path> on PC\0appinfo\0slots\0"
+    "kill PID|name\0restart PID|name\0load [--full] <path> on PC\0unload NAME\0appinfo\0slots\0"
     "gpio\0sw\0led 0xFFFF\0time NAME [args]\0"
     "bench sort|syscall|switch|memory\0";
 

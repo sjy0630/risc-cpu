@@ -21,6 +21,7 @@ BOARD_LINE = 255                  # Shell line[256] reserves the trailing NUL
 MAX_ARGS = 12                     # includes argv[0], matches software/include/abi.h
 PATH_PROMPT = "Local .c or .app path (Tab completes, Enter to cancel): "
 PATH_SUFFIXES = (".c", ".app")
+REDRAW_INPUT = object()
 
 
 def _path_match(text):
@@ -76,7 +77,7 @@ def background_program(path):
 # Both listings use one ordinary 'apps' reply. Only consume known records,
 # so asynchronous task output and board errors remain visible.
 BUILTIN_ROW = re.compile(r"([a-z][a-z0-9_]*) (?:stopped|\(PID (\d+)\))")
-IMAGE_ROW = re.compile(r"(?:bank \d+ )?app code=\d+ data=\d+(?: CRC32=0x[0-9a-fA-F]+)? "
+IMAGE_ROW = re.compile(r"(?:bank \d+ )?app code=\d+ data=\d+(?: CRC32=0x[0-9a-fA-F]+)?(?: keep)? "
                        r"(?:ready|PID (\d+)) name=([a-z][a-z0-9_]{0,12})")
 
 
@@ -109,7 +110,7 @@ class ProgramListing:
 
 
 COMMANDS = ("appinfo apps bench clear echo exit gpio help history info kill led "
-            "load ls mm ps reboot restart run slots sw time top uptime version").split()
+            "load ls mm ps reboot restart run slots sw time top unload uptime version").split()
 BUILTINS = "blink rider swsort".split()
 COMMANDS += BUILTINS
 APPS = ["app"] + BUILTINS
@@ -133,17 +134,23 @@ LOCAL_HELP = {
              "Commands compile on the PC, then run on the FPGA."),
     "slots": ("slots   Free app bank mask (0 if the task table is full).\r\n"
               "Bit 0: 2048 B code / 1024 B data. Bits 1 and 2: 1024 B / 512 B each."),
-    "fib": "fib 0..47   Print a Fibonacci number. Try time fib 30.",
-    "prime": ("prime [0..1000000]   Count primes. Default 100000.\r\n"
+    "sum": "sum [n]   Sum 1 through n (0..10000). Type sum to enter n.",
+    "arithmetic": ("arithmetic [a b]   Product, quotient, remainder and their sum.\r\n"
+                   "Enter a (0..65535) and b (1..32767) at the prompts or on one line."),
+    "fib": "fib [n]   Fibonacci number (0..47). Try fib for a prompt or time fib 30.",
+    "prime": ("prime [limit]   Count primes up to limit (0..1000000). Type prime to enter the limit.\r\n"
               "Try prime 1000000 & followed by ps or matmul."),
-    "sort": ("sort 9 3 7 1   Sort four decimal digits.\r\n"
-             "Use run swsort for the switch and display task."),
+    "sort": ("sort [numbers]   Sort 1..11 signed 32-bit integers. Try sort or sort 9 -3 17 1.\r\n"
+             "Use sort & for background. The old run sort command starts swsort."),
     "swsort": ("run swsort   Show switches on SEG. Up toggles sorting, Left/Right select order.\r\n"
                "run sort, kill sort and restart sort remain aliases."),
-    "load": ("load PATH   Compile .c on this PC or upload a .app packet. Tab completes paths.\r\n"
-             "AP01/AP02 use all live memory. AP03 uses one linked bank.\r\n"
-             "Check appinfo, then run app to start the uploaded image."),
-    "matmul": ("matmul [A B]   2x2 digits, e.g. matmul 1234 5678\r\n"
+    "load": ("load PATH   Keep a .c or AP03 app in one bank, then start it by name.\r\n"
+             "load --full PATH   Replace all idle images with one .c or AP01/AP02 image.\r\n"
+             "Use appinfo to inspect banks. Use unload NAME before reloading a kept app."),
+    "unload": ("unload NAME   Release an idle board image. PC files are unchanged.\r\n"
+               "Stop running tasks first with kill NAME. unload app releases the active image."),
+    "matmul": ("matmul or mm   Enter M K N and the rows of A and B interactively.\r\n"
+               "matmul A B   2x2 digits, e.g. matmul 1234 5678\r\n"
                "matmul N A B   Square.  matmul M K N A B   Rectangular.\r\n"
                "Row-major digit strings or signed comma lists. Try mm for row prompts.\r\n"
                "Compute counts data access and arithmetic, excluding result printing."),
@@ -163,7 +170,7 @@ LOCAL_HELP = {
              "Ctrl+R    Search history. Repeat for older matches, Enter to edit.\r\n"
              "Ctrl+C    Cancel editing or search. Ctrl+U clears the line.\r\n"
              "Ctrl+L    Clear the screen.\r\n"
-             "load PATH Upload a local .c/.app; Tab completes the local path.\r\n"
+             "load [--full] PATH   Tab completes a local .c or .app path.\r\n"
              "exit      Disconnect this terminal; board tasks keep running."),
 }
 HELP = (
@@ -173,8 +180,9 @@ HELP = (
     "         run blink|swsort|rider|app|NAME   slots",
     "GPIO     gpio   sw   led 0x0000..0xFFFF",
     "Programs ls   ls -l   NAME [args]   NAME [args] &   time NAME [args]   help ls",
+    "         Type sum, arithmetic, fib, prime, sort or matmul for prompts. Empty line cancels.",
     "         bench sort|syscall|switch|memory (stop other tasks first)",
-    "PC       load PATH   mm   top   history   clear   help keys   exit",
+    "PC       load [--full] PATH   unload NAME   mm   top   history   clear   help keys   exit",
 )
 
 
@@ -258,6 +266,13 @@ class Editor:
             cut = lead + 4
             while cut < len(self.line) and self.line[cut] in " \t":
                 cut += 1
+            tail = self.line[cut:]
+            if tail.startswith("-") and "--full".startswith(tail):
+                self.line = self.line[:cut] + "--full "
+                self.cursor = len(self.line)
+                return
+            if re.match(r"--full\s", tail):
+                cut += len(tail) - len(tail[6:].lstrip())
             matches = _path_match(self.line[cut:])
             if not matches:
                 return
@@ -276,7 +291,9 @@ class Editor:
         args = before[:start].split()
         context = " ".join(args)
         words = COMMANDS if not args else ARGUMENTS.get(context, [])
-        if context in ("", "run", "restart", "kill", "time", "help"):
+        if context == "unload":
+            words = sorted(self.resident | ({self.loaded_app} if self.loaded_app else set()))
+        elif context in ("", "run", "restart", "kill", "time", "help"):
             words = set(words) | self.resident | programs().keys()
             if self.loaded_app:
                 words.add(self.loaded_app)
@@ -357,7 +374,6 @@ class ShellTerminal:
         self.action = None
         self.pending = self.expect_echo = None
         self.listing = None
-        self.manual_app = None
         self.echo_body = False
         self.top = False
         self.notices = deque(maxlen=6)  # keep background results alongside their exit codes
@@ -452,7 +468,7 @@ class ShellTerminal:
                 self.enhanced = self.top = False
                 self.pending = self.expect_echo = None
                 self.action = self.editor.loaded_app = None
-                self.listing = self.manual_app = None
+                self.listing = None
                 self.editor.resident.clear()
                 self.echo_body = False
                 self.queued.clear()
@@ -463,6 +479,14 @@ class ShellTerminal:
             if line.startswith("[PID ") and self.top:
                 self.notices.append(line)
                 continue
+            if line == "OK" and self.pending and self.pending.split()[:1] == ["unload"]:
+                name = self.pending.split()[-1]
+                if name == "app":
+                    self.editor.resident.clear()  # alias may point to any bank
+                else:
+                    self.editor.resident.discard(name)
+                if name in ("app", self.editor.loaded_app):
+                    self.editor.loaded_app = None
             # An application can survive disconnecting and reopening the terminal.
             if self.pending and self.pending.strip() in ("appinfo", "apps"):
                 image = IMAGE_ROW.fullmatch(line)
@@ -487,9 +511,6 @@ class ShellTerminal:
             self.show(line)
         if self.rx == PROMPT and self.expect_echo is None and not self.echo_body:
             self.rx = b""
-            if self.pending and self.pending.strip() in ("apps", "appinfo"):
-                if self.manual_app not in self.editor.resident:
-                    self.manual_app = None
             if self.listing:
                 for row in self.listing.lines():
                     self.show(row)
@@ -522,10 +543,6 @@ class ShellTerminal:
         if words and not self.legacy and words != ["run", "sort"]:
             if words[0] in BUILTINS and words[1:] in ([], ["&"]):
                 return self.request("run " + words[0])
-            # "load FILE" followed by "run NAME" must run that exact image,
-            # even if a PC source has the same name. Bare NAME always rebuilds.
-            if words[:2] == ["run", self.manual_app]:
-                return self.request(command)
             index = int(words[0] in ("run", "time"))
             if index and words[-1] == "&":
                 self.show("Use NAME args & for background or time NAME args for foreground.")
@@ -575,12 +592,17 @@ class ShellTerminal:
             self.show("exit takes no arguments.")
             return self.redraw()
         if words and words[0] == "load":
+            full = words[1:2] == ["--full"]
             path = command.strip()[4:].strip()
+            if full:
+                path = path[6:].strip()
+            elif path.startswith("-"):
+                path = ""
             if len(path) >= 2 and path[0] == path[-1] and path[0] in "\"'":
                 path = path[1:-1]
             if path:
-                return ("upload", path)
-            self.show("Type 'load <path>' to upload a local .c or .app file.")
+                return ("upload_full" if full else "upload", path)
+            self.show("Type 'load <path>' or 'load --full <path>' to upload a .c or .app file.")
             return self.redraw()
         if words and words[0] == "ls":
             if words in (["ls"], ["ls", "-l"]):
@@ -603,7 +625,9 @@ class ShellTerminal:
         elif len(words) == 2 and words[0] == "help" and words[1] in LOCAL_HELP:
             self.show(LOCAL_HELP[words[1]])
         elif len(words) == 2 and words[0] == "help" and (path := programs().get(words[1])):
-            if background_program(path):
+            if input_spec(path):
+                self.show(f"{words[1]} [args]   Omit arguments for prompts. Empty line or Ctrl+C cancels.")
+            elif background_program(path):
                 self.show(f"{words[1]}   Runs in the background. Use kill {words[1]} to stop.")
             else:
                 self.show(f"{words[1]} [args]   Add & for background or prefix with time for timing.")
@@ -771,11 +795,14 @@ def read_input_line(term, prompt, get_key=None):
     (returns the stripped line), Ctrl+C cancels (returns None)."""
     console = term.console
     write = console.write_bytes
-    line, pos = "", 0
+    line, pos, overflow = "", 0, False
 
     def draw():
-        write(("\r\x1b[K" + prompt + line).encode("utf-8"))
-        back = len(line) - pos
+        width = max(1, shutil.get_terminal_size().columns - len(prompt) - 1)
+        start = max(0, pos - width)
+        visible = line[start:start + width]
+        write(("\r\x1b[K" + prompt + visible).encode("utf-8"))
+        back = len(visible) - (pos - start)
         if back:
             write(("\x1b[%dD" % back).encode("ascii"))
 
@@ -787,8 +814,16 @@ def read_input_line(term, prompt, get_key=None):
             continue
         if key in ("\r", "\n"):
             write(b"\r\n")
+            if overflow:
+                write(b"Line too long. Please re-enter this field.\r\n")
+                line, pos, overflow = "", 0, False
+                draw()
+                continue
             return line.strip()
-        if key == "\x03":
+        if key is REDRAW_INPUT:
+            draw()
+            continue
+        if key in ("\x03", "\x1d"):
             write(b"^C\r\n")
             return None
         if key == "\x0c":
@@ -800,7 +835,7 @@ def read_input_line(term, prompt, get_key=None):
                 line = line[:pos - 1] + line[pos:]
                 pos -= 1
         elif key == "\x15":
-            line, pos = "", 0
+            line, pos, overflow = "", 0, False
         elif key == "\x1b[D":
             pos = max(pos - 1, 0)
         elif key == "\x1b[C":
@@ -811,29 +846,88 @@ def read_input_line(term, prompt, get_key=None):
             pos = len(line)
         elif key == "\x1b[3~":
             line = line[:pos] + line[pos + 1:]
-        elif len(key) == 1 and " " <= key <= "~" and len(line) < 255:
+        elif len(key) == 1 and " " <= key <= "~":
+            if len(line) >= BOARD_LINE:
+                overflow = True
+                continue
             line = line[:pos] + key + line[pos:]
             pos += 1
         draw()
 
 
-def _parse_ints(text, count):
-    parts = text.replace(",", " ").split()
-    if len(parts) != count:
+def _parse_ints(text, count=None):
+    # Reject missing fields, Python-specific literals and non-decimal input.
+    if not re.fullmatch(r"[+-]?[0-9]+(?:(?:\s*,\s*|\s+)[+-]?[0-9]+)*", text.strip()):
         return None
-    values = []
-    for part in parts:
-        try:
-            value = int(part, 10)
-        except ValueError:
-            return None
-        if value < -2147483648 or value > 2147483647:
-            return None
-        values.append(str(value))
-    return values
+    values = [int(p, 10) for p in text.replace(",", " ").split()]
+    if (count is not None and len(values) != count) or any(
+            not -2147483648 <= n <= 2147483647 for n in values):
+        return None
+    return [str(n) for n in values]
 
 
-def read_matrix_command(term, get_key=None):
+def input_spec(path):
+    """Only the selected source can opt in. A same-name override may be unrelated."""
+    try:
+        with path.open("rb") as source:
+            line = source.readline(512).decode("utf-8-sig").strip()
+    except (OSError, UnicodeError):
+        return None
+    match = re.fullmatch(r"/\* tinyos: input (.+) \*/", line)
+    return match[1] if match else None
+
+
+def read_program_command(term, path, command, get_key=None):
+    """Collect numeric argv locally before compiling. Explicit argv always wins."""
+    words = command.split()
+    index = int(words[0] in ("run", "time"))
+    suffix = " &" if words[-1] == "&" else ""
+    if len(words) - index - int(bool(suffix)) != 1:
+        return command
+    spec = input_spec(path)
+    if not spec or not spec.strip():
+        return command
+    head = " ".join(words[:index+1])
+    if spec == "matrix":
+        return read_matrix_command(term, get_key, head=head, suffix=suffix)
+
+    def note(message):
+        term.console.write_bytes((message + "\r\n").encode("ascii"))
+
+    if spec == "list":
+        while True:
+            line = read_input_line(term, f"Enter 1..{MAX_ARGS-1} integers (empty cancels): ", get_key)
+            if not line:
+                return None
+            args = _parse_ints(line)
+            if args and len(args) < MAX_ARGS:
+                break
+            note(f"Enter 1..{MAX_ARGS-1} signed 32-bit integers separated by spaces or commas.")
+    else:
+        fields = spec.split()
+        args = []
+        for field in fields:
+            match = re.fullmatch(r"([A-Za-z][A-Za-z0-9_]{0,19})=(-?[0-9]{1,10})\.\.(-?[0-9]{1,10})", field)
+            if not match or len(fields) >= MAX_ARGS or not (
+                    -2147483648 <= int(match[2]) <= int(match[3]) <= 2147483647):
+                note("Invalid input declaration. Use /* tinyos: input n=0..100 */")
+                return None
+            label, low, high = match.groups()
+            while True:
+                line = read_input_line(term, f"{label} ({low}..{high}, Enter cancels): ", get_key)
+                if not line:
+                    return None
+                values = _parse_ints(line, 1)
+                if values and int(low) <= int(values[0]) <= int(high):
+                    args.append(values[0])
+                    break
+                note(f"Enter an integer from {low} to {high}.")
+    result = " ".join([head, *args]) + suffix
+    note(result)
+    return result
+
+
+def read_matrix_command(term, get_key=None, *, head="matmul", suffix=""):
     """Interactively collect M K N and both matrices, then return the
     one-line board command ``matmul M K N A B`` (or None on cancel)."""
     write = term.console.write_bytes
@@ -854,14 +948,14 @@ def read_matrix_command(term, get_key=None):
         else:
             fail("error: enter three integers: rows A, shared dim, cols B")
 
-    prefix = f"matmul {m} {k} {n} "
+    prefix = f"{head} {m} {k} {n} "
     too_long = f"error: matrices do not fit in one {BOARD_LINE}-character board line"
     # Even the most compact encoding needs one digit per element.
-    if len(prefix) + m * k + 1 + k * n > BOARD_LINE:
+    if len(prefix) + m * k + 1 + k * n + len(suffix) > BOARD_LINE:
         fail(too_long)
         return None
     args = []
-    used = len(prefix) + 1  # includes the separator between A and B
+    used = len(prefix) + len(suffix) + 1  # includes the separator between A and B
     for name, rows, cols, reserve in (("A", m, k, k * n), ("B", k, n, 0)):
         values = []
         for i in range(rows):
@@ -883,7 +977,7 @@ def read_matrix_command(term, get_key=None):
                 return None
         args.append(packed)
         used += len(packed)
-    command = prefix + " ".join(args)
+    command = prefix + " ".join(args) + suffix
     write(("\r" + command + "\r\n").encode("utf-8"))
     return command
 
@@ -898,7 +992,7 @@ def interact(term, keys, write_all):
 
     def next_key():
         # A Windows paste can contain CRLF. Collapse it even when CR opened
-        # the interactive matrix prompt and LF arrives in a later read.
+        # an interactive prompt and LF arrives in a later read.
         nonlocal after_cr
         key = read_key(console)
         if key is not None:
@@ -908,8 +1002,15 @@ def interact(term, keys, write_all):
                 return None
         return key
 
-    def matrix_key():
-        return ui.queued.popleft() if ui.queued else next_key()
+    def prompt_key():
+        # Continue draining asynchronous task notices while a user edits a row.
+        if ui.queued:
+            return ui.queued.popleft()
+        count = port.in_waiting
+        if count:
+            keys.receive(port.read(count))
+            return REDRAW_INPUT if ui.enhanced else "\x03"
+        return next_key()
 
     with console_mode(console):
         while True:
@@ -932,7 +1033,7 @@ def interact(term, keys, write_all):
             if kind == "exit":
                 break
             if kind == "mm":
-                command = read_matrix_command(term, matrix_key)
+                command = read_matrix_command(term, prompt_key)
                 if command is None:
                     ui.redraw()
                 ui.action = ui.dispatch(command) if command else None
@@ -940,17 +1041,26 @@ def interact(term, keys, write_all):
                     ui.replay()
                     continue
                 kind, payload = ui.action
-            if kind in ("upload", "program"):
+            if kind in ("upload", "upload_full", "program"):
                 if kind == "program":
                     path, command = payload
+                    command = read_program_command(term, path, command, prompt_key)
+                    if command is None:
+                        ui.action = None
+                        if ui.enhanced:
+                            ui.redraw()
+                            ui.replay()
+                        continue
                     name = keys.prepare(path)
                     if name:
                         ui.request(command)
                 else:
-                    name = keys.upload(threaded=False, path=payload)
-                ui.editor.resident.clear()  # refresh from apps/appinfo after replacement
-                ui.editor.loaded_app = name
-                ui.manual_app = name if kind == "upload" else None
+                    name = keys.upload(threaded=False, path=payload, full=kind == "upload_full")
+                if name:
+                    if kind == "upload_full":
+                        ui.editor.resident.clear()
+                    ui.editor.loaded_app = name
+                    ui.editor.resident.add(name)
                 if not name:
                     # A following "run app" must not run a previous image.
                     if ui.queued:

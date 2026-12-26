@@ -1,3 +1,4 @@
+/* tinyos: input n=0..47 */
 #include "tinyos.h"
 
 int main(int argc, char **argv)
