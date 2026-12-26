@@ -34,13 +34,13 @@ module soc_top #(
     output wire uart_tx
 );
 
-    // Synchronize the board reset; the core continues to use active-low rst_n.
+    // 同步板级复位；核心使用低有效 rst_n
     (* ASYNC_REG = "TRUE" *) reg [1:0] rst_sync = 2'b11;
     always @(posedge clk) begin
         rst_sync <= {rst_sync[0], rst};
     end
     // BTNC 可立即中止传输。软件请求在整个停止位发送完毕后才触发一次
-    // 同步复位，复位本身会清除 reset_pending。时钟和存储器内容保留。
+    // 同步复位，复位本身会清除 reset_pending，时钟和存储器内容保留
     wire boot_locked, reset_pending, tx_idle;
     wire rst_n = !rst_sync[1] && !(reset_pending && tx_idle);
 
@@ -57,13 +57,13 @@ module soc_top #(
         .dmem_addr(dmem_addr), .dmem_st_addr(dmem_st_addr),
         .dmem_en(dmem_en), .dmem_re(dmem_re),
         .dmem_we(dmem_we), .dmem_wdata(dmem_wdata), .dmem_rdata(dmem_rdata),
-        // 调试端口留给整核仿真，不占用板上引脚。
+        // 调试端口留给整核仿真，不占用板上引脚
         .halt(), .halt_pc(), .halt_reason(), .debug_wb_valid(), .debug_wb_pc(),
         .debug_wb_rf_we(), .debug_wb_rf_wnum(), .debug_wb_rf_wdata(),
         .debug_trap_valid(), .debug_trap_pc(), .debug_trap_cause()
     );
 
-    // 固定程序沿用 8 KiB ROM。RV02 串口模式分开实现内核与运行期程序的指令 RAM。
+    // 固定程序用 8 KiB ROM；RV02 串口模式分开实现内核与运行期程序的指令 RAM
     localparam integer ADDR_W = 12;      // DMEM 4096 字
     localparam integer IMEM_AW = 11;     // 固定程序 2048 字
     localparam integer KERNEL_AW = 12;   // 内核 4096 字
@@ -73,12 +73,12 @@ module soc_top #(
     wire [31:0] uart_data;
     wire word_store = (ENABLE_UART_BOOT != 0) && rst_n && dmem_en &&
                       (dmem_we == 4'hf) && (dmem_st_addr[1:0] == 0);
-    // 内核写窗 0x1000_0000..0x1000_3fff 在 Boot 交接后保持关闭。
+    // 内核写窗 0x1000_0000..0x1000_3fff 在 Boot 交接后保持关闭
     wire app_fetch = imem_en && boot_locked && (imem_addr[31:14] == 0) &&
                      (imem_addr[1:0] == 0);
     wire app_we = word_store && !boot_locked && (dmem_st_addr[31:14] == 18'h04000);
 
-    // 独立的 4 KiB 写窗及取指区。保留顶层信号供引脚级测试监视交接。
+    // 独立的 4 KiB 写窗及取指区，保留顶层信号供引脚级测试监视交接
     wire live_load, live_exec;
     wire live_we = word_store && boot_locked && live_load &&
                    (dmem_st_addr[31:12] == 20'h10004);
@@ -91,8 +91,8 @@ module soc_top #(
             wire boot_fetch = imem_en && (imem_addr[31:12] == 20'h00010);
             reg boot_read_q, app_read_q, live_read_q;
 
-            // 0x4000_0024 为只写控制字。先 LOAD，由 OS 校验镜像，再切换至 EXEC。
-            // 复位只关闭窗口，不清块 RAM。未定义的命令及从 OFF 直接启动均忽略。
+            // 0x4000_0024 为只写控制字，先 LOAD，由 OS 校验镜像，再切换至 EXEC
+            // 复位只关闭窗口，不清块 RAM，未定义的命令及从 OFF 直接启动均忽略
             localparam [1:0] OFF = 2'd0, LOAD = 2'd1, EXEC = 2'd2;
             reg [1:0] live_mode;
             assign live_load = (live_mode == LOAD);
@@ -110,8 +110,8 @@ module soc_top #(
                 end
             end
 
-            // 取指时仅以阶段和 imem_en 门控 RAM，避免宽地址译码落入 EN 路径。
-            // 完整地址命中与同步读在同一沿锁存，暂停时保持，未命中的读值不送 CPU。
+            // 取指时仅以阶段和 imem_en 门控 RAM，避免宽地址译码落入 EN 路径
+            // 完整地址命中与同步读在同一沿锁存，暂停时保持，未命中的读值不送 CPU
             rom_sp #(.ADDR_W(10), .INIT_FILE(BOOT_FILE)) u_rom (
                 .clk(clk), .en(boot_fetch), .addr(imem_addr), .rdata(boot_data)
             );
@@ -163,16 +163,15 @@ module soc_top #(
     endgenerate
 
     // 读译码来自 EX 级地址（dmem_addr）；写译码来自 EX/MEM 寄存器输出的 Store 地址
-    // （dmem_st_addr）。这样地址区域比较不会落在 BRAM 使能 / MMIO 写使能的组合路径上。
     wire ram_hit_rd = (dmem_addr[31:ADDR_W+2] == 0);
     wire io_hit_rd  = (dmem_addr[31:4] == MMIO_BASE_HI);
-    // 串口模式低 4 KiB 永久保存 Boot 常量，软复位不会重新加载 BRAM。
+    // 串口模式低 4 KiB 永久保存 Boot 常量，软复位不会重新加载 BRAM
     wire ram_hit_st = (dmem_st_addr[31:ADDR_W+2] == 0) &&
                       ((ENABLE_UART_BOOT == 0) || |dmem_st_addr[13:12]);
     wire [31:0] ram_data, io_data;
     wire [15:0] seg_val;
 
-    // BRAM 读使能只接 dmem_en；写使能由寄存后的 Store 地址译码门控，MMIO 写不会误写 BRAM。
+    // BRAM 读使能只接 dmem_en；写使能由寄存后的 Store 地址译码门控。
     bram_sp #(.ADDR_W(ADDR_W), .INIT_FILE(DMEM_FILE)) u_dmem (
         .clk(clk), .en(dmem_en), .we(dmem_we & {4{ram_hit_st}}),
         .addr(dmem_addr), .wdata(dmem_wdata), .rdata(ram_data)
@@ -185,7 +184,7 @@ module soc_top #(
         .hit(), .sw(sw), .btn(btn), .led(led), .seg_val(seg_val)
     );
 
-    // 响应晚一拍，选择信号必须与读数据一起保持。未映射地址读零、忽略写。
+    // 响应晚一拍，选择信号必须与读数据一起保持；未映射地址读零、忽略写
     reg ram_read_q, io_read_q;
     always @(posedge clk) begin
         if (!rst_n) begin
@@ -196,7 +195,7 @@ module soc_top #(
             io_read_q <= io_hit_rd;
         end
     end
-    // UART 读响应自身已锁存，未命中串口或启动控制寄存器时返回零。
+    // UART 读响应自身已锁存，未命中串口或启动控制寄存器时返回零
     assign dmem_rdata = io_read_q ? io_data : ram_read_q ? ram_data : uart_data;
 
     seg_scan #(.CLK_HZ(CLK_HZ)) u_seg (

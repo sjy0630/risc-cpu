@@ -31,7 +31,7 @@ module basys3_top #(
         localparam integer CFG_BPU_MODE = 0;
     `endif
 
-    // VCO = 100 MHz * 10 = 1000 MHz，输出分频 20。
+    // VCO = 100 MHz * 10 = 1000 MHz，输出分频 20
     MMCME2_BASE #(
         .CLKIN1_PERIOD(10.0), .DIVCLK_DIVIDE(1),
         .CLKFBOUT_MULT_F(10.0), .CLKOUT0_DIVIDE_F(20.0)

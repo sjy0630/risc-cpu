@@ -7,7 +7,7 @@
 //   val[7:4]   -> an[1]
 //   val[11:8]  -> an[2]
 //   val[15:12] -> an[3]（最左位）
-// 输出：an 低有效位选，seg 低有效段码 {g,f,e,d,c,b,a}，dp 低有效（固定 1 = 关闭）。
+// 输出：an 低有效位选，seg 低有效段码 {g,f,e,d,c,b,a}，dp 低有效。
 //
 // 扫描分频：每位刷新率 SCAN_HZ，全帧 4*SCAN_HZ。
 // 100 MHz / 1000 Hz = 100000 拍/位，SCAN_W 必须满足 2^SCAN_W > SCAN_DIV。

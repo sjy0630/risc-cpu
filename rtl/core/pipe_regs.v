@@ -4,7 +4,7 @@
 `default_nettype none
 `include "riscv_defines.vh"
 
-// IF_ID payload: 129 bits.
+// IF_ID
 module if_id_reg (
     input wire clk,
     input wire rst_n,
@@ -21,7 +21,7 @@ module if_id_reg (
     output reg [31:0] if_id_inst,
     output reg [31:0] if_id_pred_next_pc
 );
-    // Reset/flush inst to `INST_NOP and valid to zero.
+    // 复位/冲刷时，把 inst置为 INST_NOP，并把 valid 置零
     always @(posedge clk) begin
         if (!rst_n || flush_id) begin
             if_id_valid             <= 1'b0;
@@ -39,7 +39,7 @@ module if_id_reg (
     end
 endmodule
 
-// ID_EX payload: 254 bits.
+// ID_EX
 module id_ex_reg (
     input wire clk,
     input wire rst_n,
@@ -114,7 +114,7 @@ module id_ex_reg (
     output reg id_ex_uses_rs2,
     output reg id_ex_illegal_inst
 );
-    // Reset/flush (if present) clears valid and payload per contract.
+    // 复位/冲刷会按接口约定清除 valid 和 payload
     always @(posedge clk) begin
         if (!rst_n || flush_ex) begin
             id_ex_valid             <= 1'b0;
@@ -190,7 +190,7 @@ module id_ex_reg (
     end
 endmodule
 
-// EX_MEM payload: 183 bits.
+// EX_MEM
 module ex_mem_reg (
     input wire clk,
     input wire rst_n,
@@ -226,7 +226,7 @@ module ex_mem_reg (
     output reg ex_mem_is_sys_inst,
     output reg [2:0] ex_mem_stop_reason
 );
-    // Reset/flush (if present) clears valid and payload per contract.
+    // 复位/冲刷会按接口约定清除 valid 和 payload
 
     // 停机标记：valid 保持 1, stop_reason 继续下传，但屏蔽一切副作用
     wire stop_marker = (in_stop_reason != `STOP_NONE);
@@ -268,7 +268,7 @@ module ex_mem_reg (
     end
 endmodule
 
-// MEM_WB payload: 173 bits.
+// MEM_WB
 module mem_wb_reg (
     input wire clk,
     input wire rst_n,
@@ -295,7 +295,7 @@ module mem_wb_reg (
     output reg mem_wb_is_sys_inst,
     output reg [2:0] mem_wb_stop_reason
 );
-    // Note: cpu_top gates in_valid with !halt so no new instruction enters WB after halt.
+    // cpu_top 用 !halt 对 in_valid 做了门控，因此 halt 之后不会有新指令进入 WB
     always @(posedge clk) begin
         if (!rst_n) begin
             mem_wb_valid            <= 1'b0;

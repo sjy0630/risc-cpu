@@ -16,12 +16,12 @@ module id_stage #(
     input wire [4:0]  wb_rd,
     input wire [31:0] wb_data,
 
-    // 冒险检测要看当前 ID 指令，不能用下一拍的 EX 字段。
+    // 冒险检测要看当前 ID 指令。
     output wire [4:0]  id_rs1, id_rs2,
     output wire        id_mem_read, id_mem_write, id_is_sys_inst, id_uses_rs1,
     output wire        id_uses_rs2,
 
-    // 下面所有 ex_* 输出都来自同一个 ID/EX 寄存器。
+    // 所有 ex_* 输出都来自同一个 ID/EX 寄存器。
     output wire        ex_valid,
     output wire [31:0] ex_pred_next_pc, ex_pc, ex_pc_plus4, ex_rdata1, ex_rdata2, ex_imm,
     output wire [4:0]  ex_rs1, ex_rs2, ex_rd,
@@ -76,7 +76,7 @@ module id_stage #(
         .we(wb_we), .waddr(wb_rd), .wdata(wb_data)
     );
 
-    // 同类字段仅在跨模块时成组传递。两端都按名字拼接，避免手算位偏移。
+    // 同类字段仅在跨模块时成组传递，两端都按名字拼接。
     wire [3:0]  ex_alu_op;
     wire        ex_alu_src_a, ex_alu_src_b, ex_is_branch;
     wire [2:0]  ex_branch_op;

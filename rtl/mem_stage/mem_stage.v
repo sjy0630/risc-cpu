@@ -35,14 +35,14 @@ module mem_stage (
     output wire [2:0]  wb_stop_reason
 );
 
-    // Load 在 EX 发地址，下一拍在 MEM 收数据。Store 在 MEM 写一次。
-    // hazard_unit 已把相邻 Store -> Load 错开。年轻指令停机不取消较老的 Store。
+    // Load 在 EX 发地址，下一拍在 MEM 收数据；Store 在 MEM 写一次
+    // hazard_unit 已把相邻 Store -> Load 错开；年轻指令停机不取消较老的 Store
     wire store_en = rst_n && mem_valid && mem_store;
     assign dmem_addr = store_en ? mem_alu_result : ex_load_addr;
     assign dmem_re = ex_load_en && !store_en;
     assign dmem_en = dmem_re || store_en;
 
-    // Load -> Store 仅数据相关时，用 WB 的最新值替换 EX 锁存的旧值。
+    // Load -> Store 仅数据相关时，用 WB 的最新值替换 EX 锁存的旧值
     wire [31:0] mem_load_data;
     lsu_align u_lsu (
         .addr_low2(mem_alu_result[1:0]), .mem_width(mem_width),
@@ -51,7 +51,7 @@ module mem_stage (
         .dmem_rdata(dmem_rdata), .load_data_out(mem_load_data)
     );
 
-    // 所有 Load 统一从 WB 前递，不能把有效地址误当成加载值。
+    // 所有 Load 统一从 WB 前递，不能把有效地址误当成加载值
     assign mem_forward_valid = mem_valid && mem_reg_write && !mem_load;
     assign mem_forward_data = (mem_wb_sel == `WB_PC4) ? mem_pc_plus4 :
                               (mem_wb_sel == `WB_CSR) ? mem_csr_rdata : mem_alu_result;

@@ -35,8 +35,7 @@ module mmio #(
     output wire [15:0] seg_val
 );
 
-    // 写译码只用已寄存的 Store 地址（wr_addr），读数据选择用 EX 级地址（dmem_addr）。
-    // 这样 EX 地址不再进入 MMIO 写使能/CE 的组合路径。
+    // 写译码只用已寄存的 Store 地址（wr_addr），读数据选择用 EX 级地址（dmem_addr）
     wire hit_w = (wr_addr[31:4] == BASE[31:4]);
     wire [1:0] sel_wr = wr_addr[3:2];
     wire [1:0] sel_rd = dmem_addr[3:2];

@@ -5,9 +5,9 @@
 `include "riscv_defines.vh"
 
 module imm_gen (
-    input wire [31:0] inst, // 32 位指令机器码
-    input wire [2:0] imm_type, // 立即数格式选择信号
-    output reg [31:0] imm // 扩展后的 32 位立即数
+    input wire [31:0] inst,         // 32 位指令机器码
+    input wire [2:0] imm_type,      // 立即数格式选择信号
+    output reg [31:0] imm           // 扩展后的 32 位立即数
 );
 
     always @* begin

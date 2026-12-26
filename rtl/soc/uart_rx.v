@@ -52,7 +52,7 @@ module uart_rx #(
                 ticks <= PERIOD;
                 case (state)
                     START: begin
-                        // Ignore glitches that end before the start-bit center.
+                        // 忽略在起始位中心采样点之前就结束的毛刺
                         state <= rx_sync[1] ? IDLE : DATA;
                         bit_idx <= 0;
                     end

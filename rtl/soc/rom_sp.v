@@ -18,7 +18,7 @@ module rom_sp #(
     (* rom_style = "block" *)
     reg [31:0] mem [0:WORDS-1];
 
-    // 指定文件时，从十六进制镜像加载存储器初值。
+    // 指定文件时，从十六进制镜像加载存储器初值
     initial begin
         if (INIT_FILE != "") begin
             $readmemh(INIT_FILE, mem);
