@@ -1,0 +1,312 @@
+[
+  {
+    "test": "smoke",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "data",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "hazards",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "random-0",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "random-1",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "random-2",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "random-3",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "random-4",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "random-5",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "random-6",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "random-7",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-simple",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-add",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-addi",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-and",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-andi",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-auipc",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-beq",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-bge",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-bgeu",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-blt",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-bltu",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-bne",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-fence",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-fence_i",
+    "status": "SKIP",
+    "reason": "Zifencei and writable instruction memory required"
+  },
+  {
+    "test": "rv32ui-jal",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-jalr",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-lb",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-lbu",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-lh",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-lhu",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-lw",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-ld_st",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-lui",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-ma_data",
+    "status": "SKIP",
+    "reason": "misaligned accesses stop this CPU; no trap emulation"
+  },
+  {
+    "test": "rv32ui-or",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-ori",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-sb",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-sh",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-sw",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-st_ld",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-sll",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-slli",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-slt",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-slti",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-sltiu",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-sltu",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-sra",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-srai",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-srl",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-srli",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-sub",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-xor",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32ui-xori",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32um-div",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32um-divu",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32um-mul",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32um-mulh",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32um-mulhsu",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32um-mulhu",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32um-rem",
+    "status": "PASS",
+    "reason": null
+  },
+  {
+    "test": "rv32um-remu",
+    "status": "PASS",
+    "reason": null
+  }
+]

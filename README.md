@@ -76,7 +76,7 @@ python3 scripts/run_isa.py --program-expected 42
 python3 scripts/run_isa.py
 ```
 
-第一条生成 ELF 和两份镜像，第二条验证 C 程序退出值，第三条执行完整程序回归。首次全量回归需要获取固定版本的上游源码。没有交叉编译器时，可单独运行 `python3 scripts/run_isa.py --suite random --sim verilator`。
+第一条生成 ELF 和两份镜像，第二条验证 C 程序退出值，第三条执行完整程序回归。首次全量回归需要获取固定版本的上游源码。没有交叉编译器时，可单独运行 `python3 scripts/run_isa.py --suite random --sim verilator`。Windows 没有 Icarus/Verilator 时，也可用 Vivado 2019.1 的 XSim 运行：`python scripts/run_isa.py --sim xsim --suite all --bpu 2`（需 `xvlog`/`xelab`/`xsim` 在 PATH）。
 
 | 测试层 | 覆盖 | 结果 |
 |---|---|---|
@@ -84,9 +84,12 @@ python3 scripts/run_isa.py
 | [上游指令用例](docs/Programs.md) | RV32I 和 RV32M，适配本项目的停机协议 | 41 + 8 项通过，2 项跳过 |
 | [本地程序](docs/Programs.md) | 汇编签名、C 数据初始化、流水线冒险、8 组随机写回比对 | 11 项通过 |
 
-[首次自动回归](https://github.com/sjy0630/risc-cpu/actions/runs/49749236539) 共 60 项通过，2 项跳过。跳过项为 `fence_i` 和 `ma_data`。本次复跑结果相同，17 个常规测试台单独计数。测试范围、失败排查和自定义程序见 [Programs.md](docs/Programs.md)。
+[首次自动回归](https://github.com/sjy0630/risc-cpu/actions/runs/49749236539) 共 60 项通过，2 项跳过。跳过项为 `fence_i` 和 `ma_data`。本次复跑结果相同，17 个常规测试台单独计数。测试范围、失败排查和自定义程序见 [Programs.md](docs/Programs.md)。2026-12-23 在 Windows 用 Vivado XSim、BPU=2 复测完整回归同样为 60 通过、2 跳过（见 [Performance.md](docs/Performance.md) §6）。
 
 在 Vivado 命令行可执行 `python scripts/run_sim.py`，或用 `python scripts/run_sim.py tb_top tb_soc` 只跑整核与默认演示。
+
+性能对比（BPU 0 与 2）见 [Performance.md](docs/Performance.md)；Vivado 环境下可执行
+`python scripts/run_perf.py --sim xsim`，或安装 Icarus Verilog 后执行 `python scripts/run_perf.py`。
 
 ## Basys3 演示
 
@@ -118,6 +121,8 @@ source fpga/scripts/create_project.tcl
 | [Kernel.md](docs/Kernel.md) | 栈布局、陷入与返回、系统调用、任务管理 |
 | [SystemValidation.md](docs/SystemValidation.md) | 分阶段验收、上板演示、性能口径与报告图表 |
 | [Programs.md](docs/Programs.md) | 裸机工具链、镜像、程序回归与波形 |
+| [Performance.md](docs/Performance.md) | BPU 性能基准、统计口径与实测结果 |
+| [性能验证报告（PDF）](docs/RV32IM_性能验证报告_2026-12-23.pdf) | BPU/FPGA/完整回归汇总；DOCX 同目录 |
 | [Timing.md](docs/Timing.md) | 100 MHz 访存通路优化和布线记录 |
 | [Architecture.md](docs/Architecture.md) | 功能范围、五级数据通路、微架构设计取舍 |
 | [Interface.md](docs/Interface.md) | 公共宏、模块端口、段间寄存器、流水线与 BRAM 时序 |
