@@ -1,0 +1,185 @@
+RV02 ACK after 1 attempt(s), CRC32=6A8C88EF
+TinyOS Live v1.2
+Basys3  RV32IM+Zicsr  50MHz  5-stage
+[ OK ] 4 slots, cooperative round-robin
+[ OK ] UART 115200   help | exit | Ctrl+C/U/L
+tinyos >
+run blink
+PID 1
+tinyos >
+run sort
+PID 2
+tinyos >
+ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING        197         15
+1   blink  SLEEP            1          0
+2   sort   SLEEP            3          0
+3/4 used
+tinyos >
+run app
+EINVAL No app - use load <path>
+tinyos >
+appinfo
+No app - use load <path>
+tinyos >
+apps
+blink (PID 1)
+sort (PID 2)
+rider stopped
+prime stopped
+No app - use load <path>
+tinyos >
+sum.c: APP OK, 80 bytes, CRC32=42C63B03
+appinfo
+app code=64 data=0 CRC32=0x42C63B03 ready
+tinyos >
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 55
+tinyos >
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 55
+tinyos >
+arithmetic.c: APP OK, 62 bytes, CRC32=A6F21FFC
+appinfo
+app code=40 data=6 CRC32=0xA6F21FFC ready
+tinyos >
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 457122
+tinyos >
+state.c: APP OK, 61 bytes, CRC32=159751DE
+appinfo
+app code=44 data=1 CRC32=0x159751DE ready
+tinyos >
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 42
+tinyos >
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 42
+tinyos >
+load
+APP READY
+EIO
+tinyos >
+run app
+EINVAL No app - use load <path>
+tinyos >
+appinfo
+No app - use load <path>
+tinyos >
+load
+APP READY
+EIO
+tinyos >
+fib 30
+832040
+tinyos >
+wait.c: APP OK, 36 bytes, CRC32=BAC67FF7
+appinfo
+app code=20 data=0 CRC32=0xBAC67FF7 ready
+tinyos >
+run app
+PID 3
+tinyos >
+ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING      92210      91262
+1   blink  SLEEP           23          0
+2   sort   SLEEP         1139          0
+3   app    READY         1887       1887
+4/4 used
+tinyos >
+load
+EBUSY
+tinyos >
+run app
+EBUSY app (PID 3), try kill 3
+tinyos >
+appinfo
+app code=20 data=0 CRC32=0xBAC67FF7 PID 3
+tinyos >
+run prime
+ENOSPC 4/4 used, check ps
+tinyos >
+matmul
+19 22
+43 50
+Cycles: 581
+tinyos >
+ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING      92586      91291
+1   blink  SLEEP           25          0
+2   sort   SLEEP         1207          0
+3   app    READY        51075      51075
+4/4 used
+tinyos >
+kill 3
+OK
+tinyos >
+ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING      92824      91307
+1   blink  SLEEP           25          0
+2   sort   SLEEP         1210          0
+3/4 used
+tinyos >
+appinfo
+app code=20 data=0 CRC32=0xBAC67FF7 ready
+tinyos >
+full slot: APP OK, 6160 bytes, CRC32=6BEE8968
+appinfo
+app code=4096 data=2048 CRC32=0x6BEE8968 ready
+tinyos >
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 55
+tinyos >
+triangular.c: APP OK, 84 bytes, CRC32=3B61C215
+appinfo
+app code=68 data=0 CRC32=0x3B61C215 ready
+tinyos >
+sw
+0x000F
+tinyos >
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 120
+tinyos >
+sum.c: APP OK, 80 bytes, CRC32=42C63B03
+appinfo
+app code=64 data=0 CRC32=0x42C63B03 ready
+tinyos >
+run app
+PID 3
+tinyos >
+
+[PID 3] app = 55
+tinyos >
+ps
+PID NAME   STATE         RUNS     YIELDS
+0   shell  RUNNING     136732     134745
+1   blink  SLEEP           29          0
+2   sort   SLEEP         1419          0
+3/4 used
+tinyos >
+PASS live loading, state, CRC, timeout, four tasks, busy, kill, full slot and switches

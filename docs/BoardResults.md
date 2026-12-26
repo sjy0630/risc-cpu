@@ -1,5 +1,58 @@
 # Basys3 串口系统实测与复现
 
+<a id="live-v12"></a>
+
+## TinyOS Live v1.2 实板复测 · 2026-12-26
+
+Basys3 使用 `dd357dc` 的 RTL 和 Boot，Vivado 2019.1 重新生成并通过 JTAG 配置位流，`DONE=1`，未写 Flash。50 MHz，完整前递，`ENABLE_M=1`、`BPU_MODE=2`、`ENABLE_CSR=1`。Boot 和 TinyOS 由 RISC-V GCC 13.2.0 以 `rv32im_zicsr` 编译，在线应用为 `rv32im`。固定裸机模式的参数保持不变。[时序及资源](Timing.md#timing-v12) · [综合参数、镜像哈希与反汇编](evidence/shell-v12-implementation.txt)
+
+本轮优化后的 RV02 帧 CRC32 为 **`6A8C88EF`**。系统指令占 13,996 / 16,384 B，比优化前少 120 B。系统静态数据占 3,008 / 3,072 B，剩余 64 B。Shell 栈帧 400 B，任务栈各 1 KiB。串口为 115200 8N1。保存的串口文本去除了行末空格，255/256 字符边界的完整输入见 [check_board.py](../scripts/check_board.py)。以下结果来自自动测试与串口回读，手动拨码、按键及灯光的目视记录见下方历史章节。
+
+| 复测项目 | 实测结果 |
+| --- | --- |
+| [主机测试](evidence/shell-v12-unittest.txt) | 55 项全部通过，含应用指令反汇编、AP01、终端补全与交互式矩阵输入。 |
+| [引导与命令](evidence/shell-v12-board.txt) | 魔数、长度、半帧和 CRC 四种异常均收到 NAK，随后下载首次 ACK。重启后再次首次 ACK。255 字符命令成功，256 字符整行拒绝。`time fib 30` 返回 832040，5,267 周期。 |
+| [任务和外设](evidence/shell-v12-board.txt) | LED 状态在 0000 与 FFFF 间交替。资源互斥、按名重启、异步通知后补全未输入完的命令均通过。 |
+| [运行时加载](evidence/shell-v12-live.txt) | `sum.c` 两次返回 55，`state.c` 两次返回 42。`arithmetic.c` 的 `mul`、`div` 和 `rem` 实际执行，结果 457122。开关为 `0x000F` 时 `triangular.c` 返回 120。CRC 错误与接收超时后恢复，最大 4096 + 2048 B 的应用成功运行。 |
+| [四任务](evidence/shell-v12-live.txt) | Shell、blink、sort、wait.c 占满四槽。两次 `ps` 间应用 YIELDS 从 1,887 增至 51,075，blink 和 sort 也有推进。重复装载返回 EBUSY，新开 prime 返回 ENOSPC。四任务下 `matmul` 返回正确结果，计 581 周期。 |
+| [矩阵与输入](evidence/shell-v12-matrix.txt) | 两版固件的四组固定输入均得到预期结果。新版另通过 60 组随机有符号矩阵及板端 Ctrl+C/U/L 检查。 |
+
+### 同一块板上的矩阵对照
+
+同一份位流、同一套工具链，仅运行 Shell。先下载 `dd357dc` 原固件（`A39DB6B7`），再下载改用直接乘法、按低 32 位累加的固件（`6A8C88EF`）。两版均启用 M 扩展和动态预测。每条命令预热一次，随后取 9 次 `Cycles` 的中位数。周期减少比例按两次中位数之差除以原中位数计算。
+
+| 命令或输入 | 输出 | 原固件 | 优化后 | 周期减少 |
+| --- | --- | ---: | ---: | ---: |
+| `matmul`，专用 2×2 | `19 22 / 43 50` | 783 | 523 | 33.2% |
+| `matmul 2 1234 5678`，通用 2×2 | `19 22 / 43 50` | 8,722 | 8,391 | 3.8% |
+| `matmul 2 3 2 1,-2,3,4,5,6 7,8,9,10,11,12` | `22 24 / 139 154` | 12,740 | 12,223 | 4.1% |
+| `matmul 1 8 1 1,2,3,4,5,6,7,8 -1,-2,-3,-4,-5,-6,-7,-8` | `-204` | 9,234 | 5,904 | 36.1% |
+
+专用路径在输出前结束计时。通用路径还包括逐项查找、解析、结果格式化和串口输出。请按行比较两版固件，避免把这些降幅解释为分支预测收益或纯乘法器加速比。低 32 位运算由无符号乘加实现，通用版按补码显示。`-2147483648 × (-1)` 和 `2147483647 + 1` 的结果均显示为 `-2147483648`。
+
+### 系统开销
+
+[串口原始计数](evidence/shell-v12-board.txt)中每项 5 轮均为 OK。C、I 和 C0 为各自中位数。每次开销取 C/K，保留读数开销，板上摘要向下取整。切换按单次交接计，访存按写后读一字计。
+
+| 命令 | K | C | I | C0 | 周期/次 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `bench sort` | 64 | 7,286 | 6,484 | 168 | 113.84 |
+| `bench syscall` | 64 | 26,162 | 20,692 | 168 | 408.78 |
+| `bench switch` | 128 | 73,270 | 59,220 | 168 | 572.42 |
+| `bench memory` | 64 | 755 | 727 | 299 | 11.80 |
+
+### 复现步骤
+
+先按[部署步骤](LiveC.md#deploy)构建并配置 RV32IM 位流，停在 Boot 的 `READY`，关闭占用串口的终端。在仓库根目录执行以下命令。串口号按实际连接替换。第一项实板测试结束时回到 Boot，第二项保留 Shell、blink、sort 和可再次运行的 sum.c。
+
+```powershell
+$env:PYTHONPATH = "$PWD\build\host"
+py -3 -B scripts/check_board.py --port COM12
+py -3 -B scripts/check_live.py --port COM12
+```
+
+主机测试在配置好 RISC-V GCC 的 Ubuntu 或 WSL 中运行 `python3 -B -m unittest discover -s tests/system -p 'test_*.py' -v`。复现矩阵对照时另用 `dd357dc` 源码构建原固件，按表中顺序分别执行两组命令。若要复现随机数据，使用 Python `random.Random(20261226)`，每次用 `randint(1,3)` 依次选 M、K、N，再用 `choice` 从 `[-2147483648,-100000,2147483647,100000,0,-1,1,3,99,-17]` 依次选取 A 和 B 的行优先元素。按普通整数计算点积后截取低 32 位，转为有符号值逐项比较。
+
 <a id="live-results"></a>
 
 ## TinyOS Live 在线加载实测 · 2026-12-23
@@ -11,7 +64,7 @@
 | 课程版 RV01，系统 CRC `83F713EB` | `run` 选择已静态链接的任务。换成新的整机镜像需要回到 Boot。 | Shell、blink、sort、prime。`run prime 1000000` 最终返回 78498，见[课程版人工记录](evidence/four-tasks.txt)。 |
 | Live 版 RV02，系统 CRC `B62E68B0` | 首次启动系统后，用 AP01 单独传入一个程序，再执行 `run app`。可重复运行，换包时无需重启 OS。 | Shell、blink、sort、app。用 `wait.c` 观察任务交替推进，终止后可重新加载，见[自动验收日志](evidence/live-board.txt)。 |
 | Live v1.1 RV02，系统 CRC `2687DF4A` | 沿用 Live 位流和 AP01。支持 `appinfo` 检查镜像，按名称管理任务。 | [实板命令与外设](evidence/shell-v11-board.txt)、[实板加载](evidence/shell-v11-live.txt)、[终端操作与计时口径](Shell.md)。 |
-| Live v1.2（当前） | 沿用 Live 位流、RV02 与 AP01；上传改为 `load 路径`（支持 Tab 补全），`Ctrl+L` 改为清屏。 | 新增交互式 `mm`、任意维/含负数 `matmul`、`exit` 与 Ctrl+C/U/L；待本轮重新构建后实板验收，变更见[更新日志](CHANGELOG.md)。 |
+| Live v1.2 RV02，系统 CRC `6A8C88EF` | 启用 RV32M 与 2 位预测，需使用配套位流。支持 `load 路径` 和 `mm`。 | [2026-12-26 实板复测与矩阵对照](#live-v12) |
 
 ### 可直接用于报告的实验结论
 
@@ -47,7 +100,7 @@ python3 scripts/build_system.py
 python3 scripts/build_rider.py
 ```
 
-第一条构建命令生成 Boot 固化镜像和 `build/system/tinyos.elf`。第二条用 RV32I + Zicsr 编译独立的 `build/rider/rider.elf`，保留系统镜像。只改 Rider 时只需重跑第二条。Rider 使用 `mcycle`，要使用这里的专用脚本。
+第一条构建命令生成 Boot 固化镜像和 `build/system/tinyos.elf`。第二条编译独立的 `build/rider/rider.elf`，保留系统镜像。只改 Rider 时只需重跑第二条。当前 Rider 共用 RV32IM + Zicsr 参数，课程版使用 RV32I + Zicsr。Rider 使用 `mcycle`，要使用这里的专用脚本。
 
 在配置好 Vivado 的终端执行下列命令。建工程脚本不会覆盖已有工程，已有 `build/vivado` 时先按[工程指南](Workflow.md)保存旧结果并移走旧工程。第二条命令只对唯一匹配的 Digilent XC7A35T 目标配置易失性位流。连接多块板时用 `-tclargs` 传入完整 JTAG 序列号。
 

@@ -2,7 +2,7 @@
 
 **Live 版有两层串口协议。** Boot 的 `READY` 接收 RV01 或 RV02，前者装入 8 KiB 指令，后者装入 16 KiB 指令。两者的数据段均为 8 KiB，CRC32 覆盖帧头和负载，校验字在帧尾。系统接管后，Shell 的 `APP READY` 才允许主机发送 AP01，CRC32 位于包头且只覆盖应用负载。`APP OK` 表示校验和安装完成，用户随后执行 `run app`。两种握手不能混用。详见[操作流程](LiveC.md#deploy)和[AP01 布局](LiveC.md#protocol)。
 
-> 以下主体保留[课程版 722fc71](https://github.com/sjy0630/risc-cpu/tree/722fc718b5426a69dfaee06edc43c91980b0ab5f)的设计与验收记录。
+> 以下主体保留[课程版 722fc71](https://github.com/sjy0630/risc-cpu/tree/722fc718b5426a69dfaee06edc43c91980b0ab5f)的协议细节和验收记录。第 1 节按当前硬件配置说明启动流程。
 
 [系统总览](System.md) · [内核与任务](Kernel.md) · [验证与验收](SystemValidation.md)
 
@@ -10,9 +10,9 @@
 
 ## 1. 启动路径
 
-Basys3 使用 [basys3_top](../fpga/basys3_top.v) 将板载 100 MHz 分频到 50 MHz。CPU、存储器和 UART 共用这一路时钟。下载配置固定为 `ENABLE_CSR=1`、`ENABLE_M=0`、`BPU_MODE=0`、`ENABLE_FORWARDING=1`。Boot 和内核均按 RV32I + Zicsr、ILP32 编译，禁用压缩指令。
+Basys3 使用 [basys3_top](../fpga/basys3_top.v) 将板载 100 MHz 分频到 50 MHz。CPU、存储器和 UART 共用这一路时钟。[串口构建脚本](../fpga/scripts/build_uart.tcl) 通过 `UART_BOOT` 选择 `ENABLE_CSR=1`、`ENABLE_M=1`、`BPU_MODE=2`、`ENABLE_FORWARDING=1`。Boot、TinyOS 和独立 Rider 均按 RV32IM + Zicsr、ILP32 编译，禁用压缩指令。
 
-第一次配置 FPGA 时，位流包含硬件、Boot 指令和 Boot 常量。此后 CPU 在 ROM 中运行接收程序，通过普通 Load/Store 访问 UART 和存储器。每次发送一份完整镜像，可以是内核与全部内置任务，也可以是独立裸机程序。改变应用代码只需重新构建并下载对应镜像，改变硬件或 Boot ROM 仍需生成新位流。
+位流包含硬件、Boot 指令和 Boot 常量。从关闭 M 扩展的旧位流升级时，先[重建并通过 JTAG 配置 FPGA](LiveC.md#deploy)，再通过 UART 下载系统。此后 CPU 在 ROM 中运行接收程序，通过普通 Load/Store 访问 UART 和存储器。每次发送一份完整镜像，可以是内核与全部内置任务，也可以是独立裸机程序。改变应用代码只需重新构建并下载对应镜像，改变硬件或 Boot ROM 仍需生成新位流。
 
 [Vivado 建工程脚本](../fpga/scripts/create_project.tcl) 支持 `use_uart_boot`，默认关闭。打开时要求同时设置 `use_basys3_50mhz=1`、`use_custom_program=0`，参数冲突或 Boot 镜像缺失时终止建工程。以下地址保护和启动限制仅在 UART 模式生效。原有仿真和固定程序仍可访问低半区数据 RAM，保持已有汇编用例可复现。
 
@@ -48,11 +48,11 @@ flowchart TD
 
 **两种 Rider。** 在 TinyOS 提示符输入 `run rider`，Shell 通过 SPAWN 创建[内置任务](../software/apps/rider.c)。调度器从镜像中的函数地址启动它，每轮通过 SLEEP_MS 让出 CPU。用 `info` 查看灯型，用 `kill PID` 退出。另一个入口是[裸机下载](BoardResults.md#rider-demo)，在 Boot 的 READY 状态下从 PowerShell 运行 `.\uart.cmd COM12 rider`。该命令替换整份镜像，裸机版才使用 `?` 和 `q`。
 
-**运行中装载的限制。** UART 在 TinyOS 运行时仍可传输命令和数据。Boot 交接前已经锁定 IMEM 写窗口，现有 CPU 从指令存储器取指，不能从存放接收数据的 DMEM 直接执行新代码。Shell 也没有 ELF 解析、重定位和分区装载功能。扩展内置任务后需重新编译系统，执行 `reboot` 并下载整份镜像。仅增加应用无需重新综合 FPGA。
+**课程版运行中装载的限制。** UART 在 TinyOS 运行时仍可传输命令和数据。Boot 交接前已经锁定 IMEM 写窗口，现有 CPU 从指令存储器取指，不能从存放接收数据的 DMEM 直接执行新代码。Shell 也没有 ELF 解析、重定位和分区装载功能。扩展内置任务后需重新编译系统，执行 `reboot` 并下载整份镜像。当前 Live 版另有[独立写窗](LiveC.md#protocol)，可在运行时装载 AP01 应用。
 
 ## 2. 取指与访存分开译码
 
-表中均为字节地址，区间包含两端。同一数值出现在两条总线上时，访问的物理存储器可以不同。
+下表是课程版 RV01 的地址布局。Live 版将系统 IMEM 扩至 16 KiB 并增加 4 KiB 独立应用区，见[完整地址表](LiveC.md#protocol)。表中均为字节地址，区间包含两端。同一数值出现在两条总线上时，访问的物理存储器可以不同。
 
 | 总线 | 地址范围 | 用途 |
 |---|---|---|

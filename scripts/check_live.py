@@ -73,6 +73,9 @@ def run(port, firmware):
     upload("sum.c", total)
     result(55)
     result(55)
+    if b"RV32IM+Zicsr" in banner:
+        upload("arithmetic.c", read_app(examples / "arithmetic.c"))
+        result(457122)
     upload("state.c", read_app(examples / "state.c"))
     result(42)
     result(42)

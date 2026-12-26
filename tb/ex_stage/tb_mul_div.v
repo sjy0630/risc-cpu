@@ -1,6 +1,6 @@
-// tb_mul_div.v - unit testbench for rtl/backend/mul_div.v (RV32M).
+// tb_mul_div.v - unit testbench for rtl/ex_stage/mul_div.v (RV32M).
 // Source: docs/Interface.md (v2.3) §4.3. Owner: B.
-// 覆盖：start/busy/done 握手、8 条乘除指令、符号/除零/溢出边界、随机对拍与复位取消。
+// 覆盖：流水乘法、Radix-4 除法的逐拍握手、8 条乘除指令、符号/除零/溢出边界、随机对拍与复位取消。
 `default_nettype none
 `include "riscv_defines.vh"
 
@@ -11,6 +11,8 @@ module tb_mul_div;
     reg         start = 1'b0;
     reg  [2:0]  md_op;
     reg  [31:0] src_a, src_b;
+    wire        mul_valid;
+    wire [31:0] mul_result;
     wire        busy;
     wire        done;
     wire [31:0] result;
@@ -29,9 +31,8 @@ module tb_mul_div;
         .md_op(md_op),
         .src_a(src_a),
         .src_b(src_b),
-        .busy(busy),
-        .done(done),
-        .result(result)
+        .mul_valid(mul_valid), .mul_result(mul_result),
+        .div_busy(busy), .div_done(done), .div_result(result)
     );
 
     // 参考模型：按 RISC-V 规范计算期望值。
@@ -91,61 +92,84 @@ module tb_mul_div;
         end
     endfunction
 
-    // 启动一次运算并检查握手、完成脉冲与结果。
+    // 从接受请求的边沿算起，每个有效字节需要四次两位迭代。
+    // 有符号指令按幅值计时。幅值相等且大于 1 时仍须迭代。
+    function integer div_cycles;
+        input [2:0] op;
+        input [31:0] a, b;
+        reg [31:0] n, d;
+        begin
+            n = (!op[0] && a[31]) ? -a : a;
+            d = (!op[0] && b[31]) ? -b : b;
+            if (!op[2] || d <= 1 || n < d) div_cycles = 0;
+            else if (n <= 32'hff)          div_cycles = 4;
+            else if (n <= 32'hffff)        div_cycles = 8;
+            else if (n <= 32'hff_ffff)     div_cycles = 12;
+            else                           div_cycles = 16;
+        end
+    endfunction
+
+    task check_state;
+        input [2:0] expected;
+        input integer elapsed;
+        input [8*28-1:0] name;
+        begin
+            checks = checks + 1;
+            if ({mul_valid, busy, done} !== expected) begin
+                errors = errors + 1;
+                $display("  FAIL %0s edge+%0d: {mul_valid,busy,done} exp=%b got=%b",
+                         name, elapsed, expected, {mul_valid, busy, done});
+            end
+        end
+    endtask
+
     task run_md(input [2:0] op, input [31:0] a, input [31:0] b,
                 input [8*28-1:0] name);
-        reg [31:0] exp;
-        integer guard;
+        reg [31:0] exp, got;
+        integer elapsed, latency;
         begin
             exp = ref_model(op, a, b);
+            latency = div_cycles(op, a, b);
             @(negedge clk);
             start = 1'b1; md_op = op; src_a = a; src_b = b;
             @(posedge clk); #1;
             start = 1'b0;
 
-            checks = checks + 1;
-            if (!busy || done) begin
-                errors = errors + 1;
-                $display("  FAIL %0s: start handshake busy=%b done=%b", name, busy, done);
-            end
-
-            guard = 0;
-            while (!done && guard < 80) begin
+            // 固定次数采样，同时捕获提前完成、busy 中断和超期。
+            for (elapsed = 0; elapsed < latency; elapsed = elapsed + 1) begin
+                check_state(3'b010, elapsed, name);
                 @(posedge clk); #1;
-                guard = guard + 1;
             end
-            if (!done) begin
-                errors = errors + 1;
-                $display("  FAIL %0s: timeout (guard=%0d)", name, guard);
-            end
-
+            check_state(op[2] ? 3'b001 : 3'b100, latency, name);
+            got = op[2] ? result : mul_result;
             checks = checks + 1;
-            if (busy !== 1'b0) begin
-                errors = errors + 1;
-                $display("  FAIL %0s: busy must be 0 in done cycle", name);
-            end
-
-            checks = checks + 1;
-            if (result !== exp) begin
+            if (got !== exp) begin
                 errors = errors + 1;
                 $display("  FAIL %0s: op=%0d a=%08h b=%08h exp=%08h got=%08h",
-                         name, op, a, b, exp, result);
+                         name, op, a, b, exp, got);
             end
 
-            // done 必须只拉高 1 拍。
+            // 没有下一次请求时，两条通路均须回到空闲。
             @(posedge clk); #1;
-            checks = checks + 1;
-            if (done) begin
-                errors = errors + 1;
-                $display("  FAIL %0s: done wider than 1 cycle", name);
-            end
+            check_state(3'b000, latency + 1, name);
+        end
+    endtask
+
+    task run_div_set;
+        input [31:0] a, b;
+        input [8*28-1:0] name;
+        begin
+            run_md(`MD_DIV,  a, b, name);
+            run_md(`MD_REM,  a, b, name);
+            run_md(`MD_DIVU, a, b, name);
+            run_md(`MD_REMU, a, b, name);
         end
     endtask
 
     initial begin
         #3_000_000;
         $display("TB TIMEOUT");
-        $fatal;
+        $finish;
     end
 
     initial begin
@@ -153,10 +177,7 @@ module tb_mul_div;
         repeat (3) @(posedge clk);
         @(negedge clk); rst_n = 1'b1;
         #1;
-        if (busy || done) begin
-            errors = errors + 1;
-            $display("  FAIL reset.idle: busy=%b done=%b", busy, done);
-        end
+        check_state(3'b000, 0, "reset.idle");
 
         $display("[1] MUL（低 32 位）");
         run_md(`MD_MUL, 32'd3, 32'd5, "mul.small");
@@ -202,7 +223,28 @@ module tb_mul_div;
         run_md(`MD_REMU, 32'd7, 32'd2, "remu.small");
         run_md(`MD_REMU, 32'd5, 32'd0, "remu.by_zero");
 
-        $display("[7] 随机对拍（每指令 40 组）");
+        $display("[7] 快速返回、按字节跳过前导零、Radix-4 商位选择");
+        run_div_set(0, 0, "zero.by.zero");
+        run_div_set(-7, 0, "neg.by.zero");
+        run_div_set(32'h8000_0000, 1, "min.by.one");
+        run_div_set(-7, -1, "neg.by.neg_one");
+        run_div_set(-7, 8, "less.signed");
+        run_div_set(32'h7fff_ffff, 32'h8000_0000, "less.unsigned");
+        run_div_set(-7, 7, "equal.magnitudes");
+        run_div_set(32'h8000_0000, 32'h8000_0000, "min.by.min");
+        for (i = 8; i <= 24; i = i + 8) begin
+            run_div_set((32'd1 << i) - 1, 3, "below.byte.boundary");
+            run_div_set(32'd1 << i, 3, "at.byte.boundary");
+            run_div_set(1 - (32'd1 << i), -3, "neg.below.boundary");
+            run_div_set(-(32'd1 << i), -3, "neg.at.boundary");
+        end
+        // 3D 依次为 0xffffffff、0x1_00000002、0x2_00000001，截位会错选商 3。
+        run_div_set(32'hffff_ffff, 32'h5555_5555, "three.d.exact");
+        run_div_set(32'hffff_ffff, 32'h5555_5556, "three.d.bit32");
+        run_div_set(32'hffff_ffff, 32'haaaa_aaab, "three.d.bit33");
+        run_div_set(32'hffff_ffff, 32'hffff_ffff, "max.by.max");
+
+        $display("[8] 随机对拍（每指令 40 组）");
         for (i = 0; i < 40; i = i + 1) begin
             src_a = $random(seed); src_b = $random(seed);
             run_md(`MD_MUL,    src_a, src_b, "rand.mul");
@@ -215,46 +257,60 @@ module tb_mul_div;
             run_md(`MD_REMU,   src_a, src_b, "rand.remu");
         end
 
-        $display("[8] busy 期间忽略新请求");
-        @(negedge clk);
-        start = 1'b1; md_op = `MD_DIV; src_a = 32'd100; src_b = 32'd7;
-        @(posedge clk); #1;
-        start = 1'b0;
-        repeat (5) @(posedge clk);
-        @(negedge clk);
-        start = 1'b1; md_op = `MD_MUL; src_a = 32'd3; src_b = 32'd4; // 应被忽略
-        @(posedge clk); #1;
-        start = 1'b0;
-        @(posedge clk); #1;
-        checks = checks + 1;
-        if (!busy) begin
-            errors = errors + 1;
-            $display("  FAIL busy.ignore: DUT not busy");
+        $display("[9] 连续发射四种乘法，结果按拍刷新");
+        for (i = 0; i < 64; i = i + 1) begin
+            @(negedge clk);
+            start = 1; md_op = {1'b0, i[1:0]};
+            src_a = $random(seed); src_b = $random(seed);
+            @(posedge clk); #1;
+            checks = checks + 1;
+            if ({mul_valid, busy, done} !== 3'b100 ||
+                mul_result !== ref_model(md_op, src_a, src_b)) begin
+                errors = errors + 1;
+                $display("  FAIL streamed multiply %0d", i);
+            end
         end
-        while (!done) @(posedge clk);
-        #1;
-        checks = checks + 1;
-        if (result !== 32'd14) begin
-            errors = errors + 1;
-            $display("  FAIL busy.ignore: exp=14 got=%0d", result);
-        end
+        @(negedge clk); start = 0; rst_n = 0;
         @(posedge clk); #1;
+        check_state(3'b000, 0, "reset.multiply");
+        @(negedge clk); rst_n = 1;
 
-        $display("[9] 运算中复位取消");
+        $display("[10] busy 期间忽略新请求，包括最后一次迭代");
         @(negedge clk);
-        start = 1'b1; md_op = `MD_DIV; src_a = 32'd100; src_b = 32'd7;
+        start = 1; md_op = `MD_DIVU; src_a = 32'hffff_ffff; src_b = 7;
         @(posedge clk); #1;
-        start = 1'b0;
-        repeat (3) @(posedge clk);
-        @(negedge clk); rst_n = 1'b0;
-        @(posedge clk); #1;
-        checks = checks + 1;
-        if (busy || done) begin
-            errors = errors + 1;
-            $display("  FAIL reset.cancel: busy=%b done=%b", busy, done);
+        for (i = 0; i < 16; i = i + 1) begin
+            check_state(3'b010, i, "busy.ignore");
+            @(negedge clk);
+            start = (i == 2 || i == 5 || i == 15);
+            md_op = (i == 2) ? `MD_REMU : `MD_MUL;
+            src_a = 3; src_b = (i == 2) ? 0 : 4;
+            @(posedge clk); #1;
         end
-        @(negedge clk); rst_n = 1'b1;
-        run_md(`MD_MUL, 32'd6, 32'd7, "reset.recover");
+        start = 0;
+        check_state(3'b001, 16, "busy.ignore");
+        checks = checks + 1;
+        if (result !== 32'h2492_4924) begin
+            errors = errors + 1;
+            $display("  FAIL busy.ignore: exp=24924924 got=%08h", result);
+        end
+        @(posedge clk); #1;
+        check_state(3'b000, 17, "busy.ignore");
+
+        $display("[11] 运算中复位取消");
+        @(negedge clk);
+        start = 1; md_op = `MD_REM; src_a = 32'h8000_0000; src_b = 7;
+        @(posedge clk); #1;
+        start = 0;
+        repeat (3) @(posedge clk);
+        #1;
+        check_state(3'b010, 3, "reset.before");
+        @(negedge clk); rst_n = 0;
+        @(posedge clk); #1;
+        check_state(3'b000, 0, "reset.cancel");
+        @(negedge clk); rst_n = 1;
+        run_md(`MD_MUL, 32'd6, 32'd7, "reset.recover.mul");
+        run_md(`MD_DIV, -12345, 7, "reset.recover.div");
 
         if (errors == 0) $display("TB PASS (%0d checks)", checks);
         else             $display("TB FAIL (%0d errors / %0d checks)", errors, checks);

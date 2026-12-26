@@ -23,12 +23,12 @@ flowchart LR
     IMEM[同步 IMEM] --> IF[IF: PC/BPU]
     IF --> R1[[IF/ID]] --> ID[ID: Decode/Imm/RegFile]
     ID --> R2[[ID/EX]] --> EX[EX: ALU/M/Branch/CSR]
-    EX --> R3[[EX/MEM]] --> MEM[MEM: LSU/Store]
+    EX --> R3[[EX/MEM]] --> MEM[MEM: LSU/Store/MUL]
     MEM --> R4[[MEM/WB]] --> WB[WB: 写回/退休]
     IF --> IMEM
     EX -->|重定向/预测更新| IF
     WB -->|写回| ID
-    MEM -->|非 Load 前递| EX
+    MEM -->|已就绪结果前递| EX
     WB -->|写回前递| EX
     WB -->|Store 数据前递| MEM
     EX -->|Load 请求| DMEM[同步 DMEM/MMIO]
@@ -46,8 +46,8 @@ flowchart LR
 |---|---|---|
 | **IF** | 同步取指、PC 更新、预测下一 PC | `pc_bpu.v`、IMEM |
 | **ID** | 指令译码、立即数拼接、寄存器读取、冒险检测 | `id_stage.v`、`decoder.v`、`imm_gen.v`、`regfile.v`、`hazard_unit.v` |
-| **EX** | 操作数前递选择、ALU/分支/乘除/CSR 执行、提前发出 Load 请求与对齐检查 | `ex_stage.v`、`forwarding_unit.v`、`alu.v`、`branch_resolve.v`、`mul_div.v`、`lsu_addr_check`、`csr_file.v` |
-| **MEM** | Load 字节对齐与符号扩展、Store 写入与 Store 数据前递 | `mem_stage.v`、`lsu_align.v`、DMEM/MMIO |
+| **EX** | 操作数前递选择、乘法发射、ALU/分支/除法/CSR 执行、提前发出 Load 请求与对齐检查 | `ex_stage.v`、`forwarding_unit.v`、`alu.v`、`branch_resolve.v`、`mul_div.v`、`lsu_addr_check`、`csr_file.v` |
+| **MEM** | 乘法计算、Load 对齐与扩展、Store 写入与数据前递 | `mul_div.v`、`mem_stage.v`、`lsu_align.v`、DMEM/MMIO |
 | **WB** | 写回数据选择、GPR 提交、指令退休与停机状态锁存 | `wb_stage.v`、`stop_control.v`、`regfile.v` |
 
 `pipe_regs.v` 与 `cpu_top.v` 由成员 C 负责顶层连线，详细分工见 [Development.md](Development.md)。
@@ -56,19 +56,42 @@ flowchart LR
 
 ### 3.1 流水线与数据冒险
 
-数据通路提供三类前递：EX/MEM → EX、MEM/WB → EX，以及 MEM/WB → MEM（专用于 Store 写数据）；寄存器堆同时内置 WB 同拍读写旁路。EX/MEM 的非 Load 写回数据（ALU/M 结果、PC+4、CSR 旧值）统一汇聚前递；Load 数据统一在 WB 阶段前递，普通 Load-Use 停顿 1 拍。译码器显式输出 `uses_rs1`/`uses_rs2`，避免 I/U/J 型指令因立即数字段误触发停顿。
+数据通路提供三类前递：EX/MEM → EX、MEM/WB → EX，以及 MEM/WB → MEM（专用于 Store 写数据）；寄存器堆同时内置 WB 同拍读写旁路。EX/MEM 可前递 ALU 结果、商和余数、PC+4 与 CSR 旧值。Load 和乘法在 WB 前递，紧邻的 EX 消费者需等待 1 拍。若只有 Store 写数据依赖，直接使用 WB → MEM 前递。译码器显式输出 `uses_rs1`/`uses_rs2`，避免 I/U/J 型指令因立即数字段误触发停顿。
 
 完整前递是所有交付版本的标配；无前递模式仅作为可选对照实验，若实施需在 `hazard_unit` 中补全 RAW 停顿逻辑。
 
 ### 3.2 控制冒险与分支预测
 
-P0 采用静态不跳转（predict-not-taken）；P1 升级为直接映射 BTB + 2-bit 饱和计数器 BHT（64 项）。静态与动态策略通过编译/综合期参数 `BPU_MODE` 切换，用于仿真与综合对比；最终 FPGA 固定部署已验证配置（目标为 2-bit BHT），不在板上预留运行时切换按键。
+P0 采用静态不跳转（predict-not-taken）；P1 升级为直接映射 BTB + 2-bit 饱和计数器 BHT（64 项）。`BPU_MODE` 在编译或综合时确定。Basys3 固定镜像使用静态不跳转（0），TinyOS 串口位流使用 2-bit BHT（2）。运行时不能通过按键切换。
 
 EX 阶段将 `branch_resolve` 算出的真实下一 PC 与 IF 携带的预测下一 PC 比对，失配则触发重定向并冲刷年轻指令。`JALR` 按规范清零目标地址 bit 0；由于未实现 C 扩展，所有实际跳转目标仍须 4 字节对齐。
 
-### 3.3 多周期执行（RV32M）
+### 3.3 流水乘法与迭代除法（RV32M）
 
-乘除法单元采用 `start`/`busy`/`done` 握手，启动边沿锁存前递后的操作数。EX 阶段等待结果期间冻结前端（IF/ID/EX），同时放行较老的 MEM/WB 指令继续完成；`done` 拉高当拍解除阻塞，结果进入 EX/MEM。内部延迟周期由模块实现决定，功能需完整覆盖高位乘积、有符号除法溢出（`-2^31 / -1`）与除零等 RISC-V 边界情况。
+四种乘法共用一个 33×33 位有符号乘法器。EX 接受前递后的操作数，按指令选择符号或零扩展。MEM 计算乘积，选择低 32 位或第 63 至 32 位，写入 MEM/WB。乘法沿普通指令的 PC、rd 和写回使能顺序退休，沿用单写端口。乘积不进入 MEM → EX 组合前递通路。
+
+| 周期 | EX | MEM | WB |
+|---|---|---|---|
+| T | `mul x5,x1,x2` | — | — |
+| T+1 | `mul x6,x3,x4` | 计算 x5 | — |
+| T+2 | `add x7,x5,x1` | 计算 x6 | 写 x5，前递到 EX |
+| T+3 | 下一条指令 | x7 | 写 x6 |
+
+当开启前递时，独立乘法启动间隔为 1 拍。若第二条直接读取 x5，就在 T+1 插入一个 EX 气泡。可运行 [tb_mul_pipeline](../tb/core/tb_mul_pipeline.v) 检查独立吞吐、相邻依赖和顺序退休。
+
+`DIV`、`DIVU`、`REM`、`REMU` 共用一个阻塞式 Radix-4 除法器。启动时按指令的有符号性取得幅值 N 和 D，预先寄存 3D。迭代时把下两位被除数并入余数 R，得到 `T = 4R + 下一对位`。由于 `0 ≤ R < D`，有 `T < 4D`。三路并行试减 D、2D 和 3D，选出不超过 T 的最大倍数。对应的倍数 0、1、2 或 3 就是本拍的两位商，差值作为下一拍的余数。
+
+启动时跳过 N 的前导零字节，每个字节节省 4 拍。下表按从上到下首次匹配的条件计时。EX 占用包含启动、迭代和交付，`stall_md` 只计启动和迭代。乘法相关气泡计入 `stall_raw`。
+
+| 条件 | 迭代拍数 | EX 占用（拍） | `stall_md`（拍） |
+|---|---:|---:|---:|
+| D 为 0 或 1，或 N < D | 0 | 2 | 1 |
+| N ≤ 255 | 4 | 6 | 5 |
+| N ≤ 65,535 | 8 | 10 | 9 |
+| N ≤ 16,777,215 | 12 | 14 | 13 |
+| 其余 | 16 | 18 | 17 |
+
+有符号除法向零截断，余数符号随被除数。除零返回全 1 商和原被除数作余数。`INT_MIN / -1` 返回 `INT_MIN`，余数为零。
 
 ### 3.4 存储器与 SoC
 
@@ -92,7 +115,7 @@ Minimal M-Mode 支持核心机器模式 CSR（`mstatus`、`mtvec`、`mepc`、`mc
 
 ### 3.7 串口启动与多任务（系统设计）
 
-系统版只改变 SoC 存储器和外设连接以及核心参数。保留五级流水线、单端口数据访存、Load 一拍响应和既有停机语义。总线没有等待信号，低速 UART 用 FIFO 吸收收发速率差。原有 P0/P1/P2 指核心能力分组，系统版复用其中的 CSR，目标配置为 50 MHz、静态预测、完整前递、关闭乘除法。
+系统版只改变 SoC 存储器和外设连接以及核心参数。保留五级流水线、单端口数据访存、Load 一拍响应和既有停机语义。总线没有等待信号，低速 UART 用 FIFO 吸收收发速率差。[TinyOS 串口位流](../fpga/basys3_top.v)运行在 50 MHz，启用完整前递、硬件乘除法、2 位动态分支预测和 CSR。内核与任务均在机器特权级（M 态）运行。
 
 1. **下载期**。CPU 在独立 Boot ROM 中执行。Store 经地址窗口写入可写 IMEM，高半区 DMEM 接收数据镜像。低半区存放 Boot 自己的常量、变量和栈。
 2. **交接期**。Boot 验证长度和 CRC 后锁定写窗口，发送确认并跳转到 0。硬件使 IMEM 写入与取指互斥。该约定只适用于本平台的装载期，不增加运行期自修改代码或 Zifencei 支持。

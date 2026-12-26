@@ -24,7 +24,7 @@ module ex_stage #(
     input wire [1:0]  fwd_a_sel, fwd_b_sel,
     input wire [31:0] mem_forward_data, wb_data,
     input wire        wb_inst_retire, halt, stop_pending, ex_fire, ex_stop,
-    output wire       ex_md_wait,
+    output wire       ex_md_wait, ex_is_mul,
     output wire [2:0] ex_stop_reason,
 
     // 给 IF 的重定向与训练，以及发往单端口 DMEM 的同步读请求。
@@ -33,7 +33,8 @@ module ex_stage #(
     output wire        ex_load_en,
     output wire [31:0] ex_load_addr,
 
-    output wire        mem_valid,
+    output wire        mem_valid, mem_mul_valid,
+    output wire [31:0] mem_mul_result,
     output wire [31:0] mem_pc, mem_alu_result, mem_store_data, mem_pc_plus4,
     output wire [31:0] mem_csr_rdata,
     output wire [4:0]  mem_rs2, mem_rd,
@@ -77,23 +78,29 @@ module ex_stage #(
     // 地址不再经过 ALU 的源选择与操作码选择逻辑，缩短 EX -> DMEM/MMIO 的组合路径。
     wire [31:0] lsu_addr_sum = rs1_fwd + ex_imm;
 
-    // 启动当拍就冻结 EX。done 那一拍放行，不能重新发起同一条指令。
-    wire [31:0] md_result;
-    wire md_busy, md_done;
-    wire md_start = rst_n && ex_valid && ex_is_md && !stop_pending && !md_busy && !md_done;
-    assign ex_md_wait = ex_valid && ex_is_md && !md_done;
+    // 乘法和普通 ALU 指令一样发射，只有除法/取余会保持 ID/EX。
+    assign ex_is_mul = ex_is_md && !ex_md_op[2];
+    wire ex_is_div = ex_is_md && ex_md_op[2];
+    wire [31:0] div_result;
+    wire div_busy, div_done;
+    wire mul_issue = ex_fire && ex_is_mul && !flush_mem;
+    wire div_start = rst_n && ex_valid && ex_is_div && !stop_pending && !div_busy && !div_done;
+    assign ex_md_wait = ex_valid && ex_is_div && !div_done;
 
     generate
         if (ENABLE_M != 0) begin : gen_m
             mul_div u_mul_div (
-                .clk(clk), .rst_n(rst_n), .start(md_start), .md_op(ex_md_op),
+                .clk(clk), .rst_n(rst_n), .start(mul_issue || div_start), .md_op(ex_md_op),
                 .src_a(rs1_fwd), .src_b(rs2_fwd),
-                .busy(md_busy), .done(md_done), .result(md_result)
+                .mul_valid(mem_mul_valid), .mul_result(mem_mul_result),
+                .div_busy(div_busy), .div_done(div_done), .div_result(div_result)
             );
         end else begin : gen_no_m
-            assign md_busy = 1'b0;
-            assign md_done = 1'b0;
-            assign md_result = 32'd0;
+            assign mem_mul_valid = 1'b0;
+            assign mem_mul_result = 32'd0;
+            assign div_busy = 1'b0;
+            assign div_done = 1'b0;
+            assign div_result = 32'd0;
         end
     endgenerate
 
@@ -150,7 +157,7 @@ module ex_stage #(
     assign ex_load_addr = lsu_addr_sum;
 
     // 故障指令只传递停机标记和 PC。ECALL 经 flush_mem 插入气泡。
-    wire [31:0] ex_result = ex_is_md ? md_result : alu_result;
+    wire [31:0] ex_result = ex_is_div ? div_result : alu_result;
     ex_mem_reg u_ex_mem (
         .clk(clk), .rst_n(rst_n), .flush_mem(flush_mem),
         .in_valid(ex_fire || ex_stop), .in_pc(ex_pc), .in_alu_result(ex_result),

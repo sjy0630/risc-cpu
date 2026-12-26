@@ -57,7 +57,8 @@ module cpu_top #(
     wire [14:0] ex_csr_ctrl;
     wire [2:0]  ex_sys_ctrl;
 
-    wire        mem_valid;
+    wire        mem_valid, mem_mul_valid;
+    wire [31:0] mem_mul_result;
     wire [31:0] mem_pc, mem_alu_result, mem_store_data, mem_pc_plus4, mem_csr_rdata;
     wire [4:0]  mem_rs2, mem_rd;
     wire        mem_load, mem_store;
@@ -79,7 +80,7 @@ module cpu_top #(
 
     // 2. 反向控制、前递与 EX 发出的访存请求。
     wire stall_if, stall_id, stall_ex, flush_id, flush_ex, flush_mem;
-    wire ex_fire, ex_stop, ex_md_wait, stop_pending, stop_fetch;
+    wire ex_fire, ex_stop, ex_md_wait, ex_is_mul, stop_pending, stop_fetch;
     wire [2:0] ex_stop_reason;
     wire ex_redirect_en, ex_bpu_update_en, ex_actual_taken;
     wire [31:0] ex_redirect_pc, ex_actual_target;
@@ -143,7 +144,7 @@ module cpu_top #(
         .fwd_a_sel(fwd_a_sel), .fwd_b_sel(fwd_b_sel), .mem_forward_data(mem_forward_data),
         .wb_data(wb_data), .wb_inst_retire(wb_inst_retire), .halt(halt), .stop_pending(stop_pending),
         .ex_fire(ex_fire), .ex_stop(ex_stop), .ex_md_wait(ex_md_wait),
-        .ex_stop_reason(ex_stop_reason),
+        .ex_stop_reason(ex_stop_reason), .ex_is_mul(ex_is_mul),
         // 返回 IF 的结算结果
         .ex_redirect_en(ex_redirect_en), .ex_bpu_update_en(ex_bpu_update_en),
         .ex_actual_taken(ex_actual_taken), .ex_redirect_pc(ex_redirect_pc),
@@ -152,6 +153,7 @@ module cpu_top #(
         .ex_load_en(ex_load_en), .ex_load_addr(ex_load_addr),
         // 下一拍 MEM 的数据与控制
         .mem_valid(mem_valid), .mem_pc(mem_pc), .mem_alu_result(mem_alu_result),
+        .mem_mul_valid(mem_mul_valid), .mem_mul_result(mem_mul_result),
         .mem_store_data(mem_store_data), .mem_pc_plus4(mem_pc_plus4), .mem_csr_rdata(mem_csr_rdata),
         .mem_rs2(mem_rs2), .mem_rd(mem_rd), .mem_load(mem_load), .mem_store(mem_store),
         .mem_width(mem_width), .mem_reg_write(mem_reg_write), .mem_wb_sel(mem_wb_sel),
@@ -163,6 +165,7 @@ module cpu_top #(
         .clk(clk), .rst_n(rst_n),
         // 停机后不再向 MEM/WB 送入有效指令
         .mem_valid(mem_valid && !halt), .mem_pc(mem_pc), .mem_alu_result(mem_alu_result),
+        .mem_mul_valid(mem_mul_valid), .mem_mul_result(mem_mul_result),
         .mem_store_data(mem_store_data), .mem_pc_plus4(mem_pc_plus4), .mem_csr_rdata(mem_csr_rdata),
         .mem_rd(mem_rd), .mem_load(mem_load), .mem_store(mem_store), .mem_width(mem_width),
         .mem_reg_write(mem_reg_write), .mem_wb_sel(mem_wb_sel), .mem_is_sys_inst(mem_is_sys_inst),
@@ -204,7 +207,8 @@ module cpu_top #(
         .id_uses_rs2(id_uses_rs2), .id_mem_write(id_mem_write), .id_mem_read(id_mem_read),
         .id_is_sys_inst(id_is_sys_inst),
         .ex_valid(ex_valid), .ex_rd(ex_rd), .ex_reg_write(ex_reg_write), .ex_mem_write(ex_mem_write),
-        .ex_mem_read(ex_mem_read), .ex_is_sys_inst(ex_is_sys_inst), .ex_is_ecall(ex_is_ecall),
+        .ex_mem_read(ex_mem_read), .ex_is_mul(ex_is_mul),
+        .ex_is_sys_inst(ex_is_sys_inst), .ex_is_ecall(ex_is_ecall),
         .mem_valid(mem_valid), .mem_reg_write(mem_reg_write), .mem_rd(mem_rd),
         .mem_is_sys_inst(mem_is_sys_inst),
         .wb_valid(wb_valid), .wb_is_sys_inst(wb_is_sys_inst),

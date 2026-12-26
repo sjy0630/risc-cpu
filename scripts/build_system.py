@@ -33,7 +33,7 @@ def _sections(elf, entry):
     kind, cpu, version, pc, _, shoff, flags, _, _, _, stride, count, strings = \
         struct.unpack_from("<HHIIIIIHHHHHH", elf, 16)
     if (kind, cpu, version, pc, flags) != (2, 243, 1, entry, 0):
-        raise ValueError(f"expected RV32I ILP32 executable at PC={entry:#x} without RVC")
+        raise ValueError(f"expected RV32 ILP32 executable at PC={entry:#x} without RVC")
     if stride != 40 or not 0 < strings < count or shoff + count * stride > len(elf):
         raise ValueError("invalid section header table")
     table = [struct.unpack_from("<6I", elf, shoff + i * stride) for i in range(count)]

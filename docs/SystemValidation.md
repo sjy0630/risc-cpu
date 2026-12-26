@@ -2,7 +2,11 @@
 
 > 本页下方原有验收表对应课程版。TinyOS Live 的配套操作见[部署与复测](LiveC.md#deploy)。
 
-## 在线程序验收补充
+## 当前 TinyOS Live v1.2
+
+[2026-12-26 的硬件与串口实测](BoardResults.md#live-v12)覆盖 RV32IM、2 位动态预测、运行时加载及矩阵对照。旧版数据与本轮分开保存。
+
+## 早期 Live 在线程序验收
 
 | 检查项 | 本次观测 | 复核入口 |
 | --- | --- | --- |
@@ -26,7 +30,7 @@
 | [同一位流更换应用](BoardResults.md#rider-demo) | TinyOS、裸机 Rider、TinyOS 依次运行。后两次下载均首次 ACK，回到系统后重新创建两个后台任务 | Boot 执行整帧装载，原有任务现场不保留 |
 | [新版 OS 内置应用](BoardResults.md#four-tasks) | `run rider` 通过任务调度运行。另用 Shell、blink、sort、prime 占满四槽，前台矩阵乘法成功，后台返回 78498 后任务表恢复三行 | [自动测试](evidence/apps-session.txt)提前取消百万任务，[手工复测](evidence/four-tasks.txt)等其自然退出。两次 ps 仅可比较各行计数 |
 
-系统版目标为 Basys3、50 MHz、`ENABLE_FORWARDING=1`、`BPU_MODE=0`、`ENABLE_M=0`、`ENABLE_CSR=1`。提交号、顶层、参数、约束、工具版本与下载镜像须对应同一次构建。仿真、布线、烧录实测和现场验收分别记录。
+当前串口位流为 Basys3、50 MHz、`ENABLE_FORWARDING=1`、`BPU_MODE=2`、`ENABLE_M=1`、`ENABLE_CSR=1`。历史课程版关闭 M 扩展并使用静态预测。提交号、顶层、参数、约束、工具版本与下载镜像须对应同一次构建。仿真、布线、烧录实测和现场验收分别记录。
 
 ## 2. 分阶段测试矩阵
 

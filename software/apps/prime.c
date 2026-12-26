@@ -1,7 +1,6 @@
 #include "apps.h"
 
-/* RV32I has no DIV/REM. Align each odd divisor by shifting and subtract
- * its multiples from high to low. Limit the work between scheduling points. */
+/* RV32IM: use REMU for each odd trial divisor. Keep the yield budget. */
 unsigned count_primes(unsigned limit)
 {
     unsigned count = limit >= 2, budget = 0;
@@ -12,13 +11,7 @@ unsigned count_primes(unsigned limit)
                 budget = 0;
                 yield();
             }
-            unsigned r = x, bit = d;
-            while (bit <= x) bit <<= 1;
-            do {
-                bit >>= 1;
-                if (r >= bit) r -= bit;
-            } while (bit != d);
-            if (!r) break;
+            if (x % d == 0) break;
         }
         if (square > x) ++count;
     }

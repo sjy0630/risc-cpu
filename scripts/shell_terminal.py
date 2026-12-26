@@ -9,7 +9,7 @@ import time
 
 PROMPT = b"tinyos > "
 BANNER = b"TinyOS Live "
-MAX_LINE = 63                     # char line[64] on the board
+MAX_LINE = 63                     # default editor limit for short commands
 PATH_PROMPT = "Local .c or .app path (Tab completes, Enter to cancel): "
 PATH_SUFFIXES = (".c", ".app")
 
@@ -135,7 +135,7 @@ class Editor:
         # "load PATH" is handled on this computer, and "matmul N A B" can be
         # longer than 63 characters; the board line buffer now accepts 255.
         head = self.line.lstrip(" ")
-        return 255 if head.startswith(("load ", "matmul ")) else MAX_LINE
+        return 255 if head.startswith(("load ", "matmul ", "time matmul ")) else MAX_LINE
 
     def complete(self):
         lead = len(self.line) - len(self.line.lstrip(" "))
@@ -212,10 +212,10 @@ class Editor:
             self.cursor = start
             self.overflow = False
         elif len(key) == 1 and " " <= key <= "~":
-            if len(self.line) == self.capacity():
+            if len(self.line) >= self.capacity():
                 self.overflow = True
                 return ("255 characters max."
-                        if self.line.lstrip(" ").startswith(("load ", "matmul "))
+                        if self.capacity() == 255
                         else "63 characters max. Shorten the line before submitting.")
             self.line = self.line[:pos] + key + self.line[pos:]
             self.cursor += 1
