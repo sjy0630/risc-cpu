@@ -87,7 +87,7 @@ class EditorTests(unittest.TestCase):
             self.type(verb + " su\t")
             self.assertEqual(self.e.line, verb + " sum ")
         self.e.reset()
-        self.type("run sw\t")
+        self.type("run sws\t")
         self.assertEqual(self.e.line, "run swsort ")
         self.assertNotIn("sum", st.APPS)
 
@@ -199,11 +199,11 @@ class PathCompletionTests(unittest.TestCase):
 
     def test_commands_follow_directory_changes_without_restarting(self):
         with patch.dict(os.environ, TINYOS_PROGRAMS=str(self.dir)):
-            for name in ("blink.c", "help.c", "too_long_for_a_name.c", "bad-name.c"):
+            for name in ("blink.c", "help.c", "ls.c", "too_long_for_a_name.c", "bad-name.c"):
                 (self.dir / name).touch()
             found = st.programs()
             self.assertTrue({"alpha", "alpine", "fib", "matmul", "sort", "prime"} <= found.keys())
-            self.assertFalse({"beta", "other", "blink", "help", "too_long_for_a_name", "bad-name"}
+            self.assertFalse({"beta", "other", "blink", "help", "ls", "too_long_for_a_name", "bad-name"}
                              & found.keys())
             screen, sent = bytearray(), []
             t = st.ShellTerminal(screen.extend, sent.append)
@@ -433,6 +433,104 @@ class TranscriptTests(unittest.TestCase):
         self.t.editor.loaded_app = "sum"
         self.receive(b"run sort\r\nPID 1\r\nREADY\r\n")
         self.assertIsNone(self.t.editor.loaded_app)
+
+    def test_ls_merges_names_without_consuming_events_or_pasted_commands(self):
+        self.receive(st.PROMPT)
+        self.type("ls\rps\r")
+        self.assertEqual(self.tx, [b"apps\r"])
+        self.screen.clear()
+        self.receive(b"ap\r\n[PID 3] sum = 55\r\ntinyos > apps\r\n"
+                     b"blink (PID 1)\r\nswsort stopped\r\nrider stopped\r\n"
+                     b"bank 0 app code=600 data=0 CRC32=0xABCDEF12 ready name=fib\r\n"
+                     b"bank 1 app code=80 data=0 CRC32=0x12345678 ready name=extra\r\ntinyos > ")
+        self.assertEqual(self.tx, [b"apps\r", b"ps\r"])
+        self.assertIn(b"[PID 3] sum = 55", self.screen)
+        names = self.screen.split(b"= 55\r\n")[1].split(b"\r\x1b[K")[0].decode().split()
+        self.assertEqual(names, sorted(st.programs().keys() | set(st.BUILTINS) | {"bench", "extra"}))
+        self.assertEqual(self.t.editor.resident, {"extra", "fib"})
+        self.assertNotIn(b"CRC32", self.screen)
+        self.receive(b"ps\r\n2/4 used\r\ntinyos > ")
+        self.assertEqual(self.t.editor.history, ["ls", "ps"])
+
+    def test_detailed_listing_and_raw_apps(self):
+        self.receive(st.PROMPT)
+        self.type("ls -\t")
+        self.assertEqual(self.t.editor.line, "ls -l ")
+        self.type("\r")
+        reply = (b"apps\r\nblink (PID 1)\r\nswsort stopped\r\nrider stopped\r\n"
+                 b"bank 0 app code=600 data=0 CRC32=0xABCDEF12 ready name=matmul\r\n"
+                 b"bank 1 app code=80 data=0 CRC32=0x12345678 PID 2 name=prime\r\n"
+                 b"bank 2 app code=64 data=4 CRC32=0x12345678 ready name=remote\r\ntinyos > ")
+        self.screen.clear()
+        self.t.receive(reply)
+        rows = [line.split() for line in self.screen.decode().splitlines()]
+        for row in ("NAME SOURCE STATUS PID", "blink builtin running 1", "swsort builtin available -",
+                    "matmul PC loaded -", "prime PC running 2", "remote board loaded -",
+                    "fib PC available -"):
+            self.assertIn(row.split(), rows)
+        self.assertNotIn(b"CRC32", self.screen)
+        self.screen.clear()
+        self.type("apps\r")
+        self.t.receive(reply)
+        self.assertEqual(self.tx, [b"apps\r", b"apps\r"])
+        self.assertIn(b"PC       ", self.screen)
+        self.assertIn(b"bank 1 app code=80 data=0 CRC32=0x12345678 PID 2 name=prime", self.screen)
+        self.assertNotIn(b"SOURCE", self.screen)
+
+    def test_listing_refresh_invalid_flag_no_images_and_errors(self):
+        self.receive(st.PROMPT)
+        self.type("ls -x\rhelp ls\r")
+        self.assertFalse(self.tx)
+        self.assertIn(b"Usage: ls [-l]", self.screen)
+        self.type("ls -l\r")
+        self.receive(b"apps\r\napp code=64 data=0 CRC32=0x12345678 ready name=onlyboard\r\ntinyos > ")
+        self.assertIn(b"onlyboard", self.screen)
+        self.screen.clear()
+        self.type("ls\r")
+        self.receive(b"apps\r\nblink stopped\r\nNo app - use load <path>\r\ntinyos > ")
+        self.assertNotIn(b"onlyboard", self.screen)
+        self.assertNotIn(b"No app", self.screen)
+        self.assertIn(b"blink", self.screen)
+        self.assertFalse(self.t.editor.resident)
+        self.screen.clear()
+        self.type("ls -l\r")
+        self.receive(b"apps\r\nEIO\r\ntinyos > ")
+        self.assertIn(b"EIO", self.screen)
+        self.assertNotIn(b"SOURCE", self.screen)
+        self.assertTrue(self.screen.endswith(st.PROMPT))
+
+    def test_all_examples_launch_by_name_and_daemons_keep_the_prompt(self):
+        self.receive(st.PROMPT)
+        with patch.dict(os.environ, TINYOS_PROGRAMS=""):
+            programs = st.programs()
+            expected = "arithmetic dice fib matmul prime sort state sum switches triangular wait"
+            for name in expected.split():
+                with self.subTest(name=name):
+                    command = name + " &" if name in ("dice", "wait") else name
+                    self.assertEqual(self.t.dispatch(name), ("program", (programs[name], command)))
+            for name in ("dice", "wait"):
+                for cmd in (name + " &", "run " + name):
+                    self.assertEqual(self.t.dispatch(cmd), ("program", (programs[name], cmd)))
+                self.type(f"time {name}\r")
+                self.assertIn(b"Omit time", self.screen)
+            self.assertFalse(self.tx)
+            self.t.manual_app = "sum"
+            self.assertEqual(self.t.dispatch("sum"), ("program", (programs["sum"], "sum")))
+            self.type("run sum\r")
+            self.assertEqual(self.tx, [b"run sum\r"])
+            self.receive(b"run sum\r\nPID 1\r\ntinyos > ")
+            for name in st.BUILTINS:
+                self.type(name + "\r")
+                self.assertEqual(self.tx[-1], f"run {name}\r".encode())
+                self.receive(f"run {name}\r\nPID 1\r\ntinyos > ".encode())
+
+    def test_custom_override_uses_its_own_launch_policy(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, TINYOS_PROGRAMS=folder):
+            path = Path(folder) / "wait.c"
+            path.write_text("int main(void) { return 1; }\n")
+            self.assertEqual(self.t.dispatch("wait"), ("program", (path, "wait")))
+            path.write_text("/* tinyos: background */\nint main(void) { return 2; }\n")
+            self.assertEqual(self.t.dispatch("wait 2"), ("program", (path, "wait 2 &")))
 
     def test_appinfo_restores_completion_after_reattach(self):
         self.receive(st.PROMPT)

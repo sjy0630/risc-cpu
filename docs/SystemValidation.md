@@ -21,7 +21,7 @@
 | 检查范围 | 操作与通过条件 |
 | --- | --- |
 | 电脑端 | `python3 -m unittest discover -s tests/system -p "test_*.py"`。检查 AP01/AP02/AP03 打包与校验、终端补全、排队、取消和错误恢复。缺少交叉编译器或串口依赖时应单列跳过项。 |
-| 构建与栈 | `python3 scripts/build_system.py` 生成 Boot 和系统镜像。核对系统代码不超过 16 KiB，静态数据不超过 3 KiB。用 `python3 scripts/build_app.py software/live/dice.c` 检查程序名和设备掩码 3。GCC 报告单函数栈帧超过 880 B 应拒绝生成程序包。动态栈和调用链仍需单独审查。 |
+| 构建与栈 | `python3 scripts/build_system.py` 生成 Boot 和系统镜像。核对系统代码不超过 16 KiB，静态数据不超过 3 KiB。用 `python3 scripts/build_app.py software/programs/dice.c` 检查程序名和设备掩码 3。GCC 报告单函数栈帧超过 880 B 应拒绝生成程序包。动态栈和调用链仍需单独审查。 |
 | 内核 | `python3 scripts/test_kernel.py` 运行 `tasks`、`guard`、`frame`、`serial` 四组测试。覆盖四槽协作式调度、设备申请和释放、任务完成与消息通知、栈与帧校验、串口阻塞和复位。 |
 | 引脚级 RTL | 在系统与 Boot 构建后执行 `python3 scripts/test_system.py --bad-crc`。核对坏帧恢复、正常下载、命令响应、矩阵结果与计时、AP01/AP02/AP03 切换、骰子应用外设归属和任务回收。 |
 | Basys3 | 先按[串口步骤](Shell.md)验收。自动检查可在 Boot 输出 `READY` 时分别运行 `python3 scripts/check_board.py --port COM12` 和 `python3 scripts/check_live.py --port COM12`，替换实际端口。每次运行前均应回到 Boot 并释放电脑端串口。 |
@@ -30,13 +30,14 @@
 
 | 用例 | 预期 |
 | --- | --- |
+| 增强终端程序列表 | `ls` 按名称排序且无重复。应有 `blink`、`swsort`、`rider`、`bench` 和程序目录中的 11 个示例，不列出 `help`、`ps` 或 `app.ld`。输入 `wait` 后，`ls -l` 中 `wait` 显示 `PC`、`running`，PID 与 `ps` 一致。`kill wait` 后应显示 `loaded`。 |
 | 运行两个独立的计算程序 | 从空闲 Shell 启动 `prime 1000000 &`，再执行 `time matmul`。前台输出两行 `19 22`、`43 50` 和周期数，返回提示符后可用 `ps` 检查后台进度。 |
-| 加载 AP02 的 `sum.c` | `appinfo` 显示 `name=sum`。`run sum` 与 `run app` 都应报告 `[PID n] sum = 55`。旧 AP01 程序继续按 `app` 识别。 |
+| 加载 AP02 的 `sum.c` | `appinfo` 显示 `name=sum`。紧接上传后执行 `run sum`，再执行 `run app`，两次都应报告 `[PID n] sum = 55`。执行 `appinfo` 确认两次都使用原 AP02 包。旧 AP01 程序继续按 `app` 识别。 |
 | 在已加载 `state.c` 后注入坏帧 | 错误包头、非法 ABI 或新代码只传入前三个字节后超时，原程序仍可再次返回 42。写入首个完整指令字后再超时或 CRC 失败，`appinfo` 应显示无可执行程序，重新上传后恢复。 |
 | `blink`、`swsort` 与 `wait` 运行 | 含 Shell 共四项。`run prime` 应返回 `ENOSPC`，重复启动 `wait` 或尝试覆盖运行中的应用应返回 `EBUSY`。两次 `ps` 之间各任务应有进展，`kill wait` 后回到三个槽。 |
 | `dice` 同时请求 LED 与 SEG | 任一输出被占用时 `run dice` 返回 `EBUSY` 且不占用另一项。两项都空闲时应能启动，`gpio` 归属一致。按键后屏幕消息、LED 亮灯数和数码管点数一致。`kill dice` 后两项输出清零并释放。 |
 
-仅运行可信代码。当前任务都在 M 态，内核的设备归属检查适用于遵守系统调用约定的应用，无法拦截应用直接写 MMIO。测试骰子请重新编译本版 [dice.c](../software/live/dice.c)，不要复用早期直接写寄存器的程序包。
+仅运行可信代码。当前任务都在 M 态，内核的设备归属检查适用于遵守系统调用约定的应用，无法拦截应用直接写 MMIO。测试骰子请重新编译本版 [dice.c](../software/programs/dice.c)，不要复用早期直接写寄存器的程序包。
 
 ## 历史实测 · TinyOS Live v1.2
 

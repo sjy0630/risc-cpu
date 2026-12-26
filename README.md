@@ -8,9 +8,9 @@
 
 ## TinyOS Live · 在运行中的系统里加载 C 应用
 
-**TinyOS Live v1.4** 运行在 Basys3 的 RV32IM CPU 上。电脑端的[应用目录](software/programs)包含 `fib`、`prime`、`sort` 和 `matmul`。输入程序名后，增强终端自动按空闲分区编译或读取缓存，经串口上传。板上系统为程序分配 PID、初始数据、栈和寄存器现场，执行程序并返回输出。新增 `.c` 文件无需改 Shell 或重建固件。详见[更新日志](docs/CHANGELOG.md)。
+**TinyOS Live v1.4** 运行在 Basys3 的 RV32IM CPU 上。在增强终端输入 `ls` 可查看内置程序、电脑端[程序目录](software/programs)和已装入板子的程序。`ls -l` 还显示来源、状态和 PID。输入电脑端程序名后，终端自动按空闲分区编译或读取缓存，经串口上传。板上系统为程序分配 PID、初始数据、栈和寄存器现场，执行程序并返回输出。新增 `.c` 文件无需改 Shell 或重建固件。详见[更新日志](docs/CHANGELOG.md)。
 
-从早期 Live 位流升级时先重建 Boot，再运行 `build_uart.tcl` 并通过 JTAG 配置板卡。仅下载新 ELF 无法启用乘除法单元。下方引用的历史实板固件为 v1.2，启动横幅为 `RV32IM+Zicsr`，系统帧 CRC32 为 `6A8C88EF`。可用 `load software/live/arithmetic.c` 和 `run app` 验证硬件乘除，预期返回 457122。
+从早期 Live 位流升级时先重建 Boot，再运行 `build_uart.tcl` 并通过 JTAG 配置板卡。仅下载新 ELF 无法启用乘除法单元。下方引用的历史实板固件为 v1.2，启动横幅为 `RV32IM+Zicsr`，系统帧 CRC32 为 `6A8C88EF`。在 v1.4 增强终端可直接输入 `arithmetic` 验证硬件乘除，预期返回 457122。
 
 **四个任务槽，单核协作式调度。** Shell 常驻 PID 0。其余三个槽可运行三个不同的 AP03 程序，也可与内置外设任务混用。代码容量分别为 2、1、1 KiB，每个分区的静态数据容量为代码容量的一半。手动 `load` 的 AP01/AP02 包可独占完整 4 KiB 代码和 2 KiB 数据区。已有 RV32IM + Zicsr Live 位流时只需更新系统固件与主机脚本。见[内核设计](docs/Kernel.md)、[应用格式](docs/LiveC.md#protocol)和[本版仿真](docs/evidence/tinyos-v14-sim.txt)。v1.4 尚未上板复测。
 
@@ -19,11 +19,11 @@
 | 首次拉取、建工程、上板 | [部署步骤与配套镜像](docs/LiveC.md#deploy) |
 | 生成可单独解压的 Vivado 工程 | [复制哪些文件、如何更新和验收](docs/Workflow.md#submission) |
 | 使用增强版 Shell | [配套位流、键盘操作与上板验收](docs/Shell.md) |
-| 现场改 C 程序 | [两分钟演示与 C API](docs/LiveC.md)、[示例目录](software/live) |
+| 现场改 C 程序 | [两分钟演示与 C API](docs/LiveC.md)、[示例目录](software/programs) |
 | 同步报告 | [实板结论与图表来源](docs/BoardResults.md#live-v12)、[时序及资源对照](docs/Timing.md#timing-v12) |
 | 核对测试依据 | [板上验收](docs/evidence/shell-v12-board.txt)、[在线加载](docs/evidence/shell-v12-live.txt)、[矩阵对照](docs/evidence/shell-v12-matrix.txt)、[Vivado 摘录](docs/evidence/shell-v12-implementation.txt) |
 
-已在 `TinyOS Live` 的空提示符下时，输入 `load software/live/sum.c` 并回车（路径可用 Tab 补全）。收到 `APP OK` 后输入 `run sum` 或 `run app`，应看到 `[PID 3] sum = 55`（PID 取决于空闲槽位）。首次使用需更新位流，之后换应用无需复位或重新下载 OS。
+在 `tinyos >` 下输入 `sum` 应看到 `[PID n] sum = 55`。也可输入 `sort 9 3 7 1` 排序，或用 `dice` 后台启动骰子，按板上方向键掷骰，用 `kill dice` 停止。自己的程序放进 `software/programs/NAME.c`，保存后即可输入 `NAME`。仍可用 `load 路径` 手动装入程序，再用 `run app` 启动。
 
 ## 课程版基线与内置任务
 

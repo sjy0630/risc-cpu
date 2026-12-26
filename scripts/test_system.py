@@ -9,7 +9,7 @@ from download import frame_from_elf, led_test_frame, parse_app
 
 def build_live_app(out, name, *, legacy=False):
     path = out / ("legacy.app" if legacy else f"{name}.app")
-    cmd = [sys.executable, "scripts/build_app.py", f"software/live/{name}.c",
+    cmd = [sys.executable, "scripts/build_app.py", f"software/programs/{name}.c",
            "--out", str(path)]
     if legacy:
         cmd.append("--ap01")
@@ -40,7 +40,7 @@ def main():
     build_live_app(out, "sum", legacy=True)
     for name, slot in (("matmul", 0), ("sort", 1), ("fib", 2), ("prime", 2),
                        ("probe", 0), ("hold", 1)):
-        src = ("tests/system/probe.c" if name == "probe" else "software/live/wait.c"
+        src = ("tests/system/probe.c" if name == "probe" else "software/programs/wait.c"
                if name == "hold" else f"software/programs/{name}.c")
         path = out / f"{name}.app"
         subprocess.run([sys.executable, "scripts/build_app.py", src, "--slot", str(slot),

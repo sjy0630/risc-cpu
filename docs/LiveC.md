@@ -6,10 +6,14 @@ TinyOS Live v1.4 运行于 Basys3（XC7A35T），CPU 50 MHz，UART 115200 8N1。
 
 ## 按名称运行电脑上的程序
 
-在增强终端用 `apps` 查看目录。默认搜索 [software/programs](../software/programs)，也可配置 `TINYOS_PROGRAMS`。从仅有 Shell 开始执行下列命令。
+增强终端的 `ls` 按名称列出内置程序、电脑上的 C 程序和板上已装入的独立镜像。`ls -l` 显示名称、来源、状态和 PID，详见[串口操作](Shell.md#查看和启动程序)。普通串口助手用 `apps` 查看板上程序。
+
+原 `software/live` 下的示例和链接脚本已移入 [software/programs](../software/programs)。输入 `sum` 就能运行 `sum.c`，输入 `sort 9 3 7 1` 就能排序。常驻示例 `dice` 和 `wait` 默认后台运行，用 `kill 名称` 停止。也可配置 `TINYOS_PROGRAMS` 搜索自己的目录。从仅有 Shell 开始执行下列命令。
 
 ```text
-run blink
+ls
+blink
+ls -l
 prime 1000000 &
 time matmul
 ps
@@ -19,26 +23,28 @@ ps
 
 ## 手动装载演示
 
+要检查指定文件或运行预先编译好的 `.app`，可用 `load 路径` 手动上传。电脑端存在同名程序时，直接输入名称会重新从电脑装入。下文用 `run app` 启动最近装入的镜像。在同一终端刚手动装入后也可用 `run NAME`，例如 `run sum`。旧命令中的 `software/live` 路径仍可用于加载已迁移的示例。
+
 1. 在已运行 v1.4 的板上用 `.\uart.cmd COM12` 连接，按回车看到 `tinyos >`。按实际端口替换 `COM12`，串口只开一个窗口。
 2. 输入 `ps`。若只有 Shell，依次输入 `run blink` 和 `run swsort`。若两者都已启动，直接继续。`run sort` 仍可作为拨码排序任务的旧别名，`sort 9 3 7 1` 则在前台处理四个数字。
-3. 输入 `load software/live/sum.c`，路径可用 Tab 补全。收到 `APP OK` 后输入 `appinfo` 核对名称和大小，再执行 `run sum`。先看到 PID，再看到类似 `[PID 3] sum = 55` 的通知。PID 取决于空闲槽。也可用 `run app` 重跑当前镜像。
-4. 拨上 SW3、SW1，其余开关拨下。`sw` 应显示 `0x000A`。执行 `load software/live/triangular.c`，再执行 `run triangular`，应得到 55。拨下 SW3，保留 SW1，再运行同一程序，应得到 3。
-5. 加载 `software/live/wait.c` 并执行 `run wait`。输入两次 `ps`，观察四个任务及 `wait` 的 `YIELDS` 增长。运行中重复启动或尝试覆盖会返回 `EBUSY`。用 `restart wait` 重启，再用 `kill wait` 停止。`blink` 和 `swsort` 可继续运行。
+3. 输入 `load software/programs/sum.c`，路径可用 Tab 补全。收到 `APP OK` 后输入 `appinfo` 核对名称和大小，再执行 `run app`。先看到 PID，再看到类似 `[PID 3] sum = 55` 的通知。PID 取决于空闲槽。
+4. 拨上 SW3、SW1，其余开关拨下。`sw` 应显示 `0x000A`。执行 `load software/programs/triangular.c`，再执行 `run app`，应得到 55。拨下 SW3，保留 SW1，再运行同一程序，应得到 3。
+5. 输入 `load software/programs/wait.c` 并执行 `run app`。输入两次 `ps`，观察四个任务及 `wait` 的 `YIELDS` 增长。运行中重复启动或尝试覆盖会返回 `EBUSY`。用 `restart wait` 重启，再用 `kill wait` 停止。`blink` 和 `swsort` 可继续运行。
 
 增强终端的 `load 路径` 在电脑上编译和校验包，随后只把 `load` 命令发往板子，收到完整的 `APP READY` 行才传二进制。`APP OK` 表示安装完成，启动还需要执行 `run`。引导程序单独发出的 `READY` 用来接收系统镜像，详见[串口阶段](UartBoot.md#uart-roles)。
 
 ### 验证设备互斥
 
-在 `blink` 和 `swsort` 仍运行时输入 `load software/live/dice.c`。安装镜像不占用输出设备。此时 `run dice` 应返回 `EBUSY`。只执行 `kill blink` 再试，数码管仍被占用，启动仍会失败。此时 `led 0xAAAA` 应成功，说明失败的申请没有占住 LED。
+在 `blink` 和 `swsort` 仍运行时输入 `load software/programs/dice.c`。安装镜像不占用输出设备。此时 `run app` 应返回 `EBUSY`。只执行 `kill blink` 再试，数码管仍被占用，启动仍会失败。此时 `led 0xAAAA` 应成功，说明失败的申请没有占住 LED。
 
-执行 `kill swsort` 和 `run dice` 后，用 `gpio` 检查 LED 与 SEG 是否都归 `dice`。按下板上的任一方向键，数码管显示 1 到 6 的点数，LED 点亮相应数量，Shell 打印类似 `[PID 1] dice: 4` 的消息。`kill dice` 释放并清零两项输出。中键 BTNC 会复位整机。
+执行 `kill swsort` 和 `run app` 后，用 `gpio` 检查 LED 与 SEG 是否都归 `dice`。按下板上的任一方向键，数码管显示 1 到 6 的点数，LED 点亮相应数量，Shell 打印类似 `[PID 1] dice: 4` 的消息。`kill dice` 释放并清零两项输出。中键 BTNC 会复位整机。
 
 ### 验证硬件乘除法
 
-在空闲的 `tinyos >` 提示符下输入 `load software/live/arithmetic.c`。收到 `APP OK` 后输入 `run arithmetic`，预期回显 `[PID n] arithmetic = 457122`，其中 `n` 为分配的任务号。[示例源码](../software/live/arithmetic.c)从 `volatile` 变量读取 12345 和 37，避免编译器直接折叠常量。乘积 456765、整数商 333 和余数 24 相加得到 457122。可在电脑上核对 `mul`、`div` 和 `rem` 指令，反汇编工具的前缀按本机工具链调整。
+在空闲的 `tinyos >` 提示符下输入 `arithmetic`，预期回显 `[PID n] arithmetic = 457122`，其中 `n` 为分配的任务号。[示例源码](../software/programs/arithmetic.c)从 `volatile` 变量读取 12345 和 37，避免编译器直接折叠常量。乘积 456765、整数商 333 和余数 24 相加得到 457122。可在电脑上核对 `mul`、`div` 和 `rem` 指令，反汇编工具的前缀按本机工具链调整。
 
 ```sh
-python3 scripts/build_app.py software/live/arithmetic.c --out build/arithmetic.app
+python3 scripts/build_app.py software/programs/arithmetic.c --out build/arithmetic.app
 riscv64-unknown-elf-objdump -d build/arithmetic.elf
 ```
 
@@ -56,9 +62,11 @@ int main(int argc, char **argv)
 }
 ```
 
+一般程序默认在前台执行。对持续等待输入或循环运行的程序，可以像 [wait.c](../software/programs/wait.c) 一样，将 `/* tinyos: background */` 单独写在源文件第一行。增强终端识别这条注释后，直接输入程序名就会在后台启动，并拒绝对它使用 `time`。程序仍需定期调用 `yield()` 或休眠，让 Shell 有机会响应 `kill`。
+
 `argv[0]` 是启动时使用的程序名，`argv[argc]` 为空指针。最多 12 个词，整行不超过 255 字节。`tinyos.h` 提供 `putchar`、`puts`、`print_int`、`print_uint`，以及支持 `%d`、`%u`、`%s`、`%c`、`%%` 的精简 `printf`。输出经 `WRITE` 按行或每 48 字节交给 Shell，后台带 PID 和名称前缀。退出前未换行的数据也会交付。返回值为退出码，和打印内容分开。
 
-仍支持 `int main(void)`。下面的 [triangular.c](../software/live/triangular.c) 读取低 8 位开关并计算从 1 到 n 的和。
+仍支持 `int main(void)`。下面的 [triangular.c](../software/programs/triangular.c) 读取低 8 位开关并计算从 1 到 n 的和。
 
 ```c
 #include "apps.h"
@@ -97,7 +105,7 @@ int main(void)
 
 - `TINYOS_DEVICES(DEV_LED | DEV_SEG)` 声明 LED 和数码管。只需数码管时使用 `DEV_SEG`。编译器将掩码写入 ELF 的 `.tinyos.resources` 段，打包器写入 AP02 或 AP03 头。
 - 启动时内核一次性分配全部声明设备。冲突返回 `EBUSY`，没有部分占用。`led_write(v)` 和 `seg_write(v)` 接受 0 到 65535。持有期间可用 `device_release(mask)` 释放并清零部分设备，之后用 `device_acquire(mask)` 重新申请。申请未声明的设备或操作未持有的设备返回 `EPERM`。`req(OWNER, DEV_LED)` 查询持有者 PID，空闲时返回 `ESRCH`。任务退出和 `kill` 会回收仍持有的设备。
-- Shell 独占 UART。应用可用 `req(NOTIFY, value)` 发送一条整数消息。每个后台槽只能暂存一条通知，前一条尚未取走时返回 `EBUSY`。正常退出时，退出结果优先于尚未送达的中间消息。需要最终结果时，直接从 `main` 返回该值。`kill` 不产生正常退出通知。参考 [dice.c](../software/live/dice.c)。
+- Shell 独占 UART。应用可用 `req(NOTIFY, value)` 发送一条整数消息。每个后台槽只能暂存一条通知，前一条尚未取走时返回 `EBUSY`。正常退出时，退出结果优先于尚未送达的中间消息。需要最终结果时，直接从 `main` 返回该值。`kill` 不产生正常退出通知。参考 [dice.c](../software/programs/dice.c)。
 - `GETC`、`PUTC`、`WAIT_EVENT`、任务管理和重启由 Shell 使用。所有代码共享 M 态地址空间，设备权限由系统调用检查。只运行可信程序，避免直接写 MMIO、内核数据或其他任务的栈。
 
 ### 运行边界和栈检查
@@ -149,7 +157,7 @@ git pull --ff-only origin main
 sudo apt-get update
 sudo apt-get install python3 gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
 python3 scripts/build_system.py
-python3 scripts/build_app.py software/live/sum.c --out build/sum.app
+python3 scripts/build_app.py software/programs/sum.c --out build/sum.app
 ```
 
 确认生成 `build/boot/boot_rom.hex`、`build/boot/boot_dmem.hex` 和 `build/system/tinyos.elf`。当前 TinyOS 使用 RV02。仅在板上已配置相匹配的 RV32IM 串口位流、且 Boot 和 RTL 没有变化时，才可跳过第 3 步。
@@ -182,24 +190,24 @@ Linux 主机有串口访问权限时，可安装 `python3-serial` 后执行 `pyt
 仅重新连接已运行的系统时用 `.\uart.cmd COM12`。路径支持项目相对路径和绝对路径。在 `tinyos >` 输入 `exit` 可退出终端并保留板上任务（Boot/Rider 状态按 `Ctrl+]`）。也可在板上处于空提示符且端口已释放时，单独执行以下命令。
 
 ```powershell
-.\uart.cmd COM12 load .\software\live\sum.c
+.\uart.cmd COM12 load .\software\programs\sum.c
 .\uart.cmd COM12
-# 在串口终端按回车后输入 run sum
+# 在串口终端按回车后输入 run app
 ```
 
-已用 GCC 编译好的 `.app` 可以直接替换命令中的 `.c`。Linux 可用 `python3 scripts/download.py --port /dev/ttyUSB1 --load build/sum.app`，随后用 `--attach` 重新接入。应用从 [app.ld](../software/live/app.ld) 指定的 `main` 开始，在 [build_app.py](../scripts/build_app.py) 中封包。普通桌面可执行文件、裸机 ELF 和 TinyOS 系统 ELF 不能当作在线应用直接上传。
+已用 GCC 编译好的 `.app` 可以直接替换命令中的 `.c`。Linux 可用 `python3 scripts/download.py --port /dev/ttyUSB1 --load build/sum.app`，随后用 `--attach` 重新接入。应用从 [app.ld](../software/programs/app.ld) 指定的 `main` 开始，在 [build_app.py](../scripts/build_app.py) 中封包。普通桌面可执行文件、裸机 ELF 和 TinyOS 系统 ELF 不能当作在线应用直接上传。
 
 ### 兼容旧版和自定义应用名
 
 ```sh
-python3 scripts/build_app.py software/live/sum.c --name add10 --out build/add10.app
-python3 scripts/build_app.py software/live/sum.c --ap01 --out build/sum-legacy.app
+python3 scripts/build_app.py software/programs/sum.c --name add10 --out build/add10.app
+python3 scripts/build_app.py software/programs/sum.c --ap01 --out build/sum-legacy.app
 ```
 
 - 默认编译 AP02。上传 `build/add10.app` 后，`run add10` 或 `run app` 都可以启动它。对正在运行的程序，`kill` 和 `restart` 同样接受名称、`app` 或 PID。
 - 程序名默认来自 C 源文件名，去掉扩展名后转小写，将连续的非法字符替换为下划线，去掉首尾下划线，空名改为 `live`。数字开头或与保留名冲突时加 `user_` 前缀，最终截取前 13 个字符。`--name` 可显式指定合法名称。重命名已生成的 `.app` 文件不会改变包内名称。
 - v1.4 接受 AP01。此类程序始终叫 `app`，没有预分配设备，使用 `run app` 启动。v1.2 只接受 AP01。`--ap01` 与 `--name`、`--slot` 互斥。旧固件仅支持当时的系统调用。
-- `run app` 指向最近装入的应用。手动 `load` 一个 AP01 或 AP02 包会替换所有分区，任何在线应用仍在运行时都会拒绝这项操作。只需占一个分区时，可先运行 `python3 scripts/build_app.py software/live/wait.c --slot 1 --out build/wait.app`，再在终端 `load build/wait.app` 和 `run wait`。
+- `run app` 指向最近装入的应用。手动 `load` 一个 AP01 或 AP02 包会替换所有分区，任何在线应用仍在运行时都会拒绝这项操作。只需占一个分区时，可先运行 `python3 scripts/build_app.py software/programs/wait.c --slot 1 --out build/wait.app`，再在终端 `load build/wait.app` 和 `run app`。
 
 ### 常见问题
 
@@ -335,4 +343,4 @@ py -3 -B scripts\check_live.py --port COM12
 python3 scripts/check_live.py --port /dev/ttyUSB1
 ```
 
-通过时末行显示 `PASS live loading`。v1.4 脚本还会验证分区任务和前后台调度。结束后保留 Shell、blink、swsort 和可重复执行的 sum。再次连接可执行 `run sum` 或 `run app`。测试中请保持拨码开关稳定。
+通过时末行显示 `PASS live loading`。v1.4 脚本还会验证分区任务和前后台调度。结束后保留 Shell、blink、swsort 和可重复执行的 sum。再次连接可用 `run app` 重跑板上的 sum。测试中请保持拨码开关稳定。

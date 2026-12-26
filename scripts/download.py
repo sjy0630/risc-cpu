@@ -33,6 +33,14 @@ def read_app(path):
     """Compile on this computer if given C source, otherwise read a packaged app."""
     path = Path(path)
     if path.suffix.lower() == ".c":
+        # Keep existing "load software/live/NAME.c" commands working after
+        # the directory merge. Always prefer a real file at the given path.
+        if not path.exists():
+            old = Path(str(path).replace("\\", "/"))
+            if old.parent.name == "live" and old.parent.parent.name == "software":
+                moved = old.parent.parent / "programs" / old.name
+                if moved.is_file():
+                    path = moved
         if __package__:
             from .compile_local import compile_source
         else:
@@ -323,7 +331,7 @@ def terminal(port, *, raw=False):
             from .shell_terminal import interact
         else:
             from shell_terminal import interact
-        print("At tinyos > use apps to list programs. Try prime 100000 & or time fib 30. "
+        print("At tinyos > use ls to list programs or ls -l for status. Try prime 100000 & or time fib 30. "
               "Use arrows, Tab, Ctrl+R or help keys.", file=sys.stderr, flush=True)
         return interact(term, keys, _write_all)
     term.console.getkey = keys.getkey

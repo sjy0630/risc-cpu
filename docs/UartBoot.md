@@ -1,11 +1,11 @@
 # UART 下载与 Bootloader 设计规格
 
-**先识别提示符，再发送镜像。** TinyOS Live v1.3 沿用同一组串口，Boot 和运行中的系统分别接收两类镜像。
+**先识别提示符，再发送镜像。** TinyOS Live v1.4 沿用同一组串口，Boot 和运行中的系统分别接收两类镜像。
 
 | 板端提示 | 主机操作 | 传输内容 | 成功后的状态 |
 | --- | --- | --- | --- |
 | `READY` | `.\uart.cmd COM12 download` | RV02 系统帧。Boot 也兼容 RV01 | 单字节 ACK 后从地址 0 开始运行 |
-| `tinyos >` | `load software/live/sum.c` | 电脑编译，校验通过才发送文本命令 `load` | 板端检查运行状态，空闲时回复 `APP READY` |
+| `tinyos >` | `load software/programs/sum.c` | 电脑编译，校验通过才发送文本命令 `load` | 板端检查运行状态，空闲时回复 `APP READY` |
 | `tinyos >` | `fib 30` 等程序命令 | 增强终端先查 `slots`，按分区编译、校验，再发 `load N NAME` | 空闲时板端回复 `APP READY` |
 | `APP READY` | 增强终端自动发包 | 按名启动用 AP03，手动可用 AP02 或 AP01 | `APP OK` 后按名执行，手动上传只安装 |
 
@@ -56,7 +56,7 @@ flowchart TD
 
 [素数程序](../software/programs/prime.c)等应用通过 `WRITE` 输出字符，`EXIT` 提交退出码。`req(NOTIFY, value)` 可提交数值消息，每个后台槽有一个待取消息位置，正常退出结果优先。长任务必须定期 `yield()` 或休眠。所有任务共用 M 态地址空间，由 Shell 统一管理串口，应用应避免直接操作 MMIO。
 
-**设备归属。** [拨码排序](../software/apps/sort.c)用 `run swsort` 启动，经系统调用写数码管。`run blink` 占用 LED。需要这两项设备的 [dice.c](../software/live/dice.c) 通过 AP02 声明需求，`load` 只安装镜像，`run dice` 才尝试同时取得两项设备。任何一项被占用都会使启动返回 `EBUSY`。用 `gpio` 查看持有者，停止任务会清零并释放仍由它持有的输出。
+**设备归属。** [拨码排序](../software/apps/sort.c)用 `run swsort` 启动，经系统调用写数码管。`run blink` 占用 LED。需要这两项设备的 [dice.c](../software/programs/dice.c) 通过 AP02 或 AP03 声明需求。增强终端输入 `dice` 会自动装入并启动，启动时才尝试同时取得两项设备。若手动 `load`，用 `run app` 启动刚装入的镜像。任何一项被占用都会使启动返回 `EBUSY`。用 `gpio` 查看持有者，停止任务会清零并释放仍由它持有的输出。
 
 **两种 Rider。** 在 TinyOS 提示符输入 `run rider`，Shell 通过 SPAWN 创建[内置任务](../software/apps/rider.c)。调度器从镜像中的函数地址启动它，每轮通过 SLEEP_MS 让出 CPU。用 `info` 查看灯型，用 `kill PID` 退出。另一个入口是[裸机下载](BoardResults.md#rider-demo)，在 Boot 的 READY 状态下从 PowerShell 运行 `.\uart.cmd COM12 rider`。该命令替换整份镜像，裸机版才使用 `?` 和 `q`。
 

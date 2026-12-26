@@ -38,6 +38,13 @@ class ProgramTests(unittest.TestCase):
         modules.start()
         self.addCleanup(modules.stop)
 
+    def test_manual_load_follows_moved_examples(self):
+        root = Path(__file__).resolve().parents[2]
+        self.compiler.compile_source.return_value = packet2()
+        old = root / "software" / "live" / "dice.c"
+        self.assertEqual(dl.read_app(old), packet2())
+        self.compiler.compile_source.assert_called_once_with(root / "software" / "programs" / "dice.c")
+
     def replies(self, mask, slot):
         return (f"slots\r\nSLOTS {mask}\r\ntinyos > load {slot} prime\r\n".encode() +
                 dl.APP_READY + dl.APP_OK + dl.PROMPT)

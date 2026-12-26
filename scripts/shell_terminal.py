@@ -3,6 +3,7 @@ from collections import deque
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import time
@@ -63,12 +64,59 @@ def programs():
     return found
 
 
+def background_program(path):
+    """An opt-in first line keeps long-running programs from holding the Shell."""
+    try:
+        with path.open("rb") as source:
+            return source.readline(128).strip() == b"/* tinyos: background */"
+    except OSError:
+        return False  # the compiler reports the file error before any upload
+
+
+# Both listings use one ordinary 'apps' reply. Only consume known records,
+# so asynchronous task output and board errors remain visible.
+BUILTIN_ROW = re.compile(r"([a-z][a-z0-9_]*) (?:stopped|\(PID (\d+)\))")
+IMAGE_ROW = re.compile(r"(?:bank \d+ )?app code=\d+ data=\d+(?: CRC32=0x[0-9a-fA-F]+)? "
+                       r"(?:ready|PID (\d+)) name=([a-z][a-z0-9_]{0,12})")
+
+
+class ProgramListing:
+    def __init__(self, detailed):
+        self.detailed = detailed
+        self.rows = {name: ("PC", "available", "-") for name in programs()}
+        # bench is a Shell command with subcommands, absent from the task registry.
+        self.rows["bench"] = ("builtin", "available", "-")
+
+    def builtin(self, name, pid):
+        self.rows[name] = ("builtin", "running" if pid else "available", pid or "-")
+
+    def image(self, name, pid):
+        source = "PC" if name in self.rows else "board"
+        self.rows[name] = (source, "running" if pid else "loaded", pid or "-")
+
+    def lines(self):
+        names = sorted(self.rows)
+        if self.detailed:
+            yield f"{'NAME':<14}{'SOURCE':<9}{'STATUS':<11}PID"
+            for name in names:
+                source, status, pid = self.rows[name]
+                yield f"{name:<14}{source:<9}{status:<11}{pid}"
+        else:
+            width = max(map(len, names)) + 2
+            columns = max(1, shutil.get_terminal_size().columns // width)
+            for i in range(0, len(names), columns):
+                yield "".join(n.ljust(width) for n in names[i:i+columns]).rstrip()
+
+
 COMMANDS = ("appinfo apps bench clear echo exit gpio help history info kill led "
-            "load mm ps reboot restart run slots sw time top uptime version").split()
-APPS = "app blink rider swsort".split()
+            "load ls mm ps reboot restart run slots sw time top uptime version").split()
+BUILTINS = "blink rider swsort".split()
+COMMANDS += BUILTINS
+APPS = ["app"] + BUILTINS
 ARGUMENTS = {
     "run": APPS, "restart": APPS, "kill": APPS,
-    "help": sorted(COMMANDS + ["keys", "swsort"]),
+    "help": sorted(COMMANDS + ["keys"]),
+    "ls": ["-l"],
     "bench": "memory sort switch syscall".split(),
     "time": [],
 }
@@ -76,7 +124,11 @@ LOCAL_HELP = {
     "run": ("run blink|swsort|rider|app|NAME [args]   Start a background task.\r\n"
             "NAME args runs in the foreground. NAME args & starts a background task.\r\n"
             "Three slots are available to tasks. Long loops must yield or sleep."),
-    "apps": ("apps   Show PC programs and board tasks. Put NAME.c in software/programs\r\n"
+    "ls": ("ls     List program names. Use ls -l for source, status and PID.\r\n"
+           "PC = local source, builtin = system, board = uploaded only.\r\n"
+           "Use apps for bank, size and CRC. Use ps for task details."),
+    "apps": ("apps   Show PC names, board tasks and image details (bank, size, CRC).\r\n"
+             "Put NAME.c in software/programs\r\n"
              "or a directory in TINYOS_PROGRAMS. Use lowercase names up to 13 characters.\r\n"
              "Commands compile on the PC, then run on the FPGA."),
     "slots": ("slots   Free app bank mask (0 if the task table is full).\r\n"
@@ -90,7 +142,7 @@ LOCAL_HELP = {
                "run sort, kill sort and restart sort remain aliases."),
     "load": ("load PATH   Compile .c on this PC or upload a .app packet. Tab completes paths.\r\n"
              "AP01/AP02 use all live memory. AP03 uses one linked bank.\r\n"
-             "Check appinfo, then run app or run NAME."),
+             "Check appinfo, then run app to start the uploaded image."),
     "matmul": ("matmul [A B]   2x2 digits, e.g. matmul 1234 5678\r\n"
                "matmul N A B   Square.  matmul M K N A B   Rectangular.\r\n"
                "Row-major digit strings or signed comma lists. Try mm for row prompts.\r\n"
@@ -120,7 +172,7 @@ HELP = (
     "Tasks    ps   apps   appinfo   kill PID|NAME   restart PID|NAME",
     "         run blink|swsort|rider|app|NAME   slots",
     "GPIO     gpio   sw   led 0x0000..0xFFFF",
-    "Programs NAME [args]   NAME [args] &   time NAME [args]   help apps",
+    "Programs ls   ls -l   NAME [args]   NAME [args] &   time NAME [args]   help ls",
     "         bench sort|syscall|switch|memory (stop other tasks first)",
     "PC       load PATH   mm   top   history   clear   help keys   exit",
 )
@@ -304,6 +356,8 @@ class ShellTerminal:
         # Hold the action until any nested upload prompt has been consumed.
         self.action = None
         self.pending = self.expect_echo = None
+        self.listing = None
+        self.manual_app = None
         self.echo_body = False
         self.top = False
         self.notices = deque(maxlen=6)  # keep background results alongside their exit codes
@@ -373,6 +427,7 @@ class ShellTerminal:
                     # Report the board's error and resume only at the prompt.
                     self.expect_echo, self.echo_body = None, False
                     self.queued.clear()
+                    self.listing = None
                     self.show(line)
                     continue
                 # A completion may interrupt a command's echo. TinyOS then
@@ -397,6 +452,7 @@ class ShellTerminal:
                 self.enhanced = self.top = False
                 self.pending = self.expect_echo = None
                 self.action = self.editor.loaded_app = None
+                self.listing = self.manual_app = None
                 self.editor.resident.clear()
                 self.echo_body = False
                 self.queued.clear()
@@ -409,18 +465,35 @@ class ShellTerminal:
                 continue
             # An application can survive disconnecting and reopening the terminal.
             if self.pending and self.pending.strip() in ("appinfo", "apps"):
-                if line.startswith(("app code=", "bank ")) and " name=" in line:
-                    name = line.partition(" name=")[2]
-                    self.editor.loaded_app = name if name.isascii() and name.isidentifier() else None
-                    if self.editor.loaded_app:
-                        self.editor.resident.add(name)
-                elif line.startswith("No app"):
-                    self.editor.loaded_app = None
+                image = IMAGE_ROW.fullmatch(line)
+                if image:
+                    pid, name = image.groups()
+                    self.editor.loaded_app = name
+                    self.editor.resident.add(name)
+                    if self.listing:
+                        self.listing.image(name, pid)
+                        continue
+                if self.listing:
+                    task = BUILTIN_ROW.fullmatch(line)
+                    if task:
+                        self.listing.builtin(*task.groups())
+                        continue
+                    if line.startswith("No app"):
+                        continue
+                    if not line.startswith("[PID "):
+                        self.listing = None  # unexpected reply, keep the raw error
             if self.pending is None:
                 self.output("\r\x1b[K")
             self.show(line)
         if self.rx == PROMPT and self.expect_echo is None and not self.echo_body:
             self.rx = b""
+            if self.pending and self.pending.strip() in ("apps", "appinfo"):
+                if self.manual_app not in self.editor.resident:
+                    self.manual_app = None
+            if self.listing:
+                for row in self.listing.lines():
+                    self.show(row)
+                self.listing = None
             self.pending = None
             if self.top:
                 for notice in self.notices:
@@ -447,6 +520,12 @@ class ShellTerminal:
         """Defer local compilation until outside the serial receive callback."""
         words = command.split()
         if words and not self.legacy and words != ["run", "sort"]:
+            if words[0] in BUILTINS and words[1:] in ([], ["&"]):
+                return self.request("run " + words[0])
+            # "load FILE" followed by "run NAME" must run that exact image,
+            # even if a PC source has the same name. Bare NAME always rebuilds.
+            if words[:2] == ["run", self.manual_app]:
+                return self.request(command)
             index = int(words[0] in ("run", "time"))
             if index and words[-1] == "&":
                 self.show("Use NAME args & for background or time NAME args for foreground.")
@@ -457,6 +536,14 @@ class ShellTerminal:
                     if len(words) - index - int(words[-1] == "&") > MAX_ARGS:
                         self.show(f"EINVAL: at most {MAX_ARGS - 1} arguments after the program name.")
                         return self.redraw()
+                    if words[0] != "run" and words[-1] != "&" and background_program(path):
+                        if words[0] == "time":
+                            self.show(f"{path.stem} runs in the background. Omit time.")
+                            return self.redraw()
+                        command = command.strip() + " &"
+                        if len(command) > BOARD_LINE:
+                            self.show("Line too long for background launch.")
+                            return self.redraw()
                     return ("program", (path, command))
         return self.request(command)
 
@@ -495,7 +582,12 @@ class ShellTerminal:
                 return ("upload", path)
             self.show("Type 'load <path>' to upload a local .c or .app file.")
             return self.redraw()
-        if words == ["clear"]:
+        if words and words[0] == "ls":
+            if words in (["ls"], ["ls", "-l"]):
+                self.listing = ProgramListing(detailed=len(words) == 2)
+                return self.request("apps")
+            self.show("Usage: ls [-l]")
+        elif words == ["clear"]:
             self.output("\x1b[2J\x1b[H")
         elif words == ["history"]:
             for n, entry in enumerate(self.editor.history, 1):
@@ -510,8 +602,11 @@ class ShellTerminal:
             self.list_programs()
         elif len(words) == 2 and words[0] == "help" and words[1] in LOCAL_HELP:
             self.show(LOCAL_HELP[words[1]])
-        elif len(words) == 2 and words[0] == "help" and words[1] in programs():
-            self.show(f"{words[1]} [args]   Add & for background or prefix with time for timing.")
+        elif len(words) == 2 and words[0] == "help" and (path := programs().get(words[1])):
+            if background_program(path):
+                self.show(f"{words[1]}   Runs in the background. Use kill {words[1]} to stop.")
+            else:
+                self.show(f"{words[1]} [args]   Add & for background or prefix with time for timing.")
         else:
             if words == ["apps"] and not self.legacy:
                 self.list_programs()
@@ -855,6 +950,7 @@ def interact(term, keys, write_all):
                     name = keys.upload(threaded=False, path=payload)
                 ui.editor.resident.clear()  # refresh from apps/appinfo after replacement
                 ui.editor.loaded_app = name
+                ui.manual_app = name if kind == "upload" else None
                 if not name:
                     # A following "run app" must not run a previous image.
                     if ui.queued:

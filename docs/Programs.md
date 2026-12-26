@@ -96,15 +96,22 @@ python3 scripts/run_isa.py --suite random --sim verilator
 | --- | --- | --- |
 | 首次启动或复位后 | `python3 scripts/build_system.py` 生成 Boot 和 TinyOS Live。当前系统指令 RAM 4096 字，数据 RAM 4096 字。 | Boot 收 RV02，16 KiB 指令加 8 KiB 数据，含首尾字段共 24,592 B。 |
 | 按名运行程序 | 增强终端查找 `software/programs/NAME.c` 或 `TINYOS_PROGRAMS`，自动选择分区和缓存。可手动运行 `python3 scripts/build_app.py software/programs/prime.c --slot 2`。 | AP03，分区 0/1/2 分别链接到 PC `0x4000`、`0x4800`、`0x4C00`，详见[内存图](LiveC.md#protocol)。 |
-| 在 TinyOS 内换应用 | `python3 scripts/build_app.py software/live/sum.c --out build/sum.app`。采用 `-march=rv32im -mabi=ilp32`，`ENTRY(main)`，入口 PC `0x4000`。 | 默认生成 AP02，含名称、设备声明、指令和初始数据。用 `run sum` 或 `run app` 执行。`--ap01` 为未声明设备的程序生成旧格式。 |
+| 在 TinyOS 内换应用 | `python3 scripts/build_app.py software/programs/sum.c --out build/sum.app`。采用 `-march=rv32im -mabi=ilp32`，`ENTRY(main)`，入口 PC `0x4000`。 | 默认生成 AP02，含名称、设备声明、指令和初始数据。手动 `load build/sum.app` 后用 `run app` 执行。`--ap01` 为未声明设备的程序生成旧格式。 |
 | 切换为独立裸机镜像 | `python3 scripts/build_rider.py`。在 Shell 执行 `reboot` 后下载。 | Boot 收 RV01，共 16,400 B，原任务结束。 |
 
 ### TinyOS Live v1.4 的独立应用
 
-[程序目录](../software/programs)独立于固件构建。每份源文件提供 `int main(int argc, char **argv)` 或 `int main(void)`。使用 [tinyos.h](../software/include/tinyos.h) 的输出函数，系统会通过 Shell 统一写串口。程序退出码与输出内容分开。长循环需主动让出。修改用户程序后可直接再次输入程序名，终端按预处理后的源代码、工具链、构建脚本、链接脚本和分区检查缓存。
+在增强终端输入 `ls` 查看程序名，`ls -l` 查看来源、状态和 PID。[程序目录](../software/programs)中的 11 个 C 示例都可以按文件名去掉 `.c` 直接运行，无需重建固件。每份源文件提供 `int main(int argc, char **argv)` 或 `int main(void)`。使用 [tinyos.h](../software/include/tinyos.h) 的输出函数，系统会通过 Shell 统一写串口。程序退出码与输出内容分开。长循环需主动让出。修改用户程序后可直接再次输入程序名，终端按预处理后的源代码、工具链、构建脚本、链接脚本和分区检查缓存。
 
 | 示例 | 结果 | 参数与调度 |
 | --- | --- | --- |
+| `sum` | 返回 55 | 求 1 到 10 的和 |
+| `state` | 每次都返回 42 | 验证全局变量的初值和清零 |
+| `arithmetic` | 返回 457122 | 验证硬件乘法、除法和取余 |
+| `switches` | 返回 16 位开关值 | 等待 50 ms 后读取 |
+| `triangular` | 开关值为 10 时返回 55 | 取低 8 位为 n，求 1 到 n 的和 |
+| `wait` | 在后台持续让出 CPU | 用 `ps` 查看 `YIELDS`，用 `kill wait` 停止 |
+| `dice` | 在后台等待按键，按方向键显示 1 到 6 的点数 | 需要空闲的 LED 和数码管，用 `kill dice` 停止 |
 | `fib 30` | `832040` | 0 至 47，按无符号整数显示 |
 | `sort 9 3 7 1` | `1 3 7 9` | 四个十进制数字，独立于外设任务 `swsort` |
 | `prime 1000` | `168` | 0 至 1000000，省略时取 100000，每 16 次试除主动让出 |

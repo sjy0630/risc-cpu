@@ -22,8 +22,9 @@
 
 ## v1.4 · 程序与系统分离（2026-12-26）
 
-- `fib`、`sort`、`matmul`、`prime` 移到 [software/programs](../software/programs)。增强终端按名称查找，使用与板端空闲分区匹配的程序包。新程序可使用 `main(argc, argv)` 及 [tinyos.h](../software/include/tinyos.h) 的字符、整数和格式化输出。
-- `NAME args` 前台执行，`NAME args &` 或 `run NAME args` 后台执行。两种方式均占一个 PID。`time NAME args` 测量前台运行，不含编译和上传。`run sort` 继续作为 `run swsort` 的别名。
+- 增强终端的 `ls` 列出可运行的程序名，`ls -l` 显示来源、状态和 PID。普通串口助手可用 `apps` 查看板上程序。
+- `fib`、`sort`、`matmul`、`prime` 和原 `software/live` 中的七个示例统一放入 [software/programs](../software/programs)，都可直接按名称运行。增强终端按名称查找，使用与板端空闲分区匹配的程序包。新程序可使用 `main(argc, argv)` 及 [tinyos.h](../software/include/tinyos.h) 的字符、整数和格式化输出。
+- `blink`、`swsort`、`rider` 可直接按名称启动。源文件首行单独标注 `/* tinyos: background */` 的程序默认后台运行，例如 `dice` 和 `wait`。其他用户程序用 `NAME args` 前台执行，`NAME args &` 或 `run NAME args` 后台执行。两种方式均占一个 PID。`time NAME args` 测量前台运行，不含编译和上传。`run sort` 继续作为 `run swsort` 的别名。
 - 保留四个 1 KiB 任务栈和协作式调度，最多三个不同的在线程序。AP03 按 2/1/1 KiB 分开链接代码、工作数据及快照。加载期间暂停其他在线任务，结束后恢复。旧格式可使用整个程序区。
 - 仅更新软件，已有匹配的 RV32IM Live 位流可直接更新系统和电脑端工具。[验证记录](SystemValidation.md)区分仿真与历史板测。
 

@@ -96,7 +96,7 @@ def run(port, firmware):
         require(display in apps and b"rider" in apps and ((b"prime" in apps) != banked),
                 "built-ins")
     # This is the same host-side compilation path used by 'load <path>'.
-    examples = ROOT / "software/live"
+    examples = ROOT / "software/programs"
     total = compile_example("sum")
     upload("sum.c", total)
     result(55)

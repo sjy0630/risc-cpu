@@ -25,7 +25,7 @@ ABI_VERSION = 1
 RESOURCES = ".tinyos.resources"
 DEVICE_MASK = 3  # LED | SEG
 RESERVED = set(("shell blink swsort bench rider app help info version uptime echo reboot ps "
-                "apps run kill restart load appinfo slots gpio sw led time clear exit history mm top").split())
+                "apps run kill restart load ls appinfo slots gpio sw led time clear exit history mm top").split())
 BANK_ABI = 2
 
 
@@ -73,6 +73,8 @@ class AppPacket(NamedTuple):
 
 def source_name(stem):
     """Make a stable Shell identifier even for long, non-ASCII or reserved names."""
+    if valid_name(stem):
+        return stem
     name = re.sub("[^a-z0-9_]+", "_", stem.lower()).strip("_") or "live"
     if name[0].isdigit() or name in RESERVED:
         name = "user_" + name
@@ -202,7 +204,7 @@ def cached_packet(source, slot, cache=ROOT / "build/program-cache"):
     key.update(str(shutil.which(cc)).encode())
     key.update(subprocess.check_output([cc, "-dumpfullversion"], timeout=15))
     key.update(Path(__file__).read_bytes())
-    key.update((SOFTWARE / "live/app.ld").read_bytes())
+    key.update((SOFTWARE / "programs/app.ld").read_bytes())
     key.update(bytes([slot]))
     key.update(subprocess.check_output([cc, *FLAGS, "-E", "-I", str(SOFTWARE / "include"),
                                         str(source)], timeout=60))
@@ -261,7 +263,7 @@ def build(source, out, *, name=None, ap01=False, slot=None):
         cmd = [cc, *FLAGS, "-I", str(SOFTWARE / "include"),
                f"-Wl,--defsym=app_pc={layout.pc},--defsym=app_code={layout.code}",
                f"-Wl,--defsym=app_ram={layout.ram},--defsym=app_data={layout.data}",
-               "-T", str(SOFTWARE / "live/app.ld"), "-o", elf.name, str(source), *libs]
+               "-T", str(SOFTWARE / "programs/app.ld"), "-o", elf.name, str(source), *libs]
         result = subprocess.run(cmd, cwd=tmp, stderr=subprocess.PIPE, timeout=90)
         diagnostics = result.stderr.decode("utf-8", "replace")
         if result.returncode and slot is not None and (

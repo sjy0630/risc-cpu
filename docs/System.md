@@ -4,7 +4,7 @@
 
 **[TinyOS Live v1.4](Shell.md)** 保留四个任务槽和协作式调度。串口位流启用 RV32M 和 2 位动态分支预测。从关闭 M 扩展的旧版升级时，先[重建并配置位流](LiveC.md#deploy)，再下载 TinyOS。
 
-配套终端在电脑上查找程序、编译并缓存对应分区的机器码，板端加载并创建任务。`apps` 列出可用程序，`ps` 查看正在运行的任务。可用 `prime 1000000 &` 加 `time matmul` 验证同一块 FPGA 上的两个计算任务。历次变更见 [CHANGELOG.md](CHANGELOG.md)。
+配套终端在电脑上查找程序、编译并缓存对应分区的机器码，板端加载并创建任务。`ls` 列出可按名称运行的程序，`ls -l` 显示来源、状态和 PID，`ps` 查看正在运行的任务。可用 `prime 1000000 &` 加 `time matmul` 验证同一块 FPGA 上的两个计算任务。历次变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 > 以下主体保留[课程版 722fc71](https://github.com/sjy0630/risc-cpu/tree/722fc718b5426a69dfaee06edc43c91980b0ab5f)的设计与验收记录，配置和命令按当前 Live 版说明。
 
@@ -82,7 +82,7 @@ S1–S2 可以用只写 LED 的微程序联调。S3–S5 可先将系统镜像�
 | [设备访问](../software/kernel/kernel.c) | Boot 和内核直接访问 MMIO。应用通过系统调用写外设，Shell 的 `info` 额外只读 GPIO 快照 |
 | [software/include](../software/include) | `abi.h` 定义共用编号及完成通知，`apps.h` 提供系统调用封装和基准结果定义 |
 | [software/apps](../software/apps) | Shell、加载器、微基准和内置外设任务。`software/link.ld` 定义系统镜像 |
-| [software/programs](../software/programs) | 电脑端独立 C 程序 `fib`、`prime`、`sort` 和 `matmul`，通过 [tinyos.h](../software/include/tinyos.h) 输出。新增同目录源文件无需重建系统 |
+| [software/programs](../software/programs) | 电脑端全部[独立 C 示例](Programs.md#tinyos-live-v14-的独立应用)和链接脚本 `app.ld`。程序可通过 [tinyos.h](../software/include/tinyos.h) 输出。新增同目录源文件无需重建系统 |
 | `scripts/` | 新增系统构建与下载入口，沿用已有 ELF 拆分规则。主机串口由一个进程独占 |
 | `tb/soc/`、`tests/system/` | 模块级自检与需镜像、串口激励的集成测试分开，避免裸机回归误启动常驻系统 |
 
@@ -90,7 +90,7 @@ S1–S2 可以用只写 LED 的微程序联调。S3–S5 可先将系统镜像�
 
 ### 4.1 控制台规则
 
-收到二进制 ACK 后，主机转为终端。内核初始化完成后，Shell 打印 `TinyOS`、实际时钟、可用任务槽、调度方式和 `tinyos > ` 提示符。内置任务与系统一起构建。另可通过 `load 路径` 和 `run NAME` 或 `run app` 装载并启动一个外部应用。`apps`、`appinfo` 显示已装载的镜像名。
+收到二进制 ACK 后，主机转为终端。内核初始化完成后，Shell 打印 `TinyOS`、实际时钟、可用任务槽、调度方式和 `tinyos > ` 提示符。内置任务与系统一起构建。增强终端支持按名称启动，也可用 `load 路径` 和 `run app` 手动装载并启动一个外部应用。`apps`、`appinfo` 显示已装载的镜像名。
 
 - 板端接收 255 个有效 ASCII 字节，另留一个零结尾。增强终端的短命令默认 63 字符，带参数的用户程序及加载路径上限 255。CR 或 LF 提交，连续 CRLF 合并。支持 BS 和 DEL 退格。
 - 以空格或制表符分词。程序最多 12 个词，含 `argv[0]`，不含 `time`、`run` 或尾部独立的 `&`。不解析管道、重定向或带引号的程序参数。
@@ -99,9 +99,10 @@ S1–S2 可以用只写 LED 的微程序联调。S3–S5 可先将系统镜像�
 | 命令 | 可观察行为和限制 |
 |---|---|
 | `help`、`info` | 列命令或报告实际 ISA 配置、时钟、内存、任务槽和协作式调度方式。`info` 同时回读 SW、BTN、LED、SEG |
+| `ls`、`ls -l` | 增强终端按名称列出内置程序、电脑端程序和板上镜像。长列表显示 `NAME SOURCE STATUS PID`。普通串口助手可用 `apps` 查看板上程序。 |
 | `ps` | 逐槽查询，显示 `PID NAME STATE RUNS YIELDS`。计数来自本次运行，空槽不显示 |
-| `run blink`、`run swsort`（兼容 `run sort`） | 从 PID 1–3 取最小可用号，打印 PID。重复启动同一类返回 `EBUSY`。PID 0 固定给 Shell |
-| `run rider` | 启动内置跑马灯。需要同时取得 LED 和 SEG，任一设备已被占用时返回 `EBUSY` |
+| `blink`、`swsort`（也支持 `run blink`、`run swsort`、`run sort`） | 从 PID 1–3 取最小可用号，打印 PID。重复启动同一类返回 `EBUSY`。PID 0 固定给 Shell |
+| `rider` 或 `run rider` | 启动内置跑马灯。需要同时取得 LED 和 SEG，任一设备已被占用时返回 `EBUSY` |
 | `prime [N] &`、`run prime [N]` | 后台统计上限 N 以内的素数，允许 0…1000000，默认 100000。先返回 PID，完成后打印结果和退出码 |
 | `fib N` | N 为 0…47，按 F(0)=0、F(1)=1 迭代计算。例如 `fib 30` 返回 `832040` |
 | `prime [N]` | 前台使用同一份程序和参数范围。`prime 1000` 返回 `168` |
@@ -129,7 +130,7 @@ S1–S2 可以用只写 LED 的微程序联调。S3–S5 可先将系统镜像�
 
 **bench** 复用一个任务入口和静态结果区。只允许 Shell 和一个基准任务参与。`bench sort` 测算法，不驱动 SEG。涉及调度的 switch 测试由 Shell 做搭档。完成后内核回收任务栈，Shell 从静态区读取结果并格式化。具体输入、轮次、计时边界与复现记录见[验收方案](SystemValidation.md)。
 
-**在线应用** 通过 AP02 或 AP03 声明所需设备。`run dice` 需同时取得 LED 和 SEG，申请失败不占用其中任何一项。`NOTIFY` 可向 Shell 发布点数，任务退出或被终止时释放设备。全部任务同处 M 态，只应运行遵守[设备访问约定](Kernel.md)的可信程序。
+**在线应用** 通过 AP02 或 AP03 声明所需设备。`dice` 和 `wait` 默认在后台运行。`dice` 需同时取得 LED 和 SEG，申请失败不占用其中任何一项。`NOTIFY` 可向 Shell 发布点数，任务退出或被终止时释放设备。全部任务同处 M 态，只应运行遵守[设备访问约定](Kernel.md)的可信程序。
 
 ### 4.3 实板操作（历史记录）
 
