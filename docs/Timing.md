@@ -340,6 +340,23 @@ u_cpu/u_mem/u_mem_wb/mem_wb_rd_reg[3]/C  →  u_imem/rdata_reg_0/ADDRARDADDR[9]
 - 后续工作统一以 **50 MHz `basys3_top`** 为时序基线。每次改动 RTL、约束或固化在位流内的镜像后重新实现并检查建立、保持裕量。
 - 100 MHz 直连 `soc_top` 的违例作为已知问题保留，不阻塞交付。如以后需要回到 100 MHz，可针对 `mem_wb_rd → 分支重定向 → imem_addr` 路径优化（例如在重定向/取指地址处增加寄存级并修改取指时序契约，或进一步拆分组合逻辑），需另行评审并重新回归。
 
+### 8.3 2026-12-23 性能验证：BPU 0 与 BPU 2（bench_mix，50 MHz）
+
+为回答“分支预测能带来多少收益、代价多大”，用同一份 `bench_mix` 镜像、同一 50 MHz `basys3_top` 配置，
+分别实现 `BPU_MODE=0` 与 `BPU_MODE=2`（Vivado 2019.1，`xc7a35tcpg236-1`，单次实现）：
+
+| 配置 | LUT | FF | BRAM | DSP | WNS | TNS | WHS | THS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Baseline（BPU=0） | 1858 | 1768 | 6 | 0 | +4.800 ns | 0 | +0.043 ns | 0 |
+| Optimized（BPU=2） | 3747 | 5648 | 6 | 0 | +2.362 ns | 0 | +0.073 ns | 0 |
+
+两版均满足 50 MHz 时序并已生成 bitstream；BPU=2 的 LUT 约翻倍、FF 约增至 3.2 倍，
+WNS 余量下降约 2.4 ns。详细统计、方法与完整指令回归（XSim，60 pass / 2 skip）见
+[Performance.md §5.1、§6](Performance.md)。本节与 §8.2 的历史结果（不同镜像）不可直接混用。
+
+> 本节数据对应 2026-12-23 的性能快照（bench_mix）；当前 main 已合并 TinyOS/UART 等提交，
+> 若要把这些数字作为当前版本结论，应在当前 RTL 上重新跑性能基准与实现。
+
 <a id="system-timing"></a>
 
 ## 9. 课程版 UART 与协作式系统的独立验收（2026-12-23 已测）

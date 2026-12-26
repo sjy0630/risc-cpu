@@ -53,7 +53,7 @@ python3 scripts/run_isa.py --suite local --wave
 python3 scripts/run_isa.py --suite random --sim verilator
 ```
 
-默认使用 Icarus Verilog。最后一条只需要 Python、Verilator 5、make 和 C++ 编译器。首次使用上游套件会在 build/isa 下拉取 [riscv-tests 61d7d48](https://github.com/riscv-software-src/riscv-tests/tree/61d7d4863db26c864aeeb84c8381b614b762085e/isa)。离线可用 `--upstream /path/to/riscv-tests` 指向已有仓库根目录，指定副本的版本由使用者负责。上游源码和 scalar 宏保持原样，[适配头](../tests/isa/riscv_test.h) 提供复位入口和停机约定。静态预测、开启前递、关闭 CSR，仅 rv32um 打开 M。
+默认使用 Icarus Verilog。最后一条只需要 Python、Verilator 5、make 和 C++ 编译器。Windows 下没有 Icarus/Verilator 时也可用 Vivado XSim：`python3 scripts/run_isa.py --sim xsim --suite all --bpu 2`（`expected`/`smoke`/`check_io`/`trace_wb`/`wave` 会自动改用同名 flag 文件）。首次使用上游套件会在 build/isa 下拉取 [riscv-tests 61d7d48](https://github.com/riscv-software-src/riscv-tests/tree/61d7d4863db26c864aeeb84c8381b614b762085e/isa)。离线可用 `--upstream /path/to/riscv-tests` 指向已有仓库根目录，指定副本的版本由使用者负责。上游源码和 scalar 宏保持原样，[适配头](../tests/isa/riscv_test.h) 提供复位入口和停机约定。静态预测、开启前递、关闭 CSR，仅 rv32um 打开 M。
 
 [自动回归记录](https://github.com/sjy0630/risc-cpu/actions/runs/49749595522) 使用 Ubuntu 24.04、RISC-V GCC 13.2 和 Icarus Verilog。
 
@@ -68,6 +68,13 @@ python3 scripts/run_isa.py --suite random --sim verilator
 - `fence_i` 依赖 Zifencei 和自修改代码，项目的指令 ROM 不可写。
 - `ma_data` 假设非对齐访问可执行或经异常处理后恢复。当前 CPU 按约定停机，另由 `tb_top` 检查停机原因和副作用。
 - 随机指令覆盖 ADDI、ADD、SUB、XOR、OR、AND，集中使用 x0–x7 制造寄存器依赖。这是局部参考模型比对，未覆盖全 ISA，也不等于官方合规认证。
+
+### 3.1 BPU 配置与性能基准
+
+`run_isa.py` 可用 `--bpu {0,1,2}` 选择静态、1-bit 或 2-bit 预测（通过 `ISA_BPU` 传入
+`isa_soc`），例如 `python3 scripts/run_isa.py --suite local --bpu 2`。整核性能对比、
+统计口径和四个本地基准见 [Performance.md](Performance.md)；对应脚本是
+[run_perf.py](../scripts/run_perf.py)。
 
 ## 4. 判读结果和排查失败
 
