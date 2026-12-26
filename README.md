@@ -15,6 +15,7 @@
 | 需要做什么 | 从这里开始 |
 | --- | --- |
 | 首次拉取、建工程、上板 | [部署步骤与配套镜像](docs/LiveC.md#deploy) |
+| 生成可单独解压的 Vivado 工程 | [复制哪些文件、如何更新和验收](docs/Workflow.md#submission) |
 | 使用增强版 Shell | [配套位流、键盘操作与上板验收](docs/Shell.md) |
 | 现场改 C 程序 | [两分钟演示与 C API](docs/LiveC.md)、[示例目录](software/live) |
 | 同步报告 | [实板结论与图表来源](docs/BoardResults.md#live-v12)、[时序及资源对照](docs/Timing.md#timing-v12) |
@@ -68,7 +69,10 @@ Windows 可在仓库根目录用 [uart.cmd](uart.cmd)。先运行 `.\uart.cmd CO
 | [rtl/mem_stage](rtl/mem_stage)、[rtl/wb_stage](rtl/wb_stage) | 访存端口、字节对齐、写回和退休 |
 | [rtl/control](rtl/control)、[rtl/core](rtl/core) | 流水线控制、段间寄存器与整核连接 |
 | [rtl/soc](rtl/soc)、[fpga](fpga) | 同步 BRAM、MMIO、板级时钟、XDC 与建工程脚本 |
-| [tb](tb)、[tests/mem](tests/mem)、[scripts](scripts) | 测试台、镜像与仿真入口 |
+| [tb](tb)、[tests](tests) | 模块与整核测试台、程序回归、系统测试和初始化镜像 |
+| [software](software)、[scripts](scripts)、[uart.cmd](uart.cmd) | Boot、TinyOS、应用、构建脚本和串口工具 |
+| [docs](docs)、[lab-report](lab-report) | 设计说明、实验记录和课程报告源稿 |
+| `build/` | 本地生成的镜像、仿真结果、Vivado 工程和提交副本，Git 忽略 |
 
 ## 快速验证
 
@@ -111,6 +115,17 @@ source fpga/scripts/create_project.tcl
 [布线记录](docs/Timing.md)中，`eb2abef` 的默认演示在 100 MHz 下 WNS 为 +0.406 ns。自定义排序镜像在 100 MHz 下 WNS 为 −3.867 ns，改用 50 MHz 后为 +4.038 ns。课程版串口系统在 50 MHz 下 WNS 为 +1.443 ns，WHS 为 +0.032 ns。[当前 v1.2 串口位流](docs/Timing.md#timing-v12)在 50 MHz 下 WNS 为 +0.897 ns，WHS 为 +0.011 ns。
 
 ## 课程交付
+
+在仓库根目录生成独立的 50 MHz UART 工程。已备好两份 Boot 镜像时可直接执行第二条命令。
+
+```sh
+python3 scripts/build_system.py
+vivado -mode batch -source fpga/scripts/create_submission.tcl
+```
+
+把 `build/submit/` 下的 **`risc_cpu.xpr` 和整个 `risc_cpu.srcs/`** 放进提交包的 `工程/`，即可在其他目录仿真、综合。TinyOS 串口演示还要带上 ELF 和主机工具，详见[提交步骤](docs/Workflow.md#submission)。
+
+常规建工程脚本同样默认复制源码，输出到 `build/vivado/`。修改仓库 RTL、测试台、约束或固化镜像后须重建副本。需要实时引用时按[协作指南](docs/Workflow.md)设置 `use_project_copy 0`。
 
 团队分工：A 负责前端与流水线控制，B 负责后端执行与特权状态，C 负责系统集成、整核验证与 FPGA 上板，详见 [Development.md](docs/Development.md)。
 

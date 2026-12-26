@@ -6,11 +6,11 @@
 
 - 板卡：Digilent Basys3，器件 `xc7a35tcpg236-1`，板载输入时钟 100 MHz。
 - Vivado：建议先统一为 2019.1（现有使用版本；三人确认后可共同调整）。安装时选择 Artix-7 器件支持。不要求安装额外的 board files。
-- Git 仓库是源码唯一来源；不要勾选 Copy sources into project，不要在生成的工程目录内修改 RTL。
+- 在仓库内维护 RTL、测试台和约束。脚本默认复制一份可移交的工程，修改工程副本不会回写仓库。需要实时引用源码时见第 3 节。
 - Vivado 的工程文件与中间产物放在本地 `build/vivado/`，由 Git 忽略；不提交 .xpr、缓存及日常 bitstream。
 - 默认演示镜像、测试源程序和生成脚本进入版本控制。自定义程序的 ELF 和镜像由脚本生成到 `build/program/`，不提交中间产物。
 
-## 2. 首次创建工程（每人执行一次）
+## 2. 创建工程
 
 在终端进入自己的仓库目录：
 
@@ -25,6 +25,8 @@ cd risc-cpu
 
 ```tcl
 cd {D:/Projects/risc-cpu}
+set use_project_copy 1
+set use_uart_boot 0
 set use_custom_program 0
 set use_basys3_50mhz 0
 source fpga/scripts/create_project.tcl
@@ -36,29 +38,32 @@ source fpga/scripts/create_project.tcl
 vivado -mode batch -source fpga/scripts/create_project.tcl
 ```
 
-工程生成于 `build/vivado/risc_cpu.xpr`。GUI 模式可直接继续使用；batch 模式结束后打开该 xpr。脚本会递归导入 rtl/ 中 Verilog/SystemVerilog 源文件及头文件、设置 include 路径，导入 Basys3 XDC，默认将 soc_top 设为设计顶层，并将 `tb/` 各级子目录的测试台递归加入 `sim_1`。默认仿真顶层为 `tb_top`，可在 Simulation Sources 中右键选择其他测试台并设为顶层。脚本不执行综合或实现，不覆盖已有工程。默认直连 100 MHz，历史实现结果见 [Timing.md](Timing.md)。如需更宽松的时钟周期，可选 50 MHz。输入引脚仍接 Basys3 的 100 MHz 振荡器，`basys3_top` 用 MMCM 生成系统时钟。创建工程前在 Tcl Console 中执行下列两行。
+默认生成 `build/vivado/risc_cpu.xpr` 和同级的 `risc_cpu.srcs/`。只建工程，不执行综合或实现，也不会覆盖已有工程。GUI 可直接继续使用，batch 模式结束后打开 XPR。设计顶层默认为 100 MHz 的 `soc_top`，仿真顶层为 `tb_top`。切换测试台时在 Simulation Sources 中右键选择 Set as Top。
+
+需要 50 MHz 时，在建工程前设置以下变量。`basys3_top` 用 MMCM 将 Basys3 的 100 MHz 时钟分频。时序结果见 [Timing.md](Timing.md)。
 
 ```tcl
 set use_basys3_50mhz 1
 source fpga/scripts/create_project.tcl
 ```
 
-原 `soc_top` 仍然可以直接仿真。若当前会话设置过上面的变量，用 `set use_basys3_50mhz 0` 恢复直连时钟选项。确认具体综合顶层后再看时序报告。迁移到按流水级分目录的版本时需刷新文件清单，移除原先平铺的测试台引用和旧的 frontend、backend 路径，避免重复定义。测试分组及命令见[测试台索引](../tb/README.md)。
+复用 Tcl 会话时，变量会保留。用 `set use_basys3_50mhz 0` 恢复直连时钟，测试分组和命令见[测试台索引](../tb/README.md)。
 
 ### 2.1 切换到 C 或汇编程序
 
 1. 按 [Programs.md](Programs.md) 构建和仿真，例如在仓库根目录执行 `python3 scripts/build_program.py data`。应生成 `build/program/imem.hex` 和 `build/program/dmem.hex`。
-2. 首次切换到自定义镜像模式时，按下节说明保留并移走旧的 `build/vivado`，保留 `build/program`。从仓库根目录在 Vivado Tcl Console 执行以下命令。
+2. 保留 `build/program`，按第 3 节选一个空的工程目录。在仓库根目录执行以下 Tcl 命令。
 
 ```tcl
+set use_uart_boot 0
 set use_custom_program 1
 set use_basys3_50mhz 1
 source fpga/scripts/create_project.tcl
 ```
 
-3. 工程脚本检查两份镜像并设置 `CUSTOM_PROGRAM`。同一模式换程序时重新构建镜像，重置综合运行并重新综合、实现、检查时序和生成 bitstream。仅替换 hex 文件不会更新已烧录的 FPGA。回到默认模式时将 `use_custom_program` 设为 0 并重建工程。
+3. 脚本检查两份镜像并设置 `CUSTOM_PROGRAM`。更换固定程序后，先重新构建镜像，再重建独立工程，重新综合、实现、检查时序并生成和下载位流。恢复默认演示时将 `use_custom_program` 设为 0 并重建。
 
-自定义程序沿用默认 RV32I 参数。归档时另行核对 `build/program/` 两个镜像和相对路径，保留源程序及构建命令。Vivado GUI 默认的 `tb_soc` 固定验证拨码开关演示，验证自定义镜像使用 `run_isa.py --program-expected`。
+自定义程序沿用默认 RV32I 参数。`tb_soc` 固定验证拨码开关演示，验证自定义镜像请用 `run_isa.py --program-expected`。
 
 <a id="system-project"></a>
 
@@ -80,11 +85,14 @@ source fpga/scripts/create_project.tcl
 
 ## 3. 日常同步与新增文件
 
-- 修改已有 RTL：直接在 clone 内编辑、保存、测试；Vivado 引用原文件。
-- 拉取同名文件的更新：git pull 后 Vivado 使用新内容，重新运行所需仿真/综合。
-- 新增或删除 RTL、TB、约束：Vivado 不保证自动更新源文件清单。少量变化可在 GUI 中 Add/Remove Sources（不复制、不删除 Git 源文件）；更推荐关闭工程后，将生成的 build/vivado 整体移到仓库之外，再运行创建脚本。移走前保留有价值的波形、日志及 GUI 中尚未固化的设置。
-- 切换 Git 分支：先保存并关闭工程及仿真，再切换；源文件清单变化时重建项目。各成员不要同时用同一份本地 checkout 开不同分支的工程。
-- 共享设置必须落实到 Tcl/XDC/源码并提交，而不是只保存在本机 xpr。当前脚本只建立工程，综合与实现需另行执行。
+| 用法 | 如何更新 |
+|---|---|
+| 独立工程（默认，`set use_project_copy 1`） | 编辑仓库源码、拉取更新或更换固化镜像后，在空目录重新建工程。只点 Reset Run 会继续使用旧副本。 |
+| 引用式开发（`set use_project_copy 0`） | 仅在 `build/vivado/` 使用。修改同名文件后重新仿真或综合，新增、删除、移动文件后重建。工程依赖原仓库，不适合单独移交。 |
+
+已有工程时，先保存波形、报告和 GUI 设置。关闭工程后可以移走旧目录，或在独立模式下指定另一个空目录，如 `set project_output_dir [file normalize build/submit]`。用 `unset -nocomplain project_output_dir` 恢复默认路径。旧版 XPR 的引用关系不会自动改变。
+
+共享设置应写入 Tcl、XDC 或源码。仓库的 `python scripts/run_sim.py` 仍以 `BATCH_SIM` 直接读取仓库文件。
 
 ## 4. Git 协作（短期 feature branch）
 
@@ -118,8 +126,40 @@ git merge origin/main
 
 有冲突时与文件负责人协调后解决，重新运行测试再 push。
 
-## 5. 测试与最终交付
+<a id="submission"></a>
 
-先模块 TB、再整核仿真、最后 FPGA 综合/实现与上板。记录版本、配置、测试命令和结果。不把 Vivado GUI 状态当作唯一的测试依据。
+## 5. 生成和验收提交工程
 
-课程最终交付时固定 Git commit/tag（例如 v1.0），从干净 checkout 重建工程并完成验收。使用 Vivado File → Archive Project 归档，检查 RTL、头文件、XDC、TB、初始化文件均包含；必要时将引用源文件复制进专用交付工程。按课程要求整理工程及实验报告。务必在另一个路径（最好另一台电脑）解压、打开并重新综合，确认不依赖开发者原来的绝对路径。日常 Git 仓库不提交这些生成文件。
+在仓库根目录执行以下命令。第一步生成 Boot 和 TinyOS。第二步创建 50 MHz UART 工程，设计顶层为 `basys3_top`，仿真顶层为 `tb_top`。脚本只建工程，不执行综合、生成位流或连接板卡。
+
+```sh
+python3 scripts/build_system.py
+vivado -mode batch -source fpga/scripts/create_submission.tcl
+```
+
+[提交脚本](../fpga/scripts/create_submission.tcl)固定输出到 `build/submit/`，保留原有 `build/vivado/`。若提交目录已经存在且非空，脚本会停止。要并存多版，请在未打开工程的 Vivado Tcl Console 中进入仓库根目录，改用下列命令并指定新的空目录。
+
+```tcl
+set use_project_copy 1
+set project_output_dir [file normalize build/submit_v2]
+set use_uart_boot 1
+set use_basys3_50mhz 1
+set use_custom_program 0
+source fpga/scripts/create_project.tcl
+unset project_output_dir
+```
+
+| `risc_cpu.srcs/` 下的目录 | 工程内容 |
+|---|---|
+| `sources_1/rtl/` | 按流水级保留 RTL 及 `include/` 头文件 |
+| `sources_1/fpga/` | 50 MHz 模式的 `basys3_top.v` |
+| `sources_1/mem/` | 所有配置都含 `init_test.mem`、`prog.mem`。UART 增加 `boot_rom.mem`、`boot_dmem.mem`，固定自选程序增加 `imem.mem`、`dmem.mem` |
+| `sim_1/tb/` | 递归收集的测试台和头文件 |
+| `constrs_1/` | Basys3 约束 `basys3.xdc` |
+
+脚本将十六进制镜像原样复制为 Vivado 识别的 `.mem` 文件，注册到设计源。设计和仿真都定义 `PROJECT_MEM`，由 Vivado 将文件提供给综合和 XSim，`$readmemh` 只使用文件名。脚本还会检查文件和包含目录是否都在工程内。
+
+1. 关闭工程，把 `risc_cpu.xpr` 和整个 `risc_cpu.srcs/` 放在提交包的 `工程/` 内。无需携带 `.runs`、`.cache`、`.sim`、日志或以前备份的工程。
+2. 在仓库以外的短路径打开副本，依次把 `tb_bram`、`tb_soc`、`tb_top` 设为仿真顶层并 Run All，核对 `TB PASS`。最后保留 `tb_top`。从该副本生成位流，检查综合日志中两份 Boot 文件均读取成功，并核对布线后时序。
+3. UART 位流内只固化 Boot。要演示 TinyOS，在 `工程/demo/` 下按仓库相对路径放入 `build/system/tinyos.elf`、`uart.cmd`、`scripts/` 和 `software/`。可另附第 2 步生成的 `basys3_top.bit`。在 Hardware Manager 中选择这份位流，然后在 `demo/` 执行 `.\uart.cmd COM12 download`（替换端口）。`program_uart.tcl` 固定读取 `build/vivado` 的位流。只更换兼容的系统 ELF 或在线应用时无需重建硬件。
+4. 按[课程目录规范](Development.md)整理工程和最终报告。记录所用提交与配置，解压复核后再提交。
