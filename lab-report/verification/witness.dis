@@ -1,0 +1,98 @@
+witness.elf:     file format elf32-littleriscv
+
+
+Disassembly of section .text:
+
+00000000 <_start>:
+   0:	ff900093          	addi	x1,x0,-7
+   4:	00300113          	addi	x2,x0,3
+   8:	ffff81b7          	lui	x3,0xffff8
+   c:	00118193          	addi	x3,x3,1 # ffff8001 <__global_pointer$+0xffff6671>
+  10:	00001217          	auipc	x4,0x1
+  14:	00308213          	addi	x4,x1,3
+  18:	0030a213          	slti	x4,x1,3
+  1c:	0030b213          	sltiu	x4,x1,3
+  20:	0030c213          	xori	x4,x1,3
+  24:	0030e213          	ori	x4,x1,3
+  28:	0030f213          	andi	x4,x1,3
+  2c:	00309213          	slli	x4,x1,0x3
+  30:	0030d213          	srli	x4,x1,0x3
+  34:	4030d213          	srai	x4,x1,0x3
+  38:	00208233          	add	x4,x1,x2
+  3c:	40208233          	sub	x4,x1,x2
+  40:	00209233          	sll	x4,x1,x2
+  44:	0020a233          	slt	x4,x1,x2
+  48:	0020b233          	sltu	x4,x1,x2
+  4c:	0020c233          	xor	x4,x1,x2
+  50:	0020d233          	srl	x4,x1,x2
+  54:	4020d233          	sra	x4,x1,x2
+  58:	0020e233          	or	x4,x1,x2
+  5c:	0020f233          	and	x4,x1,x2
+  60:	00302023          	sw	x3,0(x0) # 0 <_start>
+  64:	001000a3          	sb	x1,1(x0) # 1 <_start+0x1>
+  68:	00301123          	sh	x3,2(x0) # 2 <_start+0x2>
+  6c:	00100203          	lb	x4,1(x0) # 1 <_start+0x1>
+  70:	00104203          	lbu	x4,1(x0) # 1 <_start+0x1>
+  74:	00201203          	lh	x4,2(x0) # 2 <_start+0x2>
+  78:	00205203          	lhu	x4,2(x0) # 2 <_start+0x2>
+  7c:	00002203          	lw	x4,0(x0) # 0 <_start>
+  80:	0ff0000f          	fence	iorw,iorw
+  84:	00108463          	beq	x1,x1,8c <after_beq>
+  88:	00002223          	sw	x0,4(x0) # 4 <_start+0x4>
+
+0000008c <after_beq>:
+  8c:	00209463          	bne	x1,x2,94 <after_bne>
+  90:	00002223          	sw	x0,4(x0) # 4 <_start+0x4>
+
+00000094 <after_bne>:
+  94:	0020c463          	blt	x1,x2,9c <after_blt>
+  98:	00002223          	sw	x0,4(x0) # 4 <_start+0x4>
+
+0000009c <after_blt>:
+  9c:	00115463          	bge	x2,x1,a4 <after_bge>
+  a0:	00002223          	sw	x0,4(x0) # 4 <_start+0x4>
+
+000000a4 <after_bge>:
+  a4:	00116463          	bltu	x2,x1,ac <after_bltu>
+  a8:	00002223          	sw	x0,4(x0) # 4 <_start+0x4>
+
+000000ac <after_bltu>:
+  ac:	0020f463          	bgeu	x1,x2,b4 <after_bgeu>
+  b0:	00002223          	sw	x0,4(x0) # 4 <_start+0x4>
+
+000000b4 <after_bgeu>:
+  b4:	0080026f          	jal	x4,bc <after_jal>
+  b8:	00002223          	sw	x0,4(x0) # 4 <_start+0x4>
+
+000000bc <after_jal>:
+  bc:	0c900313          	addi	x6,x0,201
+  c0:	00030267          	jalr	x4,0(x6)
+  c4:	00002223          	sw	x0,4(x0) # 4 <_start+0x4>
+  c8:	02208233          	mul	x4,x1,x2
+  cc:	02209233          	mulh	x4,x1,x2
+  d0:	02112233          	mulhsu	x4,x2,x1
+  d4:	0220b233          	mulhu	x4,x1,x2
+  d8:	0220c233          	div	x4,x1,x2
+  dc:	0220d233          	divu	x4,x1,x2
+  e0:	0220e233          	rem	x4,x1,x2
+  e4:	0220f233          	remu	x4,x1,x2
+  e8:	34211273          	csrrw	x4,mcause,x2
+  ec:	3420a273          	csrrs	x4,mcause,x1
+  f0:	34213273          	csrrc	x4,mcause,x2
+  f4:	34265273          	csrrwi	x4,mcause,12
+  f8:	3421e273          	csrrsi	x4,mcause,3
+  fc:	34237273          	csrrci	x4,mcause,6
+ 100:	34202273          	csrrs	x4,mcause,x0
+ 104:	18000293          	addi	x5,x0,384
+ 108:	30529073          	csrrw	x0,mtvec,x5
+ 10c:	00000073          	ecall
+ 110:	34202273          	csrrs	x4,mcause,x0
+ 114:	00100073          	ebreak
+ 118:	00002223          	sw	x0,4(x0) # 4 <_start+0x4>
+	...
+
+00000180 <trap_handler>:
+ 180:	341023f3          	csrrs	x7,mepc,x0
+ 184:	00438393          	addi	x7,x7,4
+ 188:	34139073          	csrrw	x0,mepc,x7
+ 18c:	30200073          	mret
