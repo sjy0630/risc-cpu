@@ -4,6 +4,8 @@
 
 > **TinyOS 串口位流**默认使用 RV32IM + Zicsr、完整前递和 2 位动态分支预测（`BPU_MODE=2`）。**固定裸机镜像**默认使用 RV32I、完整前递和静态不跳转。先读 [RTL 指南](rtl/README.md)，再按 [程序构建与回归](docs/Programs.md) 运行第一段 C 程序。板级时序见 [Timing.md](docs/Timing.md)。
 
+> **乘法流水线**　四种乘法均支持每拍发射一条独立指令，开启前递时紧邻的 EX 数据依赖停 1 拍。见[架构说明](docs/Architecture.md)与[整核测试](tb/core/tb_mul_pipeline.v)。下方板测、时序与资源数据对应改动前的 v1.2 位流。新版需重新综合、布局布线并上板验证。
+
 ## TinyOS Live · 在运行中的系统里加载 C 应用
 
 当前 `main` 包含 [TinyOS Live](https://github.com/sjy0630/risc-cpu/commit/51f2e750704f0b9d16a2904ed2aac3e1ee51d7c9)，基于[课程版 722fc71](https://github.com/sjy0630/risc-cpu/commit/722fc718b5426a69dfaee06edc43c91980b0ab5f)。当前版本为 **v1.2**，历次变更见[更新日志](docs/CHANGELOG.md)。电脑用 RISC-V GCC 编译本地 C 文件，运行中的 TinyOS 经 UART 加载机器码并分配 PID，板上 CPU 执行后将 `main` 的返回值送回终端。换新程序时可以保留 `blink` 和 `sort`。最多同时运行一个外部应用，代码上限 4 KiB，静态数据上限 2 KiB。
@@ -50,7 +52,7 @@ Windows 可在仓库根目录用 [uart.cmd](uart.cmd)。先运行 `.\uart.cmd CO
 ## 项目目标与范围
 
 - **P0（基础交付）**：RV32I 整数数据通路、IF/ID/EX/MEM/WB 五级流水线、完整数据前递、Load-Use 与单端口结构冒险处理、静态不跳转预测、同步 BRAM、最小 SoC/MMIO 以及 FPGA 现场展示。
-- **P1（进阶微架构）**：RV32M 乘除法扩展（多周期握手）、BTB + 2-bit BHT 动态分支预测、性能计数及静/动态预测对比。
+- **P1（进阶微架构）**：RV32M 扩展（流水乘法、迭代除法）、BTB + 2-bit BHT 动态分支预测、性能计数及静/动态预测对比。
 - **P2（可配置扩展）** 包含 Zicsr 与教学级 Minimal M-Mode（`ECALL`/`MRET` 与基础 CSR）、[Spike 差分比对脚本](scripts/difftest.py)及 1-bit BHT / 无前递对照实验。串口系统要求启用 CSR。DiffTest 的通过范围需单独记录。
 
 **功能边界**：本项目聚焦教学与板级验证，不实现 MMU、Cache、压缩指令（C 扩展）、原子指令、外部中断及乱序执行；`EBREAK` 约定为测试停机指令；分支预测与前递开关均为编译/综合期常量，FPGA 最终固定部署已验证配置。
@@ -82,12 +84,12 @@ python3 scripts/run_isa.py
 
 | 测试层 | 覆盖 | 结果 |
 |---|---|---|
-| [模块、整核与默认 SoC](tb/README.md) | 17 个测试台，含四种整核配置和 UART | Icarus 12.0 通过 17 项，UART 另经 XSim 验证 |
+| [模块、整核与默认 SoC](tb/README.md) | 18 个测试台，含乘法流水线、四种整核配置和 UART | Verilator 5.054 通过 18 项 |
 | [上游指令用例](docs/Programs.md) | RV32I 和 RV32M，适配本项目的停机协议 | 41 + 8 项通过，2 项跳过 |
 | [TinyOS Live v1.2](docs/BoardResults.md#live-v12) | 主机工具、矩阵乘法、串口、四任务与在线加载 | 55 项主机测试、60 组随机矩阵和两套实板验收通过 |
 | [本地程序](docs/Programs.md) | 汇编签名、C 数据初始化、流水线冒险、8 组随机写回比对 | 11 项通过 |
 
-[首次自动回归](https://github.com/sjy0630/risc-cpu/actions/runs/49749236539) 共 60 项通过，2 项跳过。跳过项为 `fence_i` 和 `ma_data`。本次复跑结果相同，17 个常规测试台单独计数。测试范围、失败排查和自定义程序见 [Programs.md](docs/Programs.md)。2026-12-23 在 Windows 用 Vivado XSim、BPU=2 复测完整回归同样为 60 通过、2 跳过（见 [Performance.md](docs/Performance.md) 第 6 节）。
+[首次自动回归](https://github.com/sjy0630/risc-cpu/actions/runs/49749236539) 共 60 项通过，2 项跳过。跳过项为 `fence_i` 和 `ma_data`。该版另有 17 个常规测试台。当前新增的乘法流水线测试单独计入模块与整核回归。测试范围、失败排查和自定义程序见 [Programs.md](docs/Programs.md)。2026-12-23 在 Windows 用 Vivado XSim、BPU=2 复测完整回归同样为 60 通过、2 跳过（见 [Performance.md](docs/Performance.md) 第 6 节）。
 
 在 Vivado 命令行可执行 `python scripts/run_sim.py`，或用 `python scripts/run_sim.py tb_top tb_soc` 只跑整核与默认演示。
 

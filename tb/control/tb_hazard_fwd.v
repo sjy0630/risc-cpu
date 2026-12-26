@@ -22,7 +22,7 @@ module tb_hazard_fwd;
     reg        id_valid, id_uses_rs1, id_uses_rs2;
     reg [4:0]  id_rs1, id_rs2;
     reg        id_mem_write, id_mem_read, id_is_sys_inst;
-    reg        ex_valid, ex_reg_write, ex_mem_write, ex_mem_read;
+    reg        ex_valid, ex_reg_write, ex_mem_write, ex_mem_read, ex_is_mul;
     reg        ex_is_sys_inst, ex_is_ecall;
     reg [4:0]  ex_rd;
     reg        mem_valid, mem_reg_write, mem_is_sys_inst;
@@ -39,7 +39,7 @@ module tb_hazard_fwd;
         .id_mem_write(id_mem_write), .id_mem_read(id_mem_read),
         .id_is_sys_inst(id_is_sys_inst),
         .ex_valid(ex_valid), .ex_rd(ex_rd), .ex_reg_write(ex_reg_write),
-        .ex_mem_write(ex_mem_write), .ex_mem_read(ex_mem_read),
+        .ex_mem_write(ex_mem_write), .ex_mem_read(ex_mem_read), .ex_is_mul(ex_is_mul),
         .ex_is_sys_inst(ex_is_sys_inst), .ex_is_ecall(ex_is_ecall),
         .mem_valid(mem_valid), .mem_reg_write(mem_reg_write),
         .mem_rd(mem_rd), .mem_is_sys_inst(mem_is_sys_inst),
@@ -56,7 +56,7 @@ module tb_hazard_fwd;
         .id_mem_write(id_mem_write), .id_mem_read(id_mem_read),
         .id_is_sys_inst(id_is_sys_inst),
         .ex_valid(ex_valid), .ex_rd(ex_rd), .ex_reg_write(ex_reg_write),
-        .ex_mem_write(ex_mem_write), .ex_mem_read(ex_mem_read),
+        .ex_mem_write(ex_mem_write), .ex_mem_read(ex_mem_read), .ex_is_mul(ex_is_mul),
         .ex_is_sys_inst(ex_is_sys_inst), .ex_is_ecall(ex_is_ecall),
         .mem_valid(mem_valid), .mem_reg_write(mem_reg_write),
         .mem_rd(mem_rd), .mem_is_sys_inst(mem_is_sys_inst),
@@ -71,7 +71,7 @@ module tb_hazard_fwd;
         begin
             id_valid = 0; id_rs1 = 0; id_rs2 = 0; id_uses_rs1 = 0; id_uses_rs2 = 0;
             id_mem_write = 0; id_mem_read = 0; id_is_sys_inst = 0;
-            ex_valid = 0; ex_rd = 0; ex_reg_write = 0; ex_mem_write = 0; ex_mem_read = 0;
+            ex_valid = 0; ex_rd = 0; ex_reg_write = 0; ex_mem_write = 0; ex_mem_read = 0; ex_is_mul = 0;
             ex_is_sys_inst = 0; ex_is_ecall = 0;
             mem_valid = 0; mem_reg_write = 0; mem_rd = 0; mem_is_sys_inst = 0;
             wb_valid = 0; wb_is_sys_inst = 0;
@@ -121,8 +121,18 @@ module tb_hazard_fwd;
 
     // ==================== 主激励 ====================
     initial begin
-        // -------- hazard_unit：19 组 --------
+        // -------- hazard_unit --------
         haz_zero; #1; chk(6'b000000, ctrl, "H1 no hazard");
+
+        haz_zero;
+        id_valid = 1; id_uses_rs2 = 1; id_rs2 = 5'd5;
+        ex_valid = 1; ex_is_mul = 1; ex_reg_write = 1; ex_rd = 5'd5;
+        #1; chk(6'b110010, ctrl, "MUL use rs2");
+        id_mem_write = 1;
+        #1; chk(6'b000000, ctrl, "MUL to store data");
+            chk(6'b110010, ctrl0, "MUL store no forwarding");
+        id_uses_rs1 = 1; id_rs1 = 5'd5;
+        #1; chk(6'b110010, ctrl, "MUL to store address");
 
         haz_zero;
         id_valid = 1; id_uses_rs1 = 1; id_rs1 = 5'd5;

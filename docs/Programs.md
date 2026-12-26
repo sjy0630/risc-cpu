@@ -2,7 +2,7 @@
 
 > 第 1–4 节用于固定程序和指令回归。Boot、TinyOS 和经串口下载的独立 Rider 见[第 5 节](#system-build)。
 
-以下命令从仓库根目录执行。程序回归使用 [真实 SoC](../rtl/soc/soc_top.v) 的同步 ROM、单端口 RAM 和 MMIO，每个用例单独启动仿真。现有 17 个测试台仍用 [run_sim.py](../scripts/run_sim.py) 运行。
+以下命令从仓库根目录执行。程序回归使用 [真实 SoC](../rtl/soc/soc_top.v) 的同步 ROM、单端口 RAM 和 MMIO，每个用例单独启动仿真。现有 18 个测试台仍用 [run_sim.py](../scripts/run_sim.py) 运行。
 
 ## 1. 从一个 C 程序开始
 

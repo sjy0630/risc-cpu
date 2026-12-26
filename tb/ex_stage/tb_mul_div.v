@@ -1,6 +1,6 @@
-// tb_mul_div.v - unit testbench for rtl/backend/mul_div.v (RV32M).
+// tb_mul_div.v - unit testbench for rtl/ex_stage/mul_div.v (RV32M).
 // Source: docs/Interface.md (v2.3) §4.3. Owner: B.
-// 覆盖：start/busy/done 握手、8 条乘除指令、符号/除零/溢出边界、随机对拍与复位取消。
+// 覆盖：流水乘法、阻塞除法握手、8 条乘除指令、符号/除零/溢出边界、随机对拍与复位取消。
 `default_nettype none
 `include "riscv_defines.vh"
 
@@ -11,6 +11,8 @@ module tb_mul_div;
     reg         start = 1'b0;
     reg  [2:0]  md_op;
     reg  [31:0] src_a, src_b;
+    wire        mul_valid;
+    wire [31:0] mul_result;
     wire        busy;
     wire        done;
     wire [31:0] result;
@@ -29,9 +31,8 @@ module tb_mul_div;
         .md_op(md_op),
         .src_a(src_a),
         .src_b(src_b),
-        .busy(busy),
-        .done(done),
-        .result(result)
+        .mul_valid(mul_valid), .mul_result(mul_result),
+        .div_busy(busy), .div_done(done), .div_result(result)
     );
 
     // 参考模型：按 RISC-V 规范计算期望值。
@@ -91,10 +92,10 @@ module tb_mul_div;
         end
     endfunction
 
-    // 启动一次运算并检查握手、完成脉冲与结果。
+    // 乘法在输入边沿后进入 MEM。除法从同一边沿起独占 32 拍。
     task run_md(input [2:0] op, input [31:0] a, input [31:0] b,
                 input [8*28-1:0] name);
-        reg [31:0] exp;
+        reg [31:0] exp, got;
         integer guard;
         begin
             exp = ref_model(op, a, b);
@@ -104,40 +105,36 @@ module tb_mul_div;
             start = 1'b0;
 
             checks = checks + 1;
-            if (!busy || done) begin
+            if ({mul_valid, busy, done} !== (op[2] ? 3'b010 : 3'b100)) begin
                 errors = errors + 1;
-                $display("  FAIL %0s: start handshake busy=%b done=%b", name, busy, done);
+                $display("  FAIL %0s: start mul_valid=%b busy=%b done=%b", name, mul_valid, busy, done);
             end
 
             guard = 0;
-            while (!done && guard < 80) begin
+            while (op[2] && !done && guard < 80) begin
                 @(posedge clk); #1;
                 guard = guard + 1;
             end
-            if (!done) begin
+            if (op[2]) checks = checks + 1;
+            if (op[2] && (guard != 32 || {mul_valid, busy, done} !== 3'b001)) begin
                 errors = errors + 1;
-                $display("  FAIL %0s: timeout (guard=%0d)", name, guard);
+                $display("  FAIL %0s: division handshake after %0d cycles", name, guard);
             end
 
+            got = op[2] ? result : mul_result;
             checks = checks + 1;
-            if (busy !== 1'b0) begin
-                errors = errors + 1;
-                $display("  FAIL %0s: busy must be 0 in done cycle", name);
-            end
-
-            checks = checks + 1;
-            if (result !== exp) begin
+            if (got !== exp) begin
                 errors = errors + 1;
                 $display("  FAIL %0s: op=%0d a=%08h b=%08h exp=%08h got=%08h",
-                         name, op, a, b, exp, result);
+                         name, op, a, b, exp, got);
             end
 
-            // done 必须只拉高 1 拍。
+            // 没有下一次请求时，两条通路均须回到空闲。
             @(posedge clk); #1;
             checks = checks + 1;
-            if (done) begin
+            if ({mul_valid, busy, done} !== 3'b000) begin
                 errors = errors + 1;
-                $display("  FAIL %0s: done wider than 1 cycle", name);
+                $display("  FAIL %0s: stale valid after completion", name);
             end
         end
     endtask
@@ -153,7 +150,7 @@ module tb_mul_div;
         repeat (3) @(posedge clk);
         @(negedge clk); rst_n = 1'b1;
         #1;
-        if (busy || done) begin
+        if ({mul_valid, busy, done} !== 3'b000) begin
             errors = errors + 1;
             $display("  FAIL reset.idle: busy=%b done=%b", busy, done);
         end
@@ -215,7 +212,29 @@ module tb_mul_div;
             run_md(`MD_REMU,   src_a, src_b, "rand.remu");
         end
 
-        $display("[8] busy 期间忽略新请求");
+        $display("[8] 连续发射四种乘法，结果按拍刷新");
+        for (i = 0; i < 64; i = i + 1) begin
+            @(negedge clk);
+            start = 1; md_op = {1'b0, i[1:0]};
+            src_a = $random(seed); src_b = $random(seed);
+            @(posedge clk); #1;
+            checks = checks + 1;
+            if ({mul_valid, busy, done} !== 3'b100 ||
+                mul_result !== ref_model(md_op, src_a, src_b)) begin
+                errors = errors + 1;
+                $display("  FAIL streamed multiply %0d", i);
+            end
+        end
+        @(negedge clk); start = 0; rst_n = 0;
+        @(posedge clk); #1;
+        checks = checks + 1;
+        if ({mul_valid, busy, done} !== 3'b000) begin
+            errors = errors + 1;
+            $display("  FAIL reset in multiply stream");
+        end
+        @(negedge clk); rst_n = 1;
+
+        $display("[9] busy 期间忽略新请求");
         @(negedge clk);
         start = 1'b1; md_op = `MD_DIV; src_a = 32'd100; src_b = 32'd7;
         @(posedge clk); #1;
@@ -227,7 +246,7 @@ module tb_mul_div;
         start = 1'b0;
         @(posedge clk); #1;
         checks = checks + 1;
-        if (!busy) begin
+        if (!busy || mul_valid) begin
             errors = errors + 1;
             $display("  FAIL busy.ignore: DUT not busy");
         end
@@ -240,7 +259,7 @@ module tb_mul_div;
         end
         @(posedge clk); #1;
 
-        $display("[9] 运算中复位取消");
+        $display("[10] 运算中复位取消");
         @(negedge clk);
         start = 1'b1; md_op = `MD_DIV; src_a = 32'd100; src_b = 32'd7;
         @(posedge clk); #1;
@@ -249,7 +268,7 @@ module tb_mul_div;
         @(negedge clk); rst_n = 1'b0;
         @(posedge clk); #1;
         checks = checks + 1;
-        if (busy || done) begin
+        if ({mul_valid, busy, done} !== 3'b000) begin
             errors = errors + 1;
             $display("  FAIL reset.cancel: busy=%b done=%b", busy, done);
         end

@@ -23,12 +23,12 @@ flowchart LR
     IMEM[同步 IMEM] --> IF[IF: PC/BPU]
     IF --> R1[[IF/ID]] --> ID[ID: Decode/Imm/RegFile]
     ID --> R2[[ID/EX]] --> EX[EX: ALU/M/Branch/CSR]
-    EX --> R3[[EX/MEM]] --> MEM[MEM: LSU/Store]
+    EX --> R3[[EX/MEM]] --> MEM[MEM: LSU/Store/MUL]
     MEM --> R4[[MEM/WB]] --> WB[WB: 写回/退休]
     IF --> IMEM
     EX -->|重定向/预测更新| IF
     WB -->|写回| ID
-    MEM -->|非 Load 前递| EX
+    MEM -->|已就绪结果前递| EX
     WB -->|写回前递| EX
     WB -->|Store 数据前递| MEM
     EX -->|Load 请求| DMEM[同步 DMEM/MMIO]
@@ -46,8 +46,8 @@ flowchart LR
 |---|---|---|
 | **IF** | 同步取指、PC 更新、预测下一 PC | `pc_bpu.v`、IMEM |
 | **ID** | 指令译码、立即数拼接、寄存器读取、冒险检测 | `id_stage.v`、`decoder.v`、`imm_gen.v`、`regfile.v`、`hazard_unit.v` |
-| **EX** | 操作数前递选择、ALU/分支/乘除/CSR 执行、提前发出 Load 请求与对齐检查 | `ex_stage.v`、`forwarding_unit.v`、`alu.v`、`branch_resolve.v`、`mul_div.v`、`lsu_addr_check`、`csr_file.v` |
-| **MEM** | Load 字节对齐与符号扩展、Store 写入与 Store 数据前递 | `mem_stage.v`、`lsu_align.v`、DMEM/MMIO |
+| **EX** | 操作数前递选择、乘法发射、ALU/分支/除法/CSR 执行、提前发出 Load 请求与对齐检查 | `ex_stage.v`、`forwarding_unit.v`、`alu.v`、`branch_resolve.v`、`mul_div.v`、`lsu_addr_check`、`csr_file.v` |
+| **MEM** | 乘法计算、Load 对齐与扩展、Store 写入与数据前递 | `mul_div.v`、`mem_stage.v`、`lsu_align.v`、DMEM/MMIO |
 | **WB** | 写回数据选择、GPR 提交、指令退休与停机状态锁存 | `wb_stage.v`、`stop_control.v`、`regfile.v` |
 
 `pipe_regs.v` 与 `cpu_top.v` 由成员 C 负责顶层连线，详细分工见 [Development.md](Development.md)。
@@ -56,7 +56,7 @@ flowchart LR
 
 ### 3.1 流水线与数据冒险
 
-数据通路提供三类前递：EX/MEM → EX、MEM/WB → EX，以及 MEM/WB → MEM（专用于 Store 写数据）；寄存器堆同时内置 WB 同拍读写旁路。EX/MEM 的非 Load 写回数据（ALU/M 结果、PC+4、CSR 旧值）统一汇聚前递；Load 数据统一在 WB 阶段前递，普通 Load-Use 停顿 1 拍。译码器显式输出 `uses_rs1`/`uses_rs2`，避免 I/U/J 型指令因立即数字段误触发停顿。
+数据通路提供三类前递：EX/MEM → EX、MEM/WB → EX，以及 MEM/WB → MEM（专用于 Store 写数据）；寄存器堆同时内置 WB 同拍读写旁路。EX/MEM 可前递 ALU 结果、商和余数、PC+4 与 CSR 旧值。Load 和乘法在 WB 前递，紧邻的 EX 消费者需等待 1 拍。若只有 Store 写数据依赖，直接使用 WB → MEM 前递。译码器显式输出 `uses_rs1`/`uses_rs2`，避免 I/U/J 型指令因立即数字段误触发停顿。
 
 完整前递是所有交付版本的标配；无前递模式仅作为可选对照实验，若实施需在 `hazard_unit` 中补全 RAW 停顿逻辑。
 
@@ -66,9 +66,20 @@ P0 采用静态不跳转（predict-not-taken）；P1 升级为直接映射 BTB +
 
 EX 阶段将 `branch_resolve` 算出的真实下一 PC 与 IF 携带的预测下一 PC 比对，失配则触发重定向并冲刷年轻指令。`JALR` 按规范清零目标地址 bit 0；由于未实现 C 扩展，所有实际跳转目标仍须 4 字节对齐。
 
-### 3.3 多周期执行（RV32M）
+### 3.3 流水乘法与迭代除法（RV32M）
 
-乘除法单元采用 `start`/`busy`/`done` 握手，启动边沿锁存前递后的操作数。EX 阶段等待结果期间冻结前端（IF/ID/EX），同时放行较老的 MEM/WB 指令继续完成；`done` 拉高当拍解除阻塞，结果进入 EX/MEM。内部延迟周期由模块实现决定，功能需完整覆盖高位乘积、有符号除法溢出（`-2^31 / -1`）与除零等 RISC-V 边界情况。
+四种乘法共用一个 33×33 位有符号乘法器。EX 接受前递后的操作数，按指令选择符号或零扩展。MEM 计算乘积，选择低 32 位或第 63 至 32 位，写入 MEM/WB。乘法沿普通指令的 PC、rd 和写回使能顺序退休，沿用单写端口。乘积不进入 MEM → EX 组合前递通路。
+
+| 周期 | EX | MEM | WB |
+|---|---|---|---|
+| T | `mul x5,x1,x2` | — | — |
+| T+1 | `mul x6,x3,x4` | 计算 x5 | — |
+| T+2 | `add x7,x5,x1` | 计算 x6 | 写 x5，前递到 EX |
+| T+3 | 下一条指令 | x7 | 写 x6 |
+
+当开启前递时，独立乘法启动间隔为 1 拍。若第二条直接读取 x5，就在 T+1 插入一个 EX 气泡。可运行 [tb_mul_pipeline](../tb/core/tb_mul_pipeline.v) 检查独立吞吐、相邻依赖和顺序退休。
+
+`DIV`、`DIVU`、`REM`、`REMU` 仍按恢复余数法每拍迭代一位。启动、32 次迭代和结果交接共占用 EX 34 拍。性能计数中的 `stall_md` 统计这 33 拍等待，乘法相关气泡计入 `stall_raw`。
 
 ### 3.4 存储器与 SoC
 

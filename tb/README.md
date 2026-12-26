@@ -6,19 +6,23 @@
 |---|---|---|
 | [if_stage](if_stage) | [tb_if](if_stage/tb_if.v) | PC 和同步 BRAM 对齐、停顿、重定向、BTB 冲突与 BHT 饱和 |
 | [id_stage](id_stage) | [tb_decoder](id_stage/tb_decoder.v)、[tb_regfile](id_stage/tb_regfile.v) | 译码真值表与非法编码、寄存器堆写入/x0/同拍旁路/同步复位 |
-| [ex_stage](ex_stage) | [tb_alu](ex_stage/tb_alu.v)、[tb_branch_resolve](ex_stage/tb_branch_resolve.v)、[tb_mul_div](ex_stage/tb_mul_div.v) | 运算、分支结算和乘除握手 |
+| [ex_stage](ex_stage) | [tb_alu](ex_stage/tb_alu.v)、[tb_branch_resolve](ex_stage/tb_branch_resolve.v)、[tb_mul_div](ex_stage/tb_mul_div.v) | 运算、分支结算、连续乘法与除法握手 |
 | [mem_stage](mem_stage) | [tb_lsu_align](mem_stage/tb_lsu_align.v) | 对齐、写掩码、读数据扩展 |
 | [wb_stage](wb_stage) | [tb_wb_stage](wb_stage/tb_wb_stage.v) | 写回数据选择、退休与 GPR 写使能门控 |
 | [system](system) | [tb_csr_file](system/tb_csr_file.v) | CSR 读写、异常、计数器 |
-| [core](core) | [tb_pipe_regs](core/tb_pipe_regs.v)、[tb_top](core/tb_top.v) | 段间寄存器和四种整核配置 |
+| [core](core) | [tb_pipe_regs](core/tb_pipe_regs.v)、[tb_top](core/tb_top.v)、[tb_mul_pipeline](core/tb_mul_pipeline.v) | 段间寄存器、四种整核配置及乘法吞吐和前递 |
 | [soc](soc) | [tb_bram](soc/tb_bram.v)、[tb_mmio](soc/tb_mmio.v)、[tb_seg_scan](soc/tb_seg_scan.v)、[tb_soc](soc/tb_soc.v)、[tb_uart](soc/tb_uart.v) | 存储器、外设、UART/FIFO 和板级演示程序 |
 | [control](control) | [tb_hazard_fwd](control/tb_hazard_fwd.v) | 前递源选择、Load-Use 停顿、单端口冲突、flush/stall 优先级 |
 
 各流水级、system、core、soc 目录见上表；全局控制由 `control/tb_hazard_fwd.v` 单独验证。ID、WB 既有独立单元测试，也在 `core/tb_top.v` 中联合验证。
 
+## 乘法流水线
+
+运行 `python scripts/run_sim.py tb_mul_div tb_hazard_fwd tb_mul_pipeline tb_top`。整核测试开启前递、M、CSR 和 BPU=2。以 `debug_wb_valid` 对齐每条退休指令的 PC、写使能、目的寄存器和写回值。100 条连续独立 MUL 的退休间隔必须始终为 1 拍，另 100 条链式 MUL 的相邻退休间隔为 2 拍。紧邻 EX 消费者应相隔 2 拍，只有 Store 写数据相关时相隔 1 拍。测试还覆盖高位乘法、相同目的寄存器、Load、除法、错误路径、x0 和停机排空。
+
 ## 程序级回归
 
-[内核自检和引脚级系统测试](../docs/BoardResults.md)使用 [tests/system](../tests/system)，与 17 个常规测试台分别计数。
+[内核自检和引脚级系统测试](../docs/BoardResults.md)使用 [tests/system](../tests/system)，与 18 个常规测试台分别计数。
 
 [isa_soc.v](../tests/isa/isa_soc.v) 单独放在 tests/isa，避免 Vivado 默认发现流程在没有镜像和预期值时启动它。用 `python3 scripts/run_isa.py` 运行，详细选项见 [Programs.md](../docs/Programs.md)。`tb_soc` 始终运行默认拨码开关程序。整核 `tb_top` 在每次写入时检查 `dmem_addr` 和 `dmem_st_addr` 一致。
 

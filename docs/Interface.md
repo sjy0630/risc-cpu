@@ -93,12 +93,12 @@
 
 ### 2.1 核心事件与优先级
 
-- `ex_md_wait = ex_valid && ex_is_md && !md_done`。
+- `ex_md_wait = ex_valid && ex_is_md && ex_md_op[2] && !div_done`。
 - `ex_stop` 表示 `rst_n && ex_valid && !ex_md_wait && !stop_pending` 且当前 EX 指令触发 `EBREAK` 或硬件故障（非法指令、非对齐访存/跳转、非法 CSR 访问）。检测到 `ex_stop` 后立即冲刷年轻指令并锁存 `stop_pending`、停止取指，停机标记自身继续沿流水线传递至 WB，同拍屏蔽普通分支重定向与 CSR 副作用。
 - `ex_fire = rst_n && ex_valid && !ex_md_wait && !stop_pending && !ex_stop`，表示本拍 EX 指令正常完成且允许产生控制流重定向、Load 读请求或 CSR 更新。**注意**：故障判定信号（`ex_target_misaligned`、`csr_access_err`、`misaligned_err`）只能由 `ex_valid` 门控，严禁依赖 `ex_fire`，以免形成组合环。
 - `ex_ecall_event = ex_fire && ex_is_ecall`，触发异常跳转与 CSR 更新，EX/MEM 插入气泡，输出独立 trap 事件且不计入 `minstret`。
 - `wb_inst_retire = rst_n && wb_valid && (wb_stop_reason == STOP_NONE) && !halt`；写 GPR 还需满足 `wb_reg_write && wb_rd != 5'd0`。停机标记到达 WB 后置位 sticky `halt`，锁存原因与 PC，不计入退休，复位清除。
-- **控制优先级**：复位 > `halt`/`stop_pending` > `ex_stop` > 有效 EX 重定向（分支/`MRET`/`ECALL`） > EX M 等待 > ID 系统串行化 > 结构/数据冒险 > 正常流动。单个寄存器内 `flush` 优先于 `stall`。
+- **控制优先级**：复位 > `halt`/`stop_pending` > `ex_stop` > 有效 EX 重定向（分支/`MRET`/`ECALL`） > EX 除法等待 > ID 系统串行化 > 结构/数据冒险 > 正常流动。单个寄存器内 `flush` 优先于 `stall`。
 
 | 条件（自上而下优先匹配） | PC / IMEM | IF/ID | ID/EX | EX/MEM | MEM/WB |
 |---|---|---|---|---|---|
@@ -107,24 +107,26 @@
 | EX 产生 `ex_stop` | 保持、禁止读 | 清空 | 清空 | 锁存 stop 标记 | 更新 |
 | EX 重定向（分支/`JAL`/`JALR`/`MRET`） | 目标地址发读请求 | 清空 | 清空 | 更新 | 更新 |
 | EX 执行 `ECALL` | 目标地址发读请求 | 清空 | 清空 | 清空 | 更新 |
-| EX M 等待 | 保持、禁止读 | 保持 | 保持 | 清空 | 更新 |
+| EX 除法等待 | 保持、禁止读 | 保持 | 保持 | 清空 | 更新 |
 | ID 系统指令等待较老指令排空 | 保持、禁止读 | 保持 | 清空 | 更新 | 更新 |
 | 系统指令在 EX/MEM/WB | 保持、禁止读 | 保持 | 清空 | 更新 | 更新 |
-| Load-Use / 无前递 RAW / 单端口冲突 | 保持、禁止读 | 保持 | 清空 | 更新 | 更新 |
-| 正常（含 M `done` 且无其他冒险） | 正常取指 | 更新 | 更新 | 更新 | 更新 |
+| Load 或乘法结果相关 / 无前递 RAW / 单端口冲突 | 保持、禁止读 | 保持 | 清空 | 更新 | 更新 |
+| 正常（含除法 `div_done` 且无其他冒险） | 正常取指 | 更新 | 更新 | 更新 | 更新 |
 
 > 说明：表中“更新”指锁存上一级有效字段；`flush_mem` 仅在 EX→MEM 边界插入气泡，不影响较老 MEM 指令本拍正在进行的访存；系统指令在 EX/MEM/WB 的判定需与对应级的 `valid` 相与。
 
 ### 2.2 数据相关与结构冒险
 
-- **常规 Load-Use（`ENABLE_FORWARDING = 1`）**：若 EX 为 Load 且 `ex_rd != 0`，且与 ID 真正读取的 `rs1`/`rs2` 冲突，则停顿 1 拍。**Store 写数据例外**：当 ID 为 Store 且仅 `rs2` 与 EX Load 冲突（`rs1` 地址寄存器不冲突）时，免停顿，下一拍由 MEM/WB → MEM 前递提供写数据（例如 `lw x5, 0(x1); sw x5, 0(x2)` 不停顿，而 `lw x5, 0(x1); sw x2, 0(x5)` 必须停顿 1 拍）。
+- **Load 与乘法结果相关（`ENABLE_FORWARDING = 1`）**：若 EX 为 Load 或乘法，且 `ex_rd != 0`，且与 ID 真正读取的 `rs1`/`rs2` 冲突，则停顿 1 拍。**Store 写数据例外**：当 ID 为 Store 且仅 `rs2` 与 EX 的 Load 或乘法冲突（`rs1` 地址寄存器不冲突）时，免停顿，Store 进入 MEM 时由 MEM/WB → MEM 前递提供写数据（例如 `lw x5, 0(x1); sw x5, 0(x2)` 不停顿，而 `lw x5, 0(x1); sw x2, 0(x5)` 必须停顿 1 拍）。
 - **无前递对照（`ENABLE_FORWARDING = 0`，可选）**：ID 真正读取的任一非零源寄存器与 EX 或 MEM 阶段写 GPR 的 `rd` 匹配即冻结 ID 并插气泡（WB 依赖寄存器堆同拍旁路，无需停顿），此时不启用 Store `rs2` 例外。
 - **单端口结构冒险**：`id_valid && id_mem_read && ex_valid && ex_mem_write` 时在 ID 插 1 拍气泡，确保 Load 与较老 Store 不会在同周期竞争单端口 DMEM。该规则在所有配置下均启用。
-- **前递优先级**：MEM → EX 优先于 WB → EX；`x0` 恒零。检查到最新 MEM 写者匹配但数据未就绪（即 MEM 为 Load）时，严禁回退使用同 `rd` 的较旧 WB 数据。Store 地址（`rs1`）与 Store 写数据（`rs2`）分别前递。
+- **前递优先级**：MEM → EX 优先于 WB → EX；`x0` 恒零。检查到最新 MEM 写者匹配但数据未就绪（MEM 为 Load 或乘法）时，严禁回退使用同 `rd` 的较旧 WB 数据。Store 地址（`rs1`）与 Store 写数据（`rs2`）分别前递。
 
-### 2.3 M 扩展握手
+### 2.3 M 扩展的发射与完成
 
-`start` 在空闲且当前 EX 存在未完成 M 指令时置 `1`，在时钟上升沿锁存前递后的 `src_a`、`src_b` 与 `md_op`；运算期间 `busy = 1`；完成时 `done` 与有效 `result` 同步拉高 1 个完整周期且此周期 `busy = 0`。顶层通过 `ex_md_wait` 在启动当拍即冻结前端，完成周期不重复触发 `start`，结果在完成周期末尾边沿锁存进 EX/MEM。复位取消当前运算。乘法与除法统一走该握手协议，具体内部延迟周期由实现决定。
+乘法每拍可发射一条。EX 在 `ex_fire && ex_is_mul && !flush_mem` 时锁存前递后的操作数及取高位标志。下一拍 `mem_mul_valid` 与 EX/MEM 中的 PC、rd 和写回控制对齐，MEM 计算乘积并在拍末写入 MEM/WB 的 ALU 结果字段。连续乘法可连续保持有效，下一条指令引起的 `flush_mem` 只影响即将进入 MEM 的指令。乘法不会置位 `ex_md_wait`。
+
+除法与取余独占 EX。从启动拍起冻结 IF、ID、EX，随后 `div_busy` 保持 32 拍。`div_done` 有效时解冻，拍末将 `div_result` 锁存进 EX/MEM，合计占用 EX 34 拍。独立除法可在前一条乘法经过 MEM 时启动。同步复位清除乘法有效位并取消除法。
 
 ### 2.4 CSR、异常与停机
 
@@ -233,7 +235,7 @@ ID 中的系统指令（CSR/`ECALL`/`MRET`）需等待 EX、MEM、WB 全部排�
 | `input` | `id_rs2` | 5 | ID 阶段源寄存器 2 |
 | `input` | `id_uses_rs1` | 1 | ID 是否真正读取 `rs1` |
 | `input` | `id_uses_rs2` | 1 | ID 是否真正读取 `rs2` |
-| `input` | `id_mem_write` | 1 | ID 是否为 Store（用于 Load→Store `rs2` 免停顿例外） |
+| `input` | `id_mem_write` | 1 | ID 是否为 Store（用于 Load/MUL→Store `rs2` 免停顿例外） |
 | `input` | `id_mem_read` | 1 | ID 是否为 Load（用于单端口结构冒险） |
 | `input` | `id_is_sys_inst` | 1 | ID 是否为系统指令 |
 | `input` | `ex_valid` | 1 | EX 阶段有效标志 |
@@ -241,6 +243,7 @@ ID 中的系统指令（CSR/`ECALL`/`MRET`）需等待 EX、MEM、WB 全部排�
 | `input` | `ex_reg_write` | 1 | EX 是否写 GPR（无前递对照用） |
 | `input` | `ex_mem_write` | 1 | EX 是否为 Store（单端口结构冒险） |
 | `input` | `ex_mem_read` | 1 | EX 是否为 Load |
+| `input` | `ex_is_mul` | 1 | EX 是否为四种流水乘法之一，与 Load 共用数据冒险检测 |
 | `input` | `ex_is_sys_inst` | 1 | EX 是否为系统指令 |
 | `input` | `ex_is_ecall` | 1 | EX 是否为 `ecall`（触发 `flush_mem`，不锁存进 EX/MEM） |
 | `input` | `mem_valid` | 1 | MEM 阶段有效标志 |
@@ -249,7 +252,7 @@ ID 中的系统指令（CSR/`ECALL`/`MRET`）需等待 EX、MEM、WB 全部排�
 | `input` | `mem_is_sys_inst` | 1 | MEM 是否为系统指令 |
 | `input` | `wb_valid` | 1 | WB 阶段有效标志（系统指令排空用） |
 | `input` | `wb_is_sys_inst` | 1 | WB 是否为系统指令 |
-| `input` | `ex_md_wait` | 1 | EX 乘除法等待（含启动当拍） |
+| `input` | `ex_md_wait` | 1 | EX 除法或取余等待（含启动当拍） |
 | `input` | `ex_redirect_en` | 1 | EX 确认控制流重定向 |
 | `input` | `ex_stop` | 1 | EX 产生停机标记 |
 | `input` | `stop_pending` | 1 | 停机标记正在向 WB 传递或已停机 |
@@ -258,7 +261,7 @@ ID 中的系统指令（CSR/`ECALL`/`MRET`）需等待 EX、MEM、WB 全部排�
 | `output` | `stall_ex` | 1 | 冻结 ID/EX 寄存器 |
 | `output` | `flush_id` | 1 | 清空 IF/ID 寄存器 |
 | `output` | `flush_ex` | 1 | 清空 ID/EX 寄存器 |
-| `output` | `flush_mem` | 1 | 清空 EX/MEM 寄存器（覆盖 `stop_pending`、EX M 等待与 `ecall`） |
+| `output` | `flush_mem` | 1 | 清空 EX/MEM 寄存器（覆盖 `stop_pending`、EX 除法等待与 `ecall`） |
 
 ### 3.6 数据前递控制单元（`forwarding_unit.v`）
 
@@ -275,7 +278,7 @@ ID 中的系统指令（CSR/`ECALL`/`MRET`）需等待 EX、MEM、WB 全部排�
 | `input` | `mem_mem_write` | 1 | MEM 指令为 Store |
 | `input` | `mem_valid` | 1 | EX/MEM 有效标志 |
 | `input` | `mem_reg_write` | 1 | EX/MEM 写寄存器标志 |
-| `input` | `mem_forward_valid` | 1 | MEM 前递数据就绪（Load 在 MEM 恒为 0） |
+| `input` | `mem_forward_valid` | 1 | MEM 前递数据就绪（Load 和乘法在 MEM 恒为 0） |
 | `input` | `mem_rd` | 5 | EX/MEM 目标寄存器 |
 | `input` | `wb_valid` | 1 | MEM/WB 有效标志 |
 | `input` | `wb_reg_write` | 1 | MEM/WB 写寄存器标志 |
@@ -329,19 +332,21 @@ ID 中的系统指令（CSR/`ECALL`/`MRET`）需等待 EX、MEM、WB 全部排�
 
 ### 4.3 M 扩展乘除法器（`mul_div.v`）
 
-> 采用 `start / busy / done` 握手；上升沿接受 `start` 并锁存操作数。顶层通过 `ex_md_wait` 在启动当拍即阻塞前端。
+> 共用发射端口。乘法经 MEM 返回结果，除法经 EX 返回结果。详见第 2.3 节。
 
 | 方向 | 信号名 | 位宽 | 功能描述 |
 | :--- | :--- | :---: | :--- |
 | `input` | `clk` | 1 | 全局时钟 |
 | `input` | `rst_n` | 1 | 同步复位 |
-| `input` | `start` | 1 | `rst_n && ex_valid && ex_is_md && !busy && !done && !stop_pending` |
+| `input` | `start` | 1 | 乘法发射或除法启动，在空闲状态接受请求 |
 | `input` | `md_op` | 3 | 乘除法操作码（`MD_MUL ~ MD_REMU`） |
 | `input` | `src_a` | 32 | 被乘数 / 被除数（前递后） |
 | `input` | `src_b` | 32 | 乘数 / 除数（前递后） |
-| `output` | `busy` | 1 | 运算进行中状态 |
-| `output` | `done` | 1 | 运算完成脉冲（拉高 1 拍，指示 `result` 有效并解除阻塞） |
-| `output` | `result` | 32 | 32 位运算结果（遵循 RISC-V 除零与有符号溢出规范） |
+| `output` | `mul_valid` | 1 | 上拍发射的乘法有效，接到 `mem_mul_valid` |
+| `output` | `mul_result` | 32 | 乘积的高字或低字，接到 `mem_mul_result` |
+| `output` | `div_busy` | 1 | 除法迭代中 |
+| `output` | `div_done` | 1 | 除法结果有效，解除 EX 阻塞 |
+| `output` | `div_result` | 32 | 商或余数，含除零和有符号溢出处理 |
 
 ### 4.4 访存对齐检查与字节对齐单元（`lsu_align.v`）
 
@@ -405,7 +410,7 @@ ID 中的系统指令（CSR/`ECALL`/`MRET`）需等待 EX、MEM、WB 全部排�
 
 ### 5.1 数据汇聚
 
-- `mem_forward_valid = mem_valid && mem_reg_write && !mem_load`，按 `ex_mem_wb_sel` 选择 ALU/M、PC+4 或 CSR 旧值。Load 统一在 WB 阶段前递。停机标记在 EX/MEM 已清除写使能。
+- `mem_forward_valid = mem_valid && mem_reg_write && !mem_load && !mem_mul_valid`，按 `ex_mem_wb_sel` 选择 ALU、商或余数、PC+4 或 CSR 旧值。Load 和乘法统一在 WB 前递。停机标记在 EX/MEM 已清除写使能。
 - `wb_write_data` 按 `mem_wb_wb_sel` 选择 ALU/M、扩展后的 Load、PC+4 或 CSR 旧值，送往寄存器堆、EX 前递 MUX 与 MEM Store 数据前递 MUX。
 - EX 阶段先完成 `rs1`/`rs2` 前递，再进入 ALU `src_a`/`src_b` 选择；Store 原始写数据取前递后的 `rs2`（非 ALU `src_b`）。
 
