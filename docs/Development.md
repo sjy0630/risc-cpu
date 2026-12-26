@@ -45,7 +45,7 @@ M1 仅要求 P0 基础模块通过测试，M 扩展与 CSR 不作为整核启动
 
 **苏姜禹负责 S1–S6 的开发和联调，使用 Codex 辅助实现与验证**，包括硬件扩展、启动固件、下载工具、内核、应用及系统验证。其他成员按原章节更新报告。A 侧重点为两种取指来源、停顿与重定向，B 侧重点为 CSR、陷入与返回，C 侧重点为外设、镜像、联调和上板。报告章节归属不改变本轮开发分工。
 
-| 阶段 | 设计依据 | [板上验证结果](BoardResults.md)（新版帧 CRC32 `83F713EB`） | 更新报告时附上的证据 |
+| 阶段 | 设计依据 | [板上验证结果](BoardResults.md)（课程版帧 CRC32 `83F713EB`） | 更新报告时附上的证据 |
 |---|---|---|---|
 | S1 串口 | [端口、FIFO、MMIO](UartBoot.md) | 仿真、实板通过 | 连续收发、溢出和错误清除波形 |
 | S2 启动 | [镜像布局和握手](UartBoot.md) | 仿真、实板通过 | 坏包拒绝、重传日志、写锁和首条指令 |
@@ -58,7 +58,7 @@ S1–S2 可先用独立微程序，S3–S5 可先预置系统镜像进行仿真�
 
 ## 3. 当前验证进度
 
-**主线中的 TinyOS Live 已完成电脑交叉编译、运行时加载和板端任务验证。** 写报告时，硬件部分可引用[写窗与取指互斥](Interface.md#live-interface)和[资源增量](Timing.md#live-timing)，软件部分可引用[装载、调度与返回值](LiveC.md#protocol)，实验部分可引用[四任务实测与异常恢复](BoardResults.md#live-results)。下文的课程版里程碑沿用原记录。
+**主线中的 TinyOS Live 已完成电脑交叉编译、运行时加载和板端任务验证。** 当前 RV32IM、BPU=2 的硬件配置和测试结果见 [Live v1.2 记录](BoardResults.md#live-v12)，设计见[写窗与取指互斥](Interface.md#live-interface)及[装载、调度与返回值](LiveC.md#protocol)。[早期 Live 资源增量](Timing.md#live-timing)和[当时的四任务实测](BoardResults.md#live-results)均对应旧位流。下文的课程版里程碑沿用原记录。
 
 | 项目 | 已有记录 | 后续工作 |
 |---|---|---|

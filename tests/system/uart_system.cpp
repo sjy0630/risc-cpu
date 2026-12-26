@@ -257,6 +257,9 @@ struct Board {
         cmd("sort 9 3 7 1", "1 3 7 9\r\n");
         cmd("matmul", "19 22\r\n43 50\r\nCycles: ");
         cmd("matmul 1001 9876", "9 8\r\n7 6\r\n");
+        cmd("matmul 2 3 2 1,-2,3,4,5,6 7,8,9,10,11,12", "22 24\r\n139 154\r\n");
+        cmd("time matmul 1 2 1 1,-2 3,4", "\r\n-5\r\nCycles: ");
+        cmd("matmul 1 -2147483648 -1", "\r\n-2147483648\r\n");
         cmd("run prime 300 2", "EINVAL");
         cmd("run prime 1000001", "EINVAL");
 
@@ -346,7 +349,7 @@ struct Board {
         cmd("run blink", "PID 1");
         cmd("appinfo", "No app");
         auto hint = cmd("run app", "EINVAL");
-        check(hint.find("Ctrl+L") != std::string::npos, "missing load hint");
+        check(hint.find("load <path>") != std::string::npos, "missing load hint");
         load_app("sum");
         run_result();
         run_result();  // Run the same image twice without a second transfer.

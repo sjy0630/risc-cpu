@@ -2,7 +2,7 @@
 
 **Live 版的调度变化。** 任务类型 `APP=6`，使用原有 `SPAWN`、`KILL` 和 `TASKINFO` 服务。`run app` 要求存在已校验的镜像并占用一个空闲槽。新任务的 PC 从 `0x4000` 开始，返回地址指向 `task_return`。返回值通过 `a0` 传给 `EXIT`。内核记录 PID 和结果，释放任务，下一次 Shell 读取时通过 `APP_DONE=257` 通知完成。按 PID 主动终止只释放任务。详见[装载与运行](LiveC.md#protocol)。
 
-> 以下主体保留[课程版 722fc71](https://github.com/sjy0630/risc-cpu/tree/722fc718b5426a69dfaee06edc43c91980b0ab5f)的设计与验收记录。
+> 以下主体保留[课程版 722fc71](https://github.com/sjy0630/risc-cpu/tree/722fc718b5426a69dfaee06edc43c91980b0ab5f)的调度设计与验收记录。运行配置和链接布局按当前 Live 版说明。
 
 [系统总览](System.md) · [UART 与镜像下载](UartBoot.md) · [系统验收与性能实验](SystemValidation.md)
 
@@ -10,7 +10,7 @@
 
 ## 1. 运行模型
 
-目标平台为 50 MHz、RV32I + Zicsr、静态顺序取指、开启前递。板级顶层和系统仿真都要显式设置 `ENABLE_CSR=1`，保留 `ENABLE_M=0`。这里的 M 态指机器特权级，独立于乘除法 M 扩展。默认配置关闭 CSR，直接运行下述程序会在第一条 CSR 指令处故障停机。
+TinyOS 使用 50 MHz、RV32IM + Zicsr 和完整前递。[板级串口配置](Interface.md#uart-boot-interface)与系统仿真均启用 `ENABLE_CSR=1`、`ENABLE_M=1` 和 `BPU_MODE=2`。M 态指内核和任务所在的机器特权级，M 扩展提供整数乘除法，两者相互独立。固定镜像默认关闭 CSR 和 M 扩展，无法直接运行该内核。
 
 内核、Shell 和五个后台入口静态链接为同一个程序。四个任务槽分别容纳常驻 Shell 和至多三个后台任务。Shell 用 `run` 创建 blink、sort、rider 或 prime，用 `bench` 创建独占的基准任务。各任务共享地址空间，分别保有寄存器现场和调用栈。所有代码都在 M 态，没有用户态隔离、抢占、时钟中断或嵌套陷入。内核检查的权限属于软件约定，无法阻止任务直接操作 MMIO。
 
@@ -20,7 +20,8 @@
 
 | 字节地址（含端点） | 容量 | 用途 |
 |---|---:|---|
-| `0x0000–0x1FFF` | 8 KiB | IMEM，系统入口、陷阱入口、内核和全部任务代码 |
+| `0x0000–0x3FFF` | 16 KiB | 系统 IMEM，系统入口、陷阱入口、内核和内置任务代码 |
+| `0x4000–0x4FFF` | 4 KiB | 独立 IMEM，在线应用从 `0x4000` 进入 `main` |
 | `0x2000–0x2BFF` | 3 KiB | DMEM，常量、初值、零初始化区、任务控制块、命令行及实验缓冲 |
 | `0x2C00–0x2FFF` | 1 KiB | PID 0，Shell，初始栈顶 `0x3000` |
 | `0x3000–0x33FF` | 1 KiB | PID 1，初始栈顶 `0x3400` |
@@ -28,9 +29,9 @@
 | `0x3800–0x3BFF` | 1 KiB | PID 3，初始栈顶 `0x3C00` |
 | `0x3C00–0x3FFF` | 1 KiB | 启动、调度和空闲轮询共用，初始栈顶 `0x4000` |
 
-[系统链接脚本](../software/link.ld)沿用裸机的分离地址安排。DMEM 物理容量为 16 KiB，本方案只使用高 8 KiB。常量字符串也由 Load 读取，须放在 DMEM。增加链接断言 `__bss_end <= 0x2C00`，保留 `_start == 0` 和代码容量检查。`build_system.py` 生成的 RAM 缓冲从零开始，打包时取 `ram[0x2000:0x4000]`。镜像格式见 [UART](UartBoot.md)。
+[系统链接脚本](../software/link.ld)沿用裸机的分离地址安排。系统数据与栈使用 16 KiB DMEM 的高 8 KiB。低 8 KiB 在启动时供 Boot 使用，交接后其中两段分别保存[在线应用的初始快照和工作数据](LiveC.md#protocol)。常量字符串也由 Load 读取，须放在 DMEM。增加链接断言 `__bss_end <= 0x2C00`，保留 `_start == 0` 和代码容量检查。`build_system.py` 生成的 RAM 缓冲从零开始，打包时取 `ram[0x2000:0x4000]`。镜像格式见 [UART](UartBoot.md)。
 
-[系统构建](Programs.md#system-build)使用 RV32I + Zicsr、ILP32、`-Os -flto`，仅 TinyOS 及其测试镜像启用 `-mrelax -Wl,--relax`，允许近距离调用缩短为 JAL。Boot 和裸机 Rider 保持关闭松弛。系统使用独立的启动和陷阱入口，不依赖标准库或动态内存。
+[系统构建](Programs.md#system-build)使用 RV32IM + Zicsr、ILP32、`-Os -flto`，仅 TinyOS 及其测试镜像启用 `-mrelax -Wl,--relax`，允许近距离调用缩短为 JAL。Boot 和裸机 Rider 保持关闭松弛。系统使用独立的启动和陷阱入口，不依赖标准库或动态内存。
 
 UART 模式下硬件复位进入 `0x10000` 的 Boot ROM。下载成功后 Boot 跳转到地址零，通用寄存器、CSR 和计数器不会自动清零。启动汇编将 `sp` 设为 `0x4000`，清空自身 `.bss`，把四字节对齐的陷阱入口写入 `mtvec`，保持中断关闭。启动 C 函数初始化任务表、设备和 Shell 首帧，返回首帧地址。等该函数正常退栈后，汇编直接进入公共恢复路径。引导状态无需保存成第五个任务，计时实验在进入内核之后另取起点。
 
@@ -66,7 +67,7 @@ C 端可用 `uint32_t slot[32]` 表示帧并断言尺寸为 128 字节。`x0` �
 |---:|---|---|---|
 | 0 | EXIT | 退出码 | 结束当前后台任务，不返回。Shell 禁用 |
 | 1 | PUTC | 字节 0…255 | Shell 发送一个字节，入队后返回 0，满时阻塞 |
-| 2 | GETC | 无 | Shell 取一个字节返回 0…255，有后台结果则返回 256（JOB_DONE），无事件时阻塞 |
+| 2 | GETC | 无 | Shell 取一个字节返回 0…255，有后台素数或在线应用结果时分别返回 256（JOB_DONE）或 257（APP_DONE），无事件时阻塞 |
 | 3 | LED | 0…65535 | 写 LED，返回 0。占用规则见下文 |
 | 4 | SWITCH | 无 | 返回拨码开关低 16 位 |
 | 5 | CYCLE | 无 | 返回 64 位 `mcycle` |
@@ -85,15 +86,16 @@ C 端可用 `uint32_t slot[32]` 表示帧并断言尺寸为 128 字节。`x0` �
 
 错误以负数返回。未授权或试图结束 Shell 返回 `-1 EPERM`，空槽返回 `-2 ESRCH`，参数、PID 越界或非法字段返回 `-3 EINVAL`，资源冲突或重复启动返回 `-4 EBUSY`，无空槽返回 `-5 ENOSPC`，未知调用号返回 `-6 ENOSYS`。这些错误不执行请求的操作，按普通调用返回。GETC 遇到接收错误另返回 `-7 EIO`。计数器返回的所有位均为数据。
 
-`SPAWN` 的类型 0 保留给 Shell。内核通过 `uses[]` 分配资源掩码，LAMPS=1、DIGITS=2、JOB=4。申请掩码与任一在用后台任务的掩码按位与非零时返回 EBUSY。掩码用于互斥，LED、SEG 的写权限另行检查。
+`SPAWN` 的类型 0 保留给 Shell。内核通过 `uses[]` 分配资源掩码，LAMPS=1、DIGITS=2、JOB=4、LIVE_CODE=8。申请掩码与任一在用后台任务的掩码按位与非零时返回 EBUSY。掩码用于互斥，LED、SEG 的写权限另行检查。
 
 | 类型 | 入口 | 启动参数 a1 | 资源掩码 |
 |---|---|---|---|
 | 1 BLINK | blink | 0 | 1，LED |
 | 2 SORT | sort | 0 | 2，数码管 |
-| 3 BENCH | benchmark | 0…3，基准模式 | 7，排除所有其他后台任务 |
+| 3 BENCH | benchmark | 0…3，基准模式 | 15，排除所有其他后台任务 |
 | 4 RIDER | rider | 0 | 3，LED 和数码管 |
 | 5 PRIME | prime | 0…1000000，计数上限 | 4，后台计算及结果区 |
+| 6 APP | `0x4000` | 0 | 8，独立应用区 |
 
 `TASKINFO` 字段 0…4 依次返回 PID、类型、状态编号、RUNS、YIELDS。Shell 按 PID 遍历、跳过空槽，在打印每行前读齐该槽各字段，避免串口阻塞期间该任务退出。计数饱和于 `0x7FFFFFFF`。整张表不构成全局原子快照。
 

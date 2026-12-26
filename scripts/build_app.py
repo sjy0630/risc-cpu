@@ -64,7 +64,7 @@ def build(source, out):
                                   text=True, timeout=15).strip()
     libs = ["-lgcc"] if Path(lib).is_file() else []
     if not libs:
-        print("Warning: missing RV32I/ILP32 libgcc. Integer multiply and divide may "
+        print("Warning: missing RV32IM/ILP32 libgcc. Operations needing runtime helpers may "
               "fail to link. Use a multilib RISC-V GCC via RISCV_GCC.", file=sys.stderr)
     with tempfile.TemporaryDirectory(dir=out.parent) as folder:
         tmp = Path(folder)

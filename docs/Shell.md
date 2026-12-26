@@ -1,8 +1,14 @@
 # TinyOS Live v1.2 串口操作与上板验收
 
-v1.2 的变更见 [CHANGELOG.md](CHANGELOG.md)；下面的操作步骤已按 v1.2 更新。实验记录一节中的实板记录与镜像 CRC/尺寸保持 v1.1 数据（沿用同一份 Basys3 位流；v1.2 重新构建后的数据待重新记录）。
+## 2026-12-26 实测记录（v1.2）
 
-从增强前的 [TinyOS Live 基线 08dc731](https://github.com/sjy0630/risc-cpu/commit/08dc7316d75c9826b5c63d651d04d395becc6fef) 升级时，沿用同一份 Basys3 位流、Boot ROM 和四槽协作式调度。电脑负责键盘编辑、终端显示和编译 C，板上的 [Shell](../software/apps/shell.c) 解析命令、管理任务和输出计算结果。普通串口工具可以用板上命令，增强快捷键和 `top` 等本机功能需要用项目自带终端。
+当前 [RV32IM 位流](Timing.md#timing-v12)已在 Basys3 上运行。启动时核对 `TinyOS Live v1.2` 和 `Basys3  RV32IM+Zicsr  50MHz  5-stage` 两行。RV02 CRC32 为 `6A8C88EF`，`info` 显示系统指令 13,996 B、静态数据 3,008 B。`version` 单独只显示软件版本，不能区分两次 v1.2 构建。
+
+- `load software/live/arithmetic.c` 后执行 `run app`，板端返回 457122。`Ctrl+L` 用于清屏。
+- `mm` 的维度输入 `2 3 2`，A 两行分别为 `1 -2 3` 和 `4 5 6`，B 三行分别为 `7 8`、`9 10`、`11 12`。结果为 `22 24` 和 `139 154`。
+- 可直接输入 `time matmul 1 2 1 1,-2 3,4`，输出为 `-5`。`Cycles` 对通用版包含逐行结果输出，`Time` 还包括输出 `Cycles` 行的开销。[实板复测和周期对照](BoardResults.md#live-v12)记录了四组输入。
+
+电脑负责键盘编辑、终端显示和编译 C，板上的 [Shell](../software/apps/shell.c) 解析命令、管理任务和输出计算结果。普通串口工具可以用板上命令，增强快捷键和 `top` 等本机功能需要用项目自带终端。版本变化见[更新日志](CHANGELOG.md)。
 
 ## 2026-12-23 实测记录（v1.1）
 
@@ -29,14 +35,15 @@ Basys3 沿用原位流。新版 RV02 下载帧 CRC32 为 `2687DF4A`。指令占 
 | 板子当前状态 | 操作 |
 | --- | --- |
 | 已运行新版 TinyOS | 在 PowerShell 执行 `.\uart.cmd COM12`，按回车取得 `tinyos > ` 提示符，输入 `version` 确认版本。 |
-| 仍在运行旧版 TinyOS Live | 在 Ubuntu 或 WSL 执行 `python3 scripts/build_system.py --system-only`。回到旧 Shell 输入 `reboot`，看到 `READY` 后按 `Ctrl+]` 释放串口，按下一行下载。 |
+| 使用未启用 M 扩展的旧位流 | 先按[完整部署](LiveC.md#deploy)构建 Boot、TinyOS 和位流并通过 JTAG 配置。 |
+| 已配置 RV32IM 位流，仅更新系统软件 | 在 Ubuntu 或 WSL 执行 `python3 scripts/build_system.py --system-only`。回到旧 Shell 输入 `reboot`，看到 `READY` 后按 `Ctrl+]` 释放串口，按下一行下载。 |
 | Boot 正在输出 `READY` | 确认已生成新版 `build/system/tinyos.elf`，在 PowerShell 执行 `.\uart.cmd COM12 download`。收到 ACK 后自动接入终端。 |
 
 **`reboot` 会结束当前任务并清除已加载应用。** 如果只想关闭窗口，在 `tinyos >` 输入 `exit` 断开即可（Boot/Rider 状态仍可按 `Ctrl+]`）。用 `.\uart.cmd COM12 check` 可以检查 Python 和 pySerial，这一步不会打开串口。
 
 ## 键盘与本机命令
 
-用英文输入法逐行操作。普通命令每行最多 63 个 ASCII 字符；`load PATH`（电脑端本地处理）和 `matmul N A B`（板端命令）可到 255 字符。粘贴多行时按提示符逐条提交。见到板上提示符后，电脑先在本地编辑，回车时才提交命令。`help keys` 可查快捷键。终端用颜色区分提示符、状态和错误。如需关闭配色，在 PowerShell 启动终端前执行 `$env:NO_COLOR='1'`，光标移动仍然可用。
+用英文输入法逐行操作。普通命令每行最多 63 个 ASCII 字符；`load PATH`（电脑端本地处理）、`matmul` 和 `time matmul` 可到 255 字符。粘贴多行时按提示符逐条提交。见到板上提示符后，电脑先在本地编辑，回车时才提交命令。`help keys` 可查快捷键。终端用颜色区分提示符、状态和错误。如需关闭配色，在 PowerShell 启动终端前执行 `$env:NO_COLOR='1'`，光标移动仍然可用。
 
 > 退格、Tab 补全、方向键与历史都由电脑端终端 `scripts/shell_terminal.py` 实现，需用 `.\uart.cmd COMx`（或 `download.py --attach`）连接。普通串口助手直接连板子时，板端 Shell 只做最基础的字符输入：Tab 当空白、方向键会被判为非法字符，退格回显依赖该工具对 `\b` 的解释（显示成 `^H` 就是工具没有处理退格）。
 

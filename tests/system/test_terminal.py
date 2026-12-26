@@ -100,6 +100,11 @@ class EditorTests(unittest.TestCase):
         self.assertEqual(len(e.line), 64)
         self.assertFalse(e.overflow)
         e.reset()
+        e.line = "time matmul ".ljust(254, "1")
+        e.cursor = len(e.line)
+        self.assertIsNone(e.edit("2"))
+        self.assertIn("255 characters", e.edit("3"))
+        e.reset()
         e.line = "help " + "a" * 58          # 63 characters
         e.cursor = len(e.line)
         self.assertIn("63 characters", e.edit("b"))

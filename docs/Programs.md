@@ -88,15 +88,17 @@ python3 scripts/run_isa.py --suite random --sim verilator
 
 ## 5. Boot 与系统程序的构建约定
 
-主线的三种入口见下表。编写或替换外部 C 程序请直接使用[在线加载流程](LiveC.md#deploy)。
+[当前系统构建](../scripts/build_system.py)和[独立 Rider](../scripts/build_rider.py)共用 `-march=rv32im_zicsr -mabi=ilp32`。在线应用使用 RV32IM。三个入口都可生成 32 位整数乘除指令，均禁用压缩指令。固定镜像的 `build_program.py` 默认仍为 RV32I。
+
+**从旧版升级**要先构建 Boot 和 TinyOS，使用 `build_uart.tcl` 重建位流，再通过 JTAG 配置 FPGA。旧的 `ENABLE_M=0` 位流执行到 M 扩展指令时会停机，串口重传无法改变硬件参数。首次部署和应用替换见[在线加载流程](LiveC.md#deploy)。
 
 | 触发时机 | 对象与生成方法 | 串口协议 |
 | --- | --- | --- |
 | 首次启动或复位后 | `python3 scripts/build_system.py` 生成 Boot 和 TinyOS Live。当前系统指令 RAM 4096 字，数据 RAM 4096 字。 | Boot 收 RV02，16 KiB 指令加 8 KiB 数据，含首尾字段共 24,592 B。 |
-| 在 TinyOS 内换应用 | `python3 scripts/build_app.py software/live/sum.c --out build/sum.app`。采用 `-march=rv32i -mabi=ilp32`，`ENTRY(main)`，入口 PC `0x4000`。 | Shell 收 AP01，含指令和初始数据。`run app` 启动执行，保留 OS。 |
+| 在 TinyOS 内换应用 | `python3 scripts/build_app.py software/live/sum.c --out build/sum.app`。采用 `-march=rv32im -mabi=ilp32`，`ENTRY(main)`，入口 PC `0x4000`。 | Shell 收 AP01，含指令和初始数据。`run app` 启动执行，保留 OS。 |
 | 切换为独立裸机镜像 | `python3 scripts/build_rider.py`。在 Shell 执行 `reboot` 后下载。 | Boot 收 RV01，共 16,400 B，原任务结束。 |
 
-### 课程版构建记录
+### 课程版构建记录（历史 RV32I 配置）
 
 下表及其后面的 8 KiB 指令上限、`83F713EB` 镜像和构建参数对应[课程版源码](https://github.com/sjy0630/risc-cpu/tree/722fc718b5426a69dfaee06edc43c91980b0ab5f)。
 
@@ -110,7 +112,7 @@ Boot 驻留在位流中。主机每次下载一份完整镜像。TinyOS 将内�
 
 1. 三个目标共用 `-march=rv32i_zicsr -mabi=ilp32 -Os -flto -ffreestanding -msmall-data-limit=0 -nostdlib -nostartfiles` 等选项。仅 TinyOS 及内核测试使用 `-mrelax -Wl,--relax`，把可缩短的 AUIPC/JALR 调用替换为 JAL。Boot 与裸机 Rider 继续使用 `-mno-relax -Wl,--no-relax`。Boot 与系统分别输出链接映射与反汇编。
 2. 各链接脚本用 `ENTRY(_start)` 指定入口，按 4 字节对齐指令和清零区。只读数据放在各自的 DMEM。栈不生成可分配 ELF 段。检查所有可分配段，拒绝地址重叠、越界和意外的孤立段。
-3. 检查未定义符号、反汇编和 `.su` 栈使用报告。禁止生成依赖 M 扩展或压缩扩展的指令。检查变量乘除、结构体复制和格式化是否引入未链接的运行库函数。沿最深调用路径累加栈占用，并核对[陷阱帧与哨兵预算](Kernel.md)。
+3. 检查未定义符号、反汇编和 `.su` 栈使用报告。该版本禁止生成依赖 M 扩展或压缩扩展的指令。检查变量乘除、结构体复制和格式化是否引入未链接的运行库函数。沿最深调用路径累加栈占用，并核对[陷阱帧与哨兵预算](Kernel.md)。
 4. Boot 专用导出器把取指地址减 `0x10000` 后写 ROM 文件，常量按字节地址写入 DMEM。系统目标沿用裸机 ELF32 小端和双镜像约定，独立检查段名、属性、尺寸及指令编码，另加 `0x2C00` 的严格数据上界。只下载 `rom + ram[0x2000:0x4000]`，保留 Boot 的常量和栈。载荷格式和测试向量见[下载协议](UartBoot.md)。
 
 [构建](../scripts/build_system.py)与[下载](../scripts/download.py)入口如下。目标环境沿用第 1 节交叉工具链。下载端另需 Python 和 pySerial，串口名按实机替换。首次使用时先构建两套产物，按[系统工程配置](Workflow.md#system-project)生成并烧录位流，再运行下载命令。

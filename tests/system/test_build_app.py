@@ -84,8 +84,7 @@ class CompilerTests(unittest.TestCase):
                     self.assertIn(struct.pack("<I", 0x73), packet[16:])  # ECALL
 
     def test_multiply_divide_uses_m(self):
-        src = self.folder / "arithmetic.c"
-        src.write_text("volatile int x=12, y=3; int main(void){return x*y+x/y;}")
+        src = ROOT / "software/live/arithmetic.c"
         build_app.build(src, self.out)
         elf = self.out.with_suffix(".elf")
         objdump = subprocess.check_output(
@@ -94,6 +93,7 @@ class CompilerTests(unittest.TestCase):
             [objdump, "-d", str(elf)], text=True)
         self.assertRegex(disassembly, r"\bmul\b")
         self.assertRegex(disassembly, r"\bdiv\b")
+        self.assertRegex(disassembly, r"\brem\b")
         raw = elf.read_bytes()
         self.assertNotIn(b"__mulsi3", raw)
         self.assertNotIn(b"__divsi3", raw)

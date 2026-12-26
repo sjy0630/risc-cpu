@@ -87,7 +87,7 @@
 | `ENABLE_CSR` | `0` / `1`（默认 `0`） | 为 `0` 时 CSR/`ECALL`/`MRET` 判为非法指令；`EBREAK` 始终保留 |
 | `RESET_PC` | 32 位（默认 `32'h0000_0000`） | `pc_bpu` 复位地址，须与 SoC 镜像基址一致 |
 
-以上参数均为编译/综合期常量，非运行时输入端口；译码器与顶层共享同一组参数。
+上表列出 RTL 参数的默认值。板级顶层在综合时覆盖这些参数，见[串口配置](#uart-boot-interface)。
 
 ## 2. 流水线控制、握手与副作用
 
@@ -574,7 +574,14 @@ Load                EX(req)     MEM(data)   WB          -
 
 ### 6.4 UART 与 Boot 接口增量
 
-在 `basys3_top` 和 `soc_top` 之间传递 `uart_rx`（输入）、`uart_tx`（输出）及 `ENABLE_UART_BOOT`（默认 0）。串口配置从板级显式设置 `RESET_PC=32'h0001_0000`、`CLK_HZ=50_000_000`、`ENABLE_CSR=1`、`ENABLE_M=0`、`BPU_MODE=0`、`ENABLE_FORWARDING=1`。`cpu_top` 不增加串口或中断端口。固定镜像模式继续使用原地址、复位入口与装载方法，串口引脚仍有 XDC 约束，固定模式忽略 RX，TX 保持高电平。
+[basys3_top](../fpga/basys3_top.v) 将 `uart_rx`、`uart_tx` 和 `ENABLE_UART_BOOT` 接到 `soc_top`。两个 50 MHz 配置都开启完整前递，`cpu_top` 不增加串口或中断端口。
+
+| 板级配置 | `ENABLE_UART_BOOT` | `RESET_PC` | `ENABLE_CSR` | `ENABLE_M` | `BPU_MODE` |
+|---|---:|---|---:|---:|---:|
+| 固定镜像 | 0 | `32'h0000_0000` | 0 | 0 | 0 |
+| 定义 `UART_BOOT` | 1 | `32'h0001_0000` | 1 | 1 | 2 |
+
+`ENABLE_M` 和 `BPU_MODE` 由 `UART_BOOT` 宏决定。仅手动覆盖 `ENABLE_UART_BOOT` 参数不能打开这两项。固定模式保留串口引脚的 XDC 约束，忽略 RX，TX 保持高电平。
 
 | 边界 | 生产者与消费者 | 每拍约定 |
 |---|---|---|

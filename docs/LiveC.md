@@ -1,10 +1,10 @@
 # TinyOS Live 在线加载 C 程序
 
-2026-12-23，Basys3，XC7A35T，CPU 50 MHz，UART 115200 8N1。
+TinyOS Live v1.2，Basys3，XC7A35T，CPU 50 MHz，UART 115200 8N1。
 
-用电脑编辑 C 源文件并交叉编译。自研 CPU 在 TinyOS 下执行原生 RV32I 指令。程序返回时，Shell 打印带 PID 的有符号十进制结果。每次更换应用都可保留操作系统和其他后台任务。
+用电脑编辑 C 源文件并交叉编译。自研 CPU 在 TinyOS 下执行原生 RV32IM 指令。程序返回时，Shell 打印带 PID 的有符号十进制结果。每次更换应用都可保留操作系统和其他后台任务。
 
-首次上板先按[源码和环境准备](#deploy)操作。报告可引用[架构与实验结论](BoardResults.md#live-results)、[时序及资源对照](Timing.md#live-timing)和[实板日志](evidence/live-board.txt)。内置任务和在线应用共用同一个协作式调度器。
+首次上板先按[源码和环境准备](#deploy)操作。当前配置与实测见 [v1.2 上板记录](BoardResults.md#live-v12)。[早期 Live 记录](#results)对应关闭 M 扩展的旧位流。内置任务和在线应用共用同一个协作式调度器。
 
 ## 两分钟演示
 
@@ -15,6 +15,15 @@
 5. 用同一操作加载 `software/live/wait.c` 并执行 `run app`。输入两次 `ps`，检查四个任务和 `app` 的 `YIELDS`。这时 `load` 和第二次 `run app` 均返回 `EBUSY`。用 `kill 3` 停止它，编号按 `ps` 为准。`blink` 和 `sort` 继续运行。
 
 上传由[电脑端终端](../scripts/download.py)处理。它会先在本机完成编译和检查，随后发出 `load`，收到板端 `APP READY` 才发送二进制。增强终端把空提示符下输入的 `load 路径`（支持 Tab 补全本地路径）当作本机上传动作；`Ctrl+L` 现在用于清屏。使用原始串口工具时，若手动发出 `load` 后不发包，超时会得到 `EIO`，旧应用会失效。不要在 `READY` 引导提示符下使用热加载。输入半行时请先结束该行。
+
+### 验证硬件乘除法
+
+在空闲的 `tinyos >` 提示符下输入 `load software/live/arithmetic.c`。收到 `APP OK` 后输入 `run app`，预期回显 `[PID n] app = 457122`，其中 `n` 为分配的任务号。[示例源码](../software/live/arithmetic.c)从 `volatile` 变量读取 12345 和 37，避免编译器直接折叠常量。乘积 456765、整数商 333 和余数 24 相加得到 457122。可在电脑上核对 `mul`、`div` 和 `rem` 指令，反汇编工具的前缀按本机工具链调整。
+
+```sh
+python3 scripts/build_app.py software/live/arithmetic.c --out build/arithmetic.app
+riscv64-unknown-elf-objdump -d build/arithmetic.elf
+```
 
 ## 写自己的程序
 
@@ -37,7 +46,7 @@ int main(void)
 
 可用 `req(BUTTON, 0)` 读按键，`req(CYCLE, 0)` 读周期计数低 32 位，`req(SLEEP_MS, 50)` 休眠 50 ms。完整调用号和封装见 [abi.h](../software/include/abi.h) 和 [apps.h](../software/include/apps.h)。自定义 app 的串口结果由 Shell 统一打印。`GETC`、`PUTC`、进程管理、重启及直接通过服务写 LED 或数码管均不向 app 开放。
 
-这是裸机工具链的 freestanding C 环境，支持函数、数组、全局变量等，工具链提供 RV32I/ILP32 的 libgcc 时可使用软件整数乘除。没有通用 libc、文件系统或进程地址隔离。不要依赖 `printf`、`malloc`、操作系统文件 API 或未实现的指令。只运行自己信任的代码。所有任务处于 M 态，错误指针可以破坏系统，长循环要定期 `yield()` 或休眠。一个从不返回也不让出的任务会阻塞整个系统，包括 `kill`。此时可按 BTNC 重新下载系统。
+[在线应用编译器入口](../scripts/build_app.py)使用 `-march=rv32im -mabi=ilp32`。32 位整数乘除和取余可直接使用硬件指令。这里的 freestanding C 环境支持函数、数组和全局变量。没有通用 libc、文件系统或进程地址隔离。不要依赖 `printf`、`malloc`、操作系统文件 API 或未实现的指令。只运行自己信任的代码。所有任务处于 M 态，错误指针可以破坏系统，长循环要定期 `yield()` 或休眠。一个从不返回也不让出的任务会阻塞整个系统，包括 `kill`。此时可按 BTNC 重新下载系统。
 
 | 可用资源 | 约束 |
 | --- | --- |
@@ -70,11 +79,11 @@ git switch main
 git pull --ff-only origin main
 ```
 
-若本地有未提交的改动，先保存再切换。遇到分叉时检查本地提交，避免覆盖本地工作。旧位流没有独立的程序区，请用当前主线源码重建。仓库不含生成的位流、ELF 或工具链。
+若本地有未提交的改动，先保存再切换。遇到分叉时检查本地提交，避免覆盖本地工作。课程版位流缺少独立应用区，早期 Live 位流虽支持 AP01，但关闭了 M 扩展。旧硬件执行到 `MUL` 等指令时会停机。从这些版本升级时，需重新构建 Boot 和位流，按第 3 步通过 JTAG 配置 FPGA。仓库不含生成的位流、ELF 或工具链。
 
 ### 2. 编译固件与应用
 
-实测采用 Ubuntu 24.04、RISC-V GCC 13.2.0。Windows 用户可把仓库放在 Windows 磁盘，用默认的 WSL 发行版进入同一个目录运行下列命令。若已有发行版安装的交叉工具链，无需重复安装。最后一行仅用于单独生成示例包，使用快捷键时会自动调用编译器。
+实测采用 Ubuntu 24.04、RISC-V GCC 13.2.0。Windows 用户可把仓库放在 Windows 磁盘，用默认的 WSL 发行版进入同一个目录运行下列命令。若已有发行版安装的交叉工具链，无需重复安装。最后一行仅用于单独生成示例包，输入 `load 路径` 上传 C 文件时会自动调用编译器。
 
 ```sh
 sudo apt-get update
@@ -83,7 +92,7 @@ python3 scripts/build_system.py
 python3 scripts/build_app.py software/live/sum.c --out build/sum.app
 ```
 
-确认生成 `build/boot/boot_rom.hex`、`build/boot/boot_dmem.hex` 和 `build/system/tinyos.elf`。[增强版 Shell](Shell.md) 实测系统指令段为 12,540 B，原 Live 版为 8,856 B，均使用 RV02。板子已配置 Live 位流时，直接更新系统软件即可。若看到 7,684 B 或启动时仅支持 RV01，请核对分支与构建目录。
+确认生成 `build/boot/boot_rom.hex`、`build/boot/boot_dmem.hex` 和 `build/system/tinyos.elf`。当前 TinyOS 使用 RV02。仅在板上已配置相匹配的 RV32IM 串口位流、且 Boot 和 RTL 没有变化时，才可跳过第 3 步。
 
 ### 3. 配置 FPGA
 
@@ -96,7 +105,7 @@ vivado -mode batch -source fpga/scripts/program_uart.tcl
 
 ### 4. 下载系统并接入 Shell
 
-Windows 直接用 PowerShell 访问串口，按设备管理器中的实际编号更换 `COM12`。`check` 只检查 Python 和 pySerial。下载器等待 Boot 输出 `READY`，发送 RV02，收到 ACK 后进入终端。查看 `TinyOS Live` 横幅及 `tinyos >` 提示符。
+Windows 直接用 PowerShell 访问串口，按设备管理器中的实际编号更换 `COM12`。`check` 只检查 Python 和 pySerial。下载器等待 Boot 输出 `READY`，发送 RV02，收到 ACK 后进入终端。查看 `TinyOS Live v1.2`、`RV32IM+Zicsr` 横幅及 `tinyos >` 提示符。
 
 ```powershell
 py -3 -m pip install --target .\build\host pyserial==3.5

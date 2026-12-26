@@ -1,0 +1,65 @@
+Basys3, Vivado 2019.1, 2026-12-26 / UART_BOOT, RTL dd357dc, 50 MHz
+basys3_top.bit SHA-256 ae888e6cc7f0f9dd2d1595d60d129b13cf88f2fd6d4b858ad0da2d94d9d50723
+boot_rom.hex SHA-256 a43988158ad624d964444d5af2d4b90e48f08d5db8987c3638d3cd1ce43920ba
+boot_dmem.hex SHA-256 1cd8a639d575320c83682e36a2b0f297bab9ff0790090bcdce8e612cb5aad799
+tinyos.elf SHA-256 b2096e5211e3a900802e14f288cb3005ace6fa15346bd243e8b25d79dc465853
+
+[Synthesis parameters, first SoC instance]
+Parameter ENABLE_UART_BOOT bound to: 1 - type: integer
+Parameter ENABLE_FORWARDING bound to: 1 - type: integer
+Parameter BPU_MODE bound to: 2 - type: integer
+Parameter ENABLE_M bound to: 1 - type: integer
+Parameter ENABLE_CSR bound to: 1 - type: integer
+
+[reports/timing.rpt]
+WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)      THS(ns)  THS Failing Endpoints  THS Total Endpoints     WPWS(ns)     TPWS(ns)  TPWS Failing Endpoints  TPWS Total Endpoints
+0.897        0.000                      0                18922        0.011        0.000                      0                18922        3.000        0.000                       0                  6337
+Slack (MET) :             0.897ns  (required time - arrival time)
+Source:                 u_soc/u_cpu/u_mem/u_mem_wb/mem_wb_rd_reg[4]/C
+Destination:            u_soc/g_boot.u_rom/rdata_reg/ENARDEN
+Data Path Delay:        18.596ns  (logic 4.752ns (25.554%)  route 13.844ns (74.446%))
+Slack (MET) :             0.011ns  (arrival time - required time)
+Source:                 u_soc/u_cpu/u_if_id/if_id_pred_next_pc_reg[31]/C
+Destination:            u_soc/u_cpu/u_id/u_id_ex/id_ex_pred_next_pc_reg[31]/D
+Data Path Delay:        0.284ns  (logic 0.128ns (44.993%)  route 0.156ns (55.007%))
+
+[reports/resources.rpt]
+| Slice LUTs                 | 5290 |     0 |     20800 | 25.43 |
+| Slice Registers            | 6280 |     0 |     41600 | 15.10 |
+| Block RAM Tile    |   10 |     0 |        50 | 20.00 |
+| DSPs           |    8 |     0 |        90 |  8.89 |
+
+[reports/checks.rpt]
+There are 0 register/latch pins with no clock.
+There are 0 pins that are not constrained for maximum delay.
+There are 22 input ports with no input delay specified. (HIGH)
+There are 28 ports with no output delay specified. (HIGH)
+
+[reports/drc.rpt]
+Violations found: 18
+| DPIP-1 | Warning  | Input pipelining       | 2          |
+| DPOP-1 | Warning  | PREG Output pipelining | 8          |
+| DPOP-2 | Warning  | MREG Output pipelining | 8          |
+
+[JTAG]
+PROGRAMMED xc7a35t_0 DONE=1
+
+[Boot disassembly]
+10190:	037b07b3          	mul	a5,s6,s7
+
+[TinyOS disassembly / current RV02 6A8C88EF]
+684:	03250733          	mul	a4,a0,s2
+998:	030507b3          	mul	a5,a0,a6
+00000e40 <matrix>:
+f00:	02a787b3          	mul	a5,a5,a0
+f0c:	02c686b3          	mul	a3,a3,a2
+1004:	02650533          	mul	a0,a0,t1
+00001cf0 <matrix_rect>:
+1d94:	02c58933          	mul	s2,a1,a2
+1da8:	02b505b3          	mul	a1,a0,a1
+1e1c:	02a787b3          	mul	a5,a5,a0
+
+[arithmetic.c / AP01 A6F21FFC, decoded from the .text bytes at 0x4000]
+4010: 02e7c6b3  div
+4014: 02e78533  mul
+4018: 02e7e7b3  rem

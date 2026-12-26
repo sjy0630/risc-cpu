@@ -84,7 +84,7 @@ static u64 clock_ticks(void)
     return ((u64)hi << 32) | lo;
 }
 
-/* RV32I long division. The largest divisor here is 50,000,000.
+/* 64-bit long division on a 32-bit core. The largest divisor here is 50,000,000.
  * Even after a left shift the partial remainder fits in 32 bits. */
 static u64 divide(u64 n, unsigned divisor)
 {
@@ -384,7 +384,7 @@ static int bench(unsigned mode)
     return 1;
 }
 
-/* Two row-major 2x2 matrices of decimal digits. Shift and add on RV32I. */
+/* Two row-major 2x2 matrices of decimal digits. Keep UART output outside this timing window. */
 static int matrix(const char *a, const char *b)
 {
     for (unsigned i = 0; i < 4; ++i)
@@ -396,8 +396,8 @@ static int matrix(const char *a, const char *b)
         unsigned sum = 0;
         for (unsigned k = 0; k < 2; ++k) {
             unsigned x = a[(i & 2)+k] - '0';
-            for (unsigned y = b[2*k+(i & 1)]-'0'; y; y >>= 1, x <<= 1)
-                if (y & 1) sum += x;
+            unsigned y = b[2*k+(i & 1)] - '0';
+            sum += x * y;
         }
         out[i] = sum;
     }
@@ -459,8 +459,8 @@ static int mat_arg(const char *s, unsigned need, unsigned *is_list)
     return 0;
 }
 
-/* Signed decimal value of token idx in a validated comma list. */
-static int mat_list_get(const char *s, unsigned idx)
+/* Return the low 32 bits, including for -2147483648. */
+static unsigned mat_list_get(const char *s, unsigned idx)
 {
     for (;;) {
         int neg = 0;
@@ -470,34 +470,10 @@ static int mat_list_get(const char *s, unsigned idx)
             v = (v << 3) + (v << 1) + (unsigned)(*s - '0');
             ++s;
         }
-        if (!idx) {
-            int r = (int)v;
-            return neg ? -r : r;
-        }
+        if (!idx) return neg ? 0u - v : v;
         --idx;
         ++s; /* comma */
     }
-}
-
-/* RV32I has no multiply instruction; keep the Shell free of libgcc helpers. */
-static unsigned mul32(unsigned a, unsigned b)
-{
-    unsigned r = 0;
-    volatile unsigned bits = b;   /* keep GCC from turning this into __mulsi3 */
-    while (bits) {
-        if (bits & 1) r += a;
-        a <<= 1;
-        bits >>= 1;
-    }
-    return r;
-}
-
-/* rows*cols without emitting __mulsi3 (GCC would fold a plain add loop). */
-static unsigned mat_elements(unsigned rows, unsigned cols)
-{
-    volatile unsigned total = 0;
-    for (unsigned t = 0; t < rows; ++t) total += cols;
-    return total;
 }
 
 /* A is M x K and B is K x N, both row-major. */
@@ -505,26 +481,28 @@ static int matrix_rect(unsigned m, unsigned k, unsigned n,
                        const char *a, const char *b)
 {
     if (m < 1 || k < 1 || n < 1 || m > 32 || k > 32 || n > 32) return EINVAL;
-    unsigned need_a = mat_elements(m, k);
-    unsigned need_b = mat_elements(k, n);
+    unsigned need_a = m * k;
+    unsigned need_b = k * n;
     unsigned list_a = 0, list_b = 0;
     if (!mat_arg(a, need_a, &list_a) || !mat_arg(b, need_b, &list_b)) return EINVAL;
     unsigned start = req(CYCLE, 0);
     unsigned arow = 0;
     for (unsigned i = 0; i < m; ++i) {
         for (unsigned j = 0; j < n; ++j) {
-            int sum = 0;
+            /* MUL keeps the low word. Unsigned addition wraps modulo 2^32. */
+            unsigned sum = 0;
             unsigned ak = arow, bk = j;
             for (unsigned t = 0; t < k; ++t, ++ak, bk += n) {
-                int x = list_a ? mat_list_get(a, ak) : a[ak] - '0';
-                int y = list_b ? mat_list_get(b, bk) : b[bk] - '0';
-                sum += (int)mul32((unsigned)x, (unsigned)y);
+                unsigned x = list_a ? mat_list_get(a, ak) : (unsigned)(a[ak] - '0');
+                unsigned y = list_b ? mat_list_get(b, bk) : (unsigned)(b[bk] - '0');
+                sum += x * y;
             }
             if (j) put(' ');
-            if (sum < 0) {
+            if (sum >> 31) {
                 put('-');
-                number(0u - (unsigned)sum);
-            } else number((unsigned)sum);
+                sum = 0u - sum;
+            }
+            number(sum);
         }
         newline();
         arow += k;
@@ -699,12 +677,12 @@ static void explain(int rc, unsigned argc, char **argv)
 
 static void command(char *p, int *after_cr)
 {
-    char *args[6], **argv = args;
+    char *args[7], **argv = args; /* time matmul M K N A B */
     unsigned argc = 0;
     for (;;) {
         while (*p == ' ' || *p == '\t') ++p;
         if (!*p) break;
-        if (argc == 6) { explain(EINVAL, argc, argv); return; }
+        if (argc == sizeof(args) / sizeof(args[0])) { explain(EINVAL, argc, argv); return; }
         argv[argc++] = p;
         while (*p && *p != ' ' && *p != '\t') ++p;
         if (*p) *p++ = 0;

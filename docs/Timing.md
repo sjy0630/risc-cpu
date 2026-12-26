@@ -1,6 +1,6 @@
 # Timing — 时序收敛记录与 50 MHz 时钟方案
 
-> 新版独立程序区的实测数据见[第 10 节](#live-timing)。
+> 当前 TinyOS Live v1.2 的 RV32IM 位流见[第 11 节](#timing-v12)。[第 10 节](#live-timing)保留早期 Live 位流数据。
 
 > 本文记录 [eb2abef](https://github.com/sjy0630/risc-cpu/commit/eb2abefdb1b890de7c24fd88a62b261cc15d5b63) 的 100 MHz 实现结果：默认配置达到 WNS **+0.406 ns**。
 > **2026-12-20 更新**　接入双镜像排序程序后，100 MHz 直连 `soc_top` 不收敛（WNS **−3.867 ns**）。改用 50 MHz `basys3_top` 后 WNS 为 **+4.038 ns**，已生成位流，详见[第 8 节](#sort-timing)。串口系统的独立验收见[第 9 节](#system-timing)。
@@ -352,7 +352,7 @@ u_cpu/u_mem/u_mem_wb/mem_wb_rd_reg[3]/C  →  u_imem/rdata_reg_0/ADDRARDADDR[9]
 
 两版均满足 50 MHz 时序并已生成 bitstream；BPU=2 的 LUT 约翻倍、FF 约增至 3.2 倍，
 WNS 余量下降约 2.4 ns。详细统计、方法与完整指令回归（XSim，60 pass / 2 skip）见
-[Performance.md §5.1、§6](Performance.md)。本节与 §8.2 的历史结果（不同镜像）不可直接混用。
+[Performance.md `5.1、`6](Performance.md)。本节与 `8.2 的历史结果（不同镜像）不可直接混用。
 
 > 本节数据对应 2026-12-23 的性能快照（bench_mix）；当前 main 已合并 TinyOS/UART 等提交，
 > 若要把这些数字作为当前版本结论，应在当前 RTL 上重新跑性能基准与实现。
@@ -392,3 +392,15 @@ WNS 余量下降约 2.4 ns。详细统计、方法与完整指令回归（XSim�
 Live 版最差建立路径从 EX/MEM 的 `ex_mem_rd_reg[1]` 到 Boot ROM 的使能端，数据路径延迟 17.829 ns，逻辑 4.142 ns，布线 13.687 ns。建立与保持各检查 6,392 个端点，违例均为 0，布线后 DRC 违规数为 0。新旧最差路径不同，裕量差值不代表程序吞吐率提高。
 
 `check_timing` 报告 0 个缺少时钟的寄存器或锁存器引脚，0 个未约束最大延迟的引脚。另有 22 个输入与 28 个输出没有设置 I/O 延迟。上述结果描述已约束的时序路径，外部接口的功能通过[串口引脚仿真和实板验收](LiveC.md#results)单独验证。
+
+<a id="timing-v12"></a>
+
+## 11. TinyOS Live v1.2 重新布线 · 2026-12-26
+
+Vivado 2019.1，`xc7a35tcpg236-1`，`basys3_top`，`UART_BOOT`。由 `build_uart.tcl` 生成工程、综合、布线及位流，50 MHz，`ENABLE_FORWARDING=1`、`BPU_MODE=2`、`ENABLE_M=1`、`ENABLE_CSR=1`。见[参数与报告摘录](evidence/shell-v12-implementation.txt)及[同一位流的实板结果](BoardResults.md#live-v12)。
+
+| LUT | FF | BRAM | DSP | WNS | WHS | TNS / THS | WPWS |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5,290 | 6,280 | 10 | 8 | +0.897 ns | +0.011 ns | 0 / 0 ns | +3.000 ns |
+
+建立和保持各检查 18,922 个端点，均无违例。最差建立路径从 `mem_wb_rd_reg[4]` 到 Boot ROM 使能端，延迟 18.596 ns。无缺时钟寄存器或未约束内部最大延迟端点。22 个输入、28 个输出未指定 I/O 延迟，外部接口须结合实板测试判断。DRC 无错误，18 条 DSP 流水线警告为 DPIP-1 两条、DPOP-1 和 DPOP-2 各八条。

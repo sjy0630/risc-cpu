@@ -83,7 +83,16 @@ def run(port, frame, demo):
     # Keep the original course image testable via the optional ELF argument.
     modern = load()
     if modern:
-        command(b"version", b"TinyOS Live v1.")
+        version = command(b"version", b"TinyOS Live v1.")
+        if b"Live v1.2" in version:
+            command(b"matmul 2 3 2 1,-2,3,4,5,6 7,8,9,10,11,12",
+                    b"\r\n22 24\r\n139 154\r\nCycles: ")
+            command(b"time matmul 1 2 1 1,-2 3,4", b"\r\n-5\r\nCycles: ")
+            command(b"matmul 1 2 1 1,-2 3,4", b"\r\n-5\r\n")
+            command(b"matmul 1 -2147483648 -1", b"\r\n-2147483648\r\n")
+            command(b"matmul 1 2 1 2147483647,1 1,1", b"\r\n-2147483648\r\n")
+            command(b"matmul 2 3 2 1234 5678", b"EINVAL")
+            command(b"fib 30".ljust(255), b"\r\n832040\r\n")
         command(b"help", b"appinfo")
         require(b"1000000" in command(b"help prime", b"run prime"), "prime limits")
         require(b"matmul" in command(b"matmull", b"EINVAL").split(b"EINVAL", 1)[1],
@@ -105,7 +114,7 @@ def run(port, frame, demo):
     command(b"info", b"LED=0x1234")
     command(b"led 0x10000", b"EINVAL")
     command(b"run blink extra", b"EINVAL")
-    command(b"run blink" + b" " * 55, b"EINVAL")
+    command(b"run blink".ljust(256), b"EINVAL")
     command(b"unknown", b"EINVAL")
     for expr, answer in (
         (b"fib 0", b"0"), (b"fib 30", b"832040"), (b"fib 47", b"2971215073"),
