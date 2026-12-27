@@ -1,5 +1,5 @@
 % !TeX program = xelatex
-% 用 XeLaTeX 编译，交叉引用更新后再编译一次。figures/ 与本文件同级。
+% 用 XeLaTeX 编译，交叉引用更新后再编译一次。
 % macOS 上旧版 ctex 可能找不到 STHeiti，改用 TeX Live 自带的中文字体。
 \IfFileExists{/System/Library/Fonts/Supplemental/Songti.ttc}
   {\PassOptionsToClass{fontset=fandol}{ctexart}}{}
@@ -61,12 +61,11 @@
     \small\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.18}}
 \newcommand{\tabend}{\end{table}}
 \newcommand{\fig}[2]{\caption{#1}\label{#2}}
-\newcommand{\subhead}[1]{\par\medskip\noindent\textbf{#1}\par\nobreak}
 \newcommand{\source}[1]{\par\smallskip{\small\raggedright\noindent #1\par}}
 \newcommand{\id}[1]{\mbox{\ttfamily\small\detokenize{#1}}}
 \newcommand{\waves}[3]{%
     \begin{figure}[H]\centering
-    \includegraphics[width=\linewidth]{figures/wave#1.pdf}
+    \includegraphics[width=\linewidth]{wave#1.pdf}
     \fig{#2}{fig:w#1}
     \end{figure}
     #3\par}
@@ -193,13 +192,13 @@ C & \codebox{riscv\_defines}、\codebox{pipe\_regs}、\codebox{cpu\_top}、\code
 控制状态寄存器 & CSRRW、CSRRS、CSRRC、CSRRWI、CSRRSI、CSRRCI & CSR 开启 \\
 陷入与返回 & ECALL、MRET & CSR 开启 \\\bottomrule
 \end{tabularx}\tabend
-\subhead{部分指令的实现说明}
+\subsubsection{部分指令的实现说明}
 \begin{enumerate}
 \item LUI 和 AUIPC 使用的是 U 型的高 \textbf{20 位}立即数。前者直接写入左移 12 位的结果，后者将该结果与当前指令的 PC 相加。
 \item 数据存储器按序访问，没有写缓冲区。FENCE 在当前实现中顺序通过，不产生额外访存。系统不支持 FENCE.I，也不依赖修改正在执行的指令来更新程序。
 \item EBREAK 用作测试结束标记，最终置位停机信号。ECALL 则保存陷入信息并转到处理程序，可经 MRET 返回。两者的验证条件不同。
 \end{enumerate}
-\subhead{实现边界}
+\subsubsection{实现边界}
 系统只实现教学所需的机器模式功能，不提供中断、用户态、地址转换、缓存、乱序执行，以及 C、A、F、D 等扩展。未启用的扩展编码、非法 CSR 操作和非对齐访问均进入故障停机路径。第 \ref{sec:verify} 章分别列出正常指令与边界行为的验证依据。
 
 \Needspace{0.4\textheight}
@@ -226,7 +225,7 @@ C & \codebox{riscv\_defines}、\codebox{pipe\_regs}、\codebox{cpu\_top}、\code
 \fig{五级流水线主数据通路与关键反馈路径}{fig:cpu}
 \end{figure}
 
-\subhead{加载指令的执行过程}
+\subsubsection{加载指令的执行过程}
 整核测试中的 \id{lw x4,4(x0)} 位于地址 \id{0x14}。前一条存储已将 12 写入地址 4，下一条 \id{add x5,x4,x1} 要立即使用它。这个例子同时体现同步存储和流水线相关性。
 \tabstart{加载指令的逐级处理}
 \begin{tabularx}{\linewidth}{@{}llY@{}}\toprule
@@ -316,7 +315,7 @@ end
 \end{codesample}
 复位或冲刷先清有效位，并用空操作覆盖指令。没有冲刷且没有停顿时才接收新数据，其余情况保持原值。若停顿与冲刷同拍到来，保留错误路径会让它在停顿解除后重新生效，因此冲刷必须优先。
 
-\subhead{四组寄存器的职责}
+\subsubsection{四组寄存器的职责}
 IF/ID 保存取指结果，ID/EX 增加源操作数和译码控制，EX/MEM 保存运算结果、存储数据和停机标记，MEM/WB 则将加载值等写回候选量与目的寄存器对齐。无效槽位不应写寄存器、存储器或 CSR。
 \source{对应测试为 \id{tb_pipe_regs} 和 \id{tb_top}。本章行号对应仓库版本 \id{6ee166d}，节选省略部分注释。}
 
@@ -513,7 +512,7 @@ assign mem_forward_data = (mem_wb_sel == `WB_PC4) ? mem_pc_plus4 :
 \end{lstlisting}
 \end{codesample}
 
-\subhead{连续乘法指令的数据相关}
+\subsubsection{连续乘法指令的数据相关}
 \tabstart{开启前递时，第二条乘法是否读取第一条的结果}
 \begin{tabularx}{\linewidth}{@{}lYYYY@{}}\toprule
 指令 & $T$ & $T+1$ & $T+2$ & $T+3$ \\\midrule
@@ -812,8 +811,8 @@ discard_tail();
 数据 & \id{0x2C00} 至 \id{0x3BFF} & 4 KiB & PID 0 至 3 各占 1 KiB 栈。\\
 数据 & \id{0x3C00} 至 \id{0x3FFF} & 1 KiB & 系统启动、调度与空闲轮询共用栈。\\\bottomrule
 \end{tabularx}\tabend
-\subhead{内核写保护与应用装载}
-系统写窗起于 \id{0x10000000}，Boot 向 \id{0x40000020} 写 1 后将其关闭。应用写窗从 \id{0x10004000} 开始，由 \id{0x40000024} 单独控制。\id{LOAD} 模式只允许整字写入，\id{EXEC} 模式只允许取指。三个程序分区共用该模式位，装载期间内核暂停调度在线任务。
+\subsubsection{内核写保护与应用装载}
+系统写窗起于 \id{0x10000000}，Boot 向 \id{0x40000020} 写 1 后将其关闭。应用写窗从 \id{0x10004000} 开始，由 \id{0x40000024} 单独控制。\id{LOAD} 模式只允许整字写入，\id{EXEC} 模式只允许取指。三个程序分区共用该模式位，装载期间内核暂停调度在线任务。\\
 \begin{codesample}
 \src{应用写入与取指的互斥条件}{rtl/soc/soc_top.v}
 \begin{lstlisting}[firstnumber=83]
@@ -840,12 +839,12 @@ always @(posedge clk) begin
 end
 \end{lstlisting}
 \end{codesample}
-系统数据区的高 8 KiB 中，四个任务栈和一个调度栈共占 5 KiB，留给静态数据的只有 3 KiB。链接时检查 \id{.text} 不超过 16 KiB，并限制 \id{__bss_end} 不高于 \id{0x2C00}，防止静态数据侵入第一个任务栈。
+系统数据区的高 8 KiB 中，四个任务栈和一个调度栈共占 5 KiB，留给静态数据的只有 3 KiB。链接时检查 \id{.text} 不超过 16 KiB，并限制 \id{__bss_end} 不高于 \id{0x2C00}，防止静态数据侵入第一个任务栈。\\
 \source{地址分配与链接断言见 \id{software/link.ld}，写窗控制见 \id{rtl/soc/soc_top.v}。}
 
 \subsection{系统调用与寄存器现场}
 任务把调用号放入 \id{a7}，用 \id{a0}、\id{a1} 传参，执行 ECALL。硬件记录 \id{mcause=11} 和 \codebox{mepc} 并跳往 \codebox{mtvec}。通用寄存器由汇编入口保存。普通结果放在 \id{a0}，64 位计数器的高、低半部分别通过 \id{a1}、\id{a0} 返回。
-\tabstart{按用途划分的 22 个系统调用，括号内为调用号}
+\tabstart{按用途划分的 22 个系统调用}
 \begin{tabularx}{\linewidth}{@{}lY@{}}\toprule
 用途 & 调用及作用 \\\midrule
 生命周期 & EXIT（0）退出，GETPID（8）查询编号，SPAWN（12）创建任务，KILL（13）回收任务，TASKINFO（14）读取任务字段。\\
@@ -854,7 +853,7 @@ end
 板载外设 & LED（3）和 SEG（9）控制显示，SWITCH（4）和 BUTTON（11）读取开关与按键。\\
 设备与事件 & ACQUIRE（16）、RELEASE（17）、OWNER（18）管理设备。WAIT\_EVENT（19）收事件，NOTIFY（20）发消息，WRITE（21）交付字符。\\\bottomrule
 \end{tabularx}\tabend
-\subhead{系统调用与任务切换}
+\subsubsection{系统调用与任务切换}
 \begin{enumerate}
 \item 入口在当前任务栈分配 128 B 帧。偏移 0 留给 PC，偏移 $4n$ 保存寄存器 $x_n$（$1\le n\le31$）。偏移 8 存入陷入前的栈指针。之后将帧地址传给 C 函数，切换到独立的调度栈。
 \end{enumerate}
@@ -886,7 +885,7 @@ restore_frame:
 
 
 \subsection{协作式轮转与程序分区}
-四个任务槽中，PID 0 固定为 Shell，PID 1 至 3 供内置任务和在线程序共用。内核在任务控制块中保存状态、现场、设备和计数。普通调用能立即完成时继续当前任务。让出、阻塞或退出后，从下一个槽开始查找就绪任务。
+四个任务槽中，PID 0 固定为 Shell，PID 1 至 3 供内置任务和在线程序共用。内核在任务控制块中保存状态、现场、设备和计数。普通调用能立即完成时继续当前任务。让出、阻塞或退出后，从下一个槽开始查找就绪任务。\\
 \begin{codesample}
 \src{轮转时跳过暂时不能取指的在线程序}{software/kernel/kernel.c}
 \begin{lstlisting}[language=C,firstnumber=432]
@@ -917,8 +916,8 @@ for (;;) {
 2 & \id{0x4C00} & 1,024 B & \id{0x1600} & \id{0x1E00} & 512 B \\\bottomrule
 \end{tabular*}\tabend
 
-\subhead{判定分区能否写入}
-Shell 用 \id{kept} 的低三位记录手动保留的分区，位 $i$ 对应分区 $i$。下列代码先排除保留区，再遍历任务表，排除正在执行的在线程序。内置任务只占任务槽。若装入后要立即启动，还须检查是否有空闲 PID。
+\subsubsection{判定分区能否写入}
+Shell 用 \id{kept} 的低三位记录手动保留的分区，位 $i$ 对应分区 $i$。下列代码先排除保留区，再遍历任务表，排除正在执行的在线程序。内置任务只占任务槽。若装入后要立即启动，还须检查是否有空闲 PID。\\
 \begin{codesample}
 \src{计算可写分区的位图}{software/apps/shell.c}
 \begin{lstlisting}[language=C,firstnumber=42]
@@ -936,15 +935,15 @@ static unsigned free_banks(int launch)
 }
 \end{lstlisting}
 \end{codesample}
-例如，保留分区 0 和 2 后，若分区 1 空闲且有空闲 PID，\id{slots} 返回 \id{SLOTS 2}。因为 $2=(010)_2$，所以只有分区 1 可写。即使分区 1 空闲，若三个用户任务槽全满，\id{slots} 也返回 0。此时仍可向分区 1 手动装入程序。
+例如，保留分区 0 和 2 后，若分区 1 空闲且有空闲 PID，则\id{slots} 返回 \id{SLOTS 2}。因为 $2=(010)_2$，所以只有分区 1 可写。即使分区 1 空闲，若三个用户任务槽全满，\id{slots} 也返回 0。此时仍可向分区 1 手动装入程序。
 
-\subhead{共享写窗与传输失败}
-三个分区共用一个模式寄存器。Shell 收包期间，调度器暂停所有在线任务，内置任务仍可运行。收齐首个指令字时，装载器才使待覆盖的镜像失效，切换到 \id{LOAD} 并开始写入。此前发生超时，原镜像仍可运行。此后若 CRC 校验失败，已覆盖的镜像必须重传，其他分区的有效镜像可恢复执行。
+\subsubsection{共享写窗与传输失败}
+三个分区共用一个模式寄存器。Shell 收包期间，调度器暂停所有在线任务，内置任务仍可运行。收齐首个指令字时，装载器才使待覆盖的镜像失效，切换到 \id{LOAD} 并开始写入。此前发生超时，原镜像仍可运行。此后若 CRC 校验失败，已覆盖的镜像必须重传，其他分区的有效镜像可恢复执行。\\
 \source{见 \id{software/kernel/registry.c} 和 \id{software/apps/load.c}。}
 
 \Needspace{0.37\textheight}
 \subsection{Shell 与在线 C 程序}
-为便于上板操作，苏姜禹编写了《TinyOS Live v1.5 用户手册》。手册介绍串口连接、任务管理、C 程序开发与装载，并附有命令速查表、快捷键与错误码。各项操作对应的手册页码见本报告附录 D。
+为便于上板操作，我们编写了《TinyOS Live v1.5 用户手册》。手册介绍串口连接、任务管理、C 程序开发与装载，并附有命令速查表、快捷键与错误码。各项操作对应的手册页码见本报告附录 D。
 
 增强终端的 \id{ls -l} 合并主机 \id{software/programs/} 和板端 \id{apps} 的程序列表。\id{PC} 表示主机上有源码，\id{loaded} 表示已装入且空闲，\id{running} 表示正在执行。板端的 \id{appinfo} 列出镜像、分区和保留标记，\id{ps} 列出当前任务。
 
@@ -970,7 +969,7 @@ static unsigned free_banks(int launch)
 \subsubsection{设备互斥与运行边界}
 内核按包头一次检查全部设备需求。例如 \id{swsort} 已占用数码管时，启动 \id{dice} 返回 \id{EBUSY}，也不会占用 LED。任务退出或被终止后归还设备。没有空闲任务槽时返回 \id{ENOSPC}。
 
-所有任务共享机器模式和地址空间，系统调用中的资源检查无法阻止代码直接访问 MMIO。分区用于管理程序放置和生命周期，不提供硬件内存隔离。
+所有任务共享机器模式和地址空间，系统调用中的资源检查无法阻止代码直接访问 MMIO。分区用于管理程序放置和生命周期，不提供硬件内存隔离。\\
 \source{命令解析见 \id{software/apps/shell.c}，主机终端见 \id{scripts/shell_terminal.py}。}
 
 \Needspace{0.58\textheight}
@@ -1013,7 +1012,7 @@ RV01 和 RV02 的校验字放在末尾，覆盖帧头及负载。应用包的 CR
 
 
 \subsection{测试目标与预期值}
-裸机测试程序用两种方式报告结果。有限程序从 \id{main} 返回后执行 EBREAK，测试台检查停止原因、寄存器和指定内存位置。常驻演示程序不断访问外设，通过开关、按键和显示值检查行为，不能用是否停机判断成败。
+裸机测试程序用两种方式报告结果。有限程序从 \id{main} 返回后执行 EBREAK，测试台检查停止原因、寄存器和指定内存位置。常驻演示程序不断访问外设，通过开关、按键和显示值检查行为。
 \tabstart{项目中的定向程序}
 \begin{tabularx}{\linewidth}{@{}lYY@{}}\toprule
 源程序 & 主要用途 & 正确性判据 \\\midrule
@@ -1044,7 +1043,7 @@ PC & 机器码 & 汇编 & 执行效果 \\\midrule
 例如输入 \id{0x1234} 时，预期 LED 显示 \id{1234}，数码管显示十六进制的 \id{0046}。地址 0 的数据写入不会改动地址 0 的 LUI，因为两个端口连接不同的物理存储器。
 
 \subsection{从 C 程序生成双镜像}
-以 \id{tests/c/data.c} 为例，程序检查初始化数据和零初始化区，再执行一次常量查表。为了让优化后的机器码仍保留实际访存，索引和累加器使用 \id{volatile}。
+以 \id{tests/c/data.c} 为例，程序检查初始化数据和零初始化区，再执行一次常量查表。为了让优化后的机器码仍保留实际访存，索引和累加器使用 \id{volatile}。\\
 \begin{codesample}
 \src{测试源程序}{tests/c/data.c}
 \begin{lstlisting}[language=C,firstnumber=2]
@@ -1065,7 +1064,7 @@ int main(void) {
 \begin{enumerate}
 \item \textbf{编译与链接。} \id{build_program.py} 调用裸机 GCC，以 RV32I、ILP32 编译，采用 \id{-O2}、\id{-ffreestanding}、\id{-nostdlib} 和 \id{-mno-relax} 等选项。\id{tests/ld/link.ld} 将入口 \id{_start} 放在地址 0，将数据放在 \id{0x2000} 以上，栈顶为 \id{0x4000}。
 \item \textbf{分离镜像。} 脚本读取小端 ELF32 中需要装入的节，将可执行部分放入 \id{imem.hex}，未用位置补 NOP。常量和已初始化数据放入 \id{dmem.hex}，空余部分补零。两个文件分别有 2048 和 4096 行，每行 8 位十六进制数。
-\item \textbf{装入硬件。} ROM 和 RAM 用 \id{$readmemh} 载入镜像。数据文件从地址 0 起算，地址 \id{0x2000} 位于第 $8192/4+1=2049$ 行。固定镜像上板时，存储器初值随位流配置。按复位键只重启处理器，不会重装已修改的数据。
+\item \textbf{装入硬件。} ROM 和 RAM 用 \id{$readmemh} 载入镜像。数据文件从地址 0 起算，地址 \id{0x2000} 位于第 $8192/4+1=2049$ 行。固定镜像上板时，存储器初值随位流配置。按复位键只重启处理器，不会重装已修改的数据。\\
 \end{enumerate}
 \begin{codesample}
 \src{指令镜像初始化与同步读取}{rtl/soc/rom_sp.v}
@@ -1089,11 +1088,12 @@ end
 python scripts/build_program.py data
 python scripts/run_isa.py --sim xsim --bpu 2 --program-expected 42
 \end{terminal}
+
 表首址为 \id{0x2000}，索引 3 存于 \id{0x2014}。设栈并清空 \id{.bss} 后，查表得 9，两次 Store 均输出 $9+33=42$。XSim 在 \id{0x30} 处执行 EBREAK 停机，耗时 57 拍，退休 39 条指令。上述命令核对 \id{a0=0x2A}，完整回归还检查两个输出寄存器。
 
 \Needspace{0.64\textheight}
 \subsection{用裸机程序区分数据冒险与错误路径写入}
-单独测试 ADD 或 LW，只能说明一条指令在给定输入下得到正确结果。\id{hazards.S} 则让同一个寄存器连续接收两个不同的值，并将后一结果用于写数据和计算地址。最后让一条成立的分支跨过可能破坏结果的 Store。
+单独测试 ADD 或 LW，只能说明一条指令在给定输入下得到正确结果。\id{hazards.S} 则让同一个寄存器连续接收两个不同的值，并将后一结果用于写数据和计算地址。最后让一条成立的分支跨过可能破坏结果的 Store。\\
 \begin{codesample}
 \src{构造新旧写者和分支冲刷的组合用例}{tests/asm/hazards.S}
 \begin{lstlisting}[language={},firstnumber=4]
@@ -1127,23 +1127,24 @@ done:
 第 10 至 13 行 & \id{t2} 是地址基址，必须等加载完成。写入地址 16 的值再读到 \id{t3}，计算得 \id{t4=32}。\\
 第 17 至 22 行 & 两个源都为 16，分支成立。错误路径不能把地址 16 清零。正确路径中 \id{t5=16}，返回 $32+16=48$。\\\bottomrule
 \end{tabularx}\tabend
-XSim 仿真共运行 44 拍，退休 25 条指令，端口冲突占 2 拍，数据相关停顿占 3 拍。终点 \id{a0=0x00000030}，与推导结果一致。若只检查 EBREAK 是否发生，错误分支同样可能正常停机，测试就会漏掉错误。
+XSim 仿真共运行 44 拍，退休 25 条指令，端口冲突占 2 拍，数据相关停顿占 3 拍。终点 \id{a0=0x00000030}，与推导结果一致。若只检查 EBREAK 是否发生，错误分支同样可能正常停机，测试就会漏掉错误。\\
 \source{测试程序为 \id{tests/asm/hazards.S}，上面的代码从第 4 行开始。}
 
 \Needspace{0.43\textheight}
-\subsection{先装入系统，再运行有参数的 C 程序}\label{sec:upload}
+\subsection{运行有参数的 C 程序}\label{sec:upload}
 \subsubsection{从主机交接给 Boot}
 系统程序采用 \codebox{rv32im\_zicsr} 和 ILP32。先生成 Boot 初值和系统镜像，再向已配置串口启动位流的 Basys3 下载系统。以下以 Windows 的 COM12 为例。
 \begin{terminal}
 python scripts/build_system.py
 .\uart.cmd COM12 download
 \end{terminal}
-下载器从 \id{build/system/tinyos.elf} 提取指令和数据，补齐后封装为 24,592 B 的 RV02 帧。12 月 27 日实板所用帧的 CRC32 为 \id{083EEA79}。Boot 校验通过后跳到地址 0，系统启动并显示提示符。输入 \id{version}，回读为 \id{TinyOS Live v1.5}。
+
+下载器从 \id{build/system/tinyos.elf} 提取指令和数据，补齐后封装为 24,592 B 的 RV02 帧。Boot 校验通过后跳到地址 0，系统启动并显示提示符。输入 \id{version}，回读为 \id{TinyOS Live v1.5}。
 
 \subsubsection{从一条命令到分区内的机器码}
 以三个分区均为空时首次执行 \id{fib 30} 为例。增强终端向 Shell 发送 \id{slots fib}，得到 \id{BANKS 7 7 0 0}。四个数依次是可写、空且可写、同名、手动保留的分区位图。主机优先复用同名的可写分区，其次选择空分区，最后才替换其他闲置的自动装载镜像。同类候选按 2、1、0 的顺序尝试，给大程序留出分区 0。
 
-本例选中分区 2，入口为 \id{0x4C00}。若程序超出小分区容量且分区 0 可写，主机改按 \id{0x4000} 链接。编译缓存也按分区区分，以免将机器码放到错误地址。
+本例选中分区 2，入口为 \id{0x4C00}。若程序超出小分区容量且分区 0 可写，主机改按 \id{0x4000} 链接。编译缓存也按分区区分，以免将机器码放到错误地址。\\
 
 \begin{codesample}
 \src{解析下标并输出斐波那契数}{software/programs/fib.c}
@@ -1193,18 +1194,19 @@ sum 10
 sum 100
 unload sum
 \end{terminal}
+
 两次运行分别输出 \id{55} 和 \id{5050}，均返回 0。\id{sum.c} 每累加 64 项调用一次 \id{yield()}。正常退出或 \id{kill} 只结束任务，\id{unload sum} 才释放保留的镜像。
 
-\subhead{整块装载与数据恢复}
+\subsubsection{整块装载与数据恢复}
 停止所有在线任务后，执行 \id{load --full software/programs/state.c}。生成的 AP02 镜像替换原有程序，独占 4 KiB 代码区和 2 KiB 工作区。预编译的 AP01、AP02 包也须使用 \id{--full}，AP03 包只能装到其链接分区。
 
-\id{state.c} 先将初值为 0 的 \id{visits} 加 1，再返回 \id{seed++ + visits}，其中 \id{seed} 初值为 41。若沿用上次的工作区，第二次将得到 $42+2=44$。两次均返回 42，说明初值和零初始化数据都得到了恢复。
+\id{state.c} 先将初值为 0 的 \id{visits} 加 1，再返回 \id{seed++ + visits}，其中 \id{seed} 初值为 41。若沿用上次的工作区，第二次将得到 $42+2=44$。两次均返回 42，说明初值和零初始化数据都得到了恢复。\\
 \source{见 \id{software/programs/app.ld} 和 \id{scripts/build_app.py}。}
 
 \Needspace{0.52\textheight}
 \section{仿真验证与结果分析}\label{sec:verify}
 \subsection{环境与通过条件}
-在版本 \id{6ee166d} 上用 \id{scripts/run_sim.py}，调用 Vivado 2019.1 XSim，重新运行 18 个测试台。脚本逐个展开测试顶层，只有日志出现 \id{TB PASS} 且未报告失败、超时或致命错误才判为通过。表中次数为各测试台报告的检查数，与被测指令种类分别统计。
+用 \id{scripts/run_sim.py}调用 Vivado 2019.1 XSim运行 18 个测试台。脚本逐个展开测试顶层，只有日志出现 \id{TB PASS} 且未报告失败、超时或致命错误才判为通过。表中次数为各测试台报告的检查数，与被测指令种类分别统计。
 
 \subsection{模块与整核测试结果}
 \tabstart{XSim 仿真结果（18 个测试台全部通过）}\label{tab:bench}%
@@ -1230,7 +1232,7 @@ unload sum
 \codebox{tb\_uart} & 收发、FIFO 和启动控制 & 434 拍/位 \\\bottomrule
 \end{tabularx}\tabend
 
-\subhead{整核配置与判据}
+\subsubsection{整核配置与判据}
 \codebox{tb\_top} 同时例化开启前递的静态预测核、无前递静态核、1 位预测核和开启 M、CSR 的 2 位预测核。第一段程序要求普通退休 20 条、Store 3 次、Load 2 次。开启前递时还应精确出现 3 拍 ID 停顿，其中两拍来自单端口冲突，一拍来自加载依赖。
 
 \Needspace{0.62\textheight}
@@ -1239,12 +1241,12 @@ unload sum
 以下各图取自 \id{tb_top.full_core}，启用完整前递、2 位动态预测、M 和 CSR。测试台每 5 ns 翻转一次时钟，周期为 10 ns。这里观察的是行为仿真的相对拍数，板上布线时序单独按 20 ns 约束分析。
 \begin{figure}[H]
 \centering\singlespacing
-\includegraphics[width=.965\linewidth]{figures/xsim.jpg}
+\includegraphics[width=.965\linewidth]{xsim.jpg}
 \fig{Vivado XSim 原始视图，游标位于 139.266 ns}{fig:vivado}
 \end{figure}
-\subhead{从游标处读出前递路径}
+\subsubsection{从游标处读出前递路径}
 图 \ref{fig:vivado} 使用十六进制显示。游标所在周期的 \codebox{ex\_pc} 是 \id{0x18}，对应 \id{add x5,x4,x1}。同时 \codebox{wb\_we} 为 1，\codebox{wb\_rd} 为 04，\codebox{wb\_data} 为 \id{0000000c}。前递选择信号 \codebox{fwd\_a\_sel} 为 2，表示 ADD 直接使用 WB 总线上的 12。再向右看，目的寄存器 05 的写回数据为 \id{00000011}，即十进制的 17。
-\subhead{后续波形的读法}
+\subsubsection{后续波形的读法}
 后六幅图根据本版 \codebox{tb\_top} 的 VCD 信号跳变绘制。截图所用 \id{629da3b} 与本版同名的 827 条信号逐一比对，跳变一致。横轴单位为 ns，PC 和地址以十六进制显示，其余总线用十进制。橙色标出触发条件或误预测，绿色标出关键结果。无效周期按原始总线值绘制，需结合有效位和写使能判断是否有实际操作。
 
 \Needspace{0.48\textheight}
@@ -1252,6 +1254,7 @@ unload sum
 两次停顿都会使 ID 保持一拍。区分它们的办法是同时观察触发条件和下游信号，确认处理器是在等待端口还是等待操作数。
 \waves{1}{先存后取的结构冒险，\id{sw x2,0(x0)} 后接 \id{lw x3,0(x0)}}{
 \tickat{65 至 75 ns}{SW 在 EX、LW 在 ID，控制器预判下一拍会争用数据端口，拉高 \id{structural_hazard} 并保持 ID。}
+
 \tickat{75 至 95 ns}{前一拍 \id{store_en} 有效，向地址 0 写入 12。后一拍才发出读请求，两次访问错开。95 ns 时下一对 SW 和 LW 再次触发停顿。}}
 \waves{2}{加载依赖、气泡与写回前递，\id{lw x4,4(x0)} 后接 \id{add x5,x4,x1}}{
 \tickat{115 至 135 ns}{LW 在 EX 访问内存，ADD 尚未取得 x4。先保持 ID，随后 EX 的有效位清零，插入一个气泡。}
@@ -1298,12 +1301,12 @@ unload sum
 合计 & 60 & 2 & 失败 0，超时 0。与表 \ref{tab:bench} 的测试台分开计数。\\\bottomrule
 \end{tabularx}\tabend
 
-\subhead{跳过的用例及原因}
+\subsubsection{跳过的用例及原因}
 \begin{itemize}
 \item \codebox{fence\_i} 要求取指同步和自修改代码。当前核心没有实现 FENCE.I，固定程序的指令 ROM 也不可写。该项保留为跳过。
 \item \codebox{ma\_data} 期望非对齐访问能完成或在异常处理后恢复。本设计约定非对齐即停机。\codebox{tb\_top} 另测错误的 LW、SW 和跳转，核对停机 PC、原因及无副作用条件。
 \end{itemize}
-\subhead{测试覆盖范围}
+\subsubsection{测试覆盖范围}
 随机组在 x0 至 x7 间集中构造 ADDI、ADD、SUB、XOR、OR、AND 依赖，能检查前递和写回端的一致性。CSR 与陷入返回的逐条验证见第 \ref{sec:directed} 节。随机组不覆盖整套指令集，结果也不代表完整的 ISA 合规认证。
 
 仓库提供 \id{scripts/difftest.py}，支持将退休 PC、寄存器写回和存储访问与 Spike 对照。本次回归只统计 XSim 结果。
@@ -1323,7 +1326,7 @@ CSR 读写 & 6 & 在同一个 \id{mcause} 上连续读写，使下一条指令�
 顺序、陷入和停机 & 4 & FENCE 顺序退休，ECALL 进入处理程序，MRET 返回，EBREAK 在指定 PC 停机。\\\midrule
 合计 & 55 & 覆盖表 \ref{tab:isa} 中的各助记符，未穷举所有操作数和编码。\\\bottomrule
 \end{tabularx}\tabend
-\subhead{以六种 CSR 指令为例}
+\subsubsection{以六种 CSR 指令为例}
 \codebox{mcause} 从 0 开始。PC 从 \id{0xE8} 到 \id{0xFC} 依次执行 CSRRW、CSRRS、CSRRC、CSRRWI、CSRRSI、CSRRCI。六次写回的旧值与后续只读结果如下。横向看，每次操作的结果都是下一列的读数。
 \begin{terminal}
 PC       E8        EC        F0        F4        F8        FC        100
@@ -1389,7 +1392,7 @@ WNS 和 WHS 分别表示最差建立、保持时间裕量。本次两类检查�
 \end{figure}
 本次 LUT、触发器、块 RAM 和 DSP 利用率分别为 26.06\%、14.95\%、20.00\% 和 4.44\%。两版串口设计的 DSP 数从 8 降到 4，LUT 增加 130。期间乘法与除法实现都发生变化，不能把全部差值归因于某一个模块。后续优化应优先追踪使能路径的扇出和布线距离。
 
-\subhead{时序结论的适用范围}
+\subsubsection{时序结论的适用范围}
 内部无缺少时钟的寄存器，也无未约束的最大延迟端点。22 个输入与 28 个输出未指定外部延迟。DRC 有 8 条警告，\id{DPOP-1}、\id{DPOP-2} 各 4 条，涉及 DSP 输出和乘积寄存器。已约束的内部路径满足 50 MHz，板外接口仍需单独验证。
 
 \Needspace{0.5\textheight}
@@ -1417,9 +1420,9 @@ WNS 和 WHS 分别表示最差建立、保持时间裕量。本次两类检查�
 & 2 位 & 9,692 & 9,529 & 1.0171 & 96.95\% & 78 \\\bottomrule
 \end{tabularx}\tabend
 
-\subhead{重定向的周期代价}
+\subsubsection{重定向的周期代价}
 对 \codebox{bench\_mix}，静态和 2 位预测的 ID 停顿均为 1 拍，而重定向相差 $1345-78=1267$ 次。周期差为 $12226-9692=2534$ 拍，恰好是重定向差的两倍。图 \ref{fig:w3} 中重定向之后 EX 连续两拍无效，解释了本组实验的差值。其余三组也满足这一关系。
-\subhead{增加一位方向状态的收益}
+\subsubsection{增加一位方向状态的收益}
 以静态预测为基准，采用 2 位预测后四个程序依次少用 17.78\%、12.29\%、19.10\% 和 20.73\% 的周期。与 1 位预测相比，2 位预测在 \id{branch}、\id{mix} 中分别再减少 56 和 98 拍，在 \id{dep}、\id{mem} 中则得到相同结果。收益取决于分支方向序列。
 \source{周期、退休和重定向计数由测试台 \id{tests/isa/isa_soc.v} 采集。}
 
@@ -1476,14 +1479,14 @@ bank 2 app code=360 data=6 CRC32=0xE3AE3B7D keep ready name=fib
 整型乘除 & \id{arithmetic.c} 对 12,345 和 37 执行 MUL、DIV、REM。乘积 456,765，商 333，余数 24，三项之和 457,122 与回读一致。\\
 周期计数 & \id{time fib 30} 返回 832,040，记录 5,267 拍。按每拍 20 ns 折算为 105.34 \(\mu\mathrm{s}\)，与终端显示的整数 105 \(\mu\mathrm{s}\) 一致。\\\bottomrule
 \end{tabularx}\tabend
-\subhead{串口回读的验证范围}
+\subsubsection{串口回读的验证范围}
 寄存器值能验证处理器发出的读写和程序计算，但不能单独证明每个物理引脚、每一位数码管在所有输入下都正常。复测时还应改变拨码并观察实际灯光，对照同一时刻的寄存器读数。
 
 \Needspace{0.5\textheight}
 \subsection{TinyOS Live v1.2 的矩阵计算对照}
 上一节用返回值判断运算是否正确。进一步比较程序执行时间时，需要固定运行平台和计时范围。已有实板实验在相同的 \id{dd357dc} 位流、工具链和负载下，仅更换两份固件。同一位流开启 M 扩展和 2 位预测，原版使用软件乘法，修改版使用原生乘法指令并按低 32 位累加。
 
-\subhead{输入与期望值}
+\subsubsection{输入与期望值}
 专用和通用的二阶矩阵采用相同的两个输入。以结果右下角为例，第二行与第二列点积为 $3\times6+4\times8=50$。
 \[
 \begin{pmatrix}1&2\\3&4\end{pmatrix}
@@ -1513,7 +1516,7 @@ $2\times3$ 乘 $3\times2$ & \id{22 24 / 139 154} & 12,740 & 12,223 & 4.1\% \\
 \end{tikzpicture}
 \fig{使用直接乘法后各组输入的周期减少比例，以原版周期数为分母}{fig:matrix}
 \end{figure}
-\subhead{相同结果下的两种降幅}
+\subsubsection{相同结果下的两种降幅}
 专用二阶矩阵在输出前停止计时，节省 260 拍，相当于 5.2 \(\mu\mathrm{s}\)。通用二阶矩阵虽节省 331 拍，但还包括参数查找、解析、格式化和串口输出，分母更大，降幅仅为 3.8\%。因此应在同一行内比较两版程序。该实验衡量软件实现变化，无法用于估算新版流水乘法器或分支预测器的独立收益。
 \source{原版和修改版系统帧的 CRC32 分别为 \id{A39DB6B7} 和 \id{6A8C88EF}。}
 
@@ -1527,19 +1530,19 @@ $2\times3$ 乘 $3\times2$ & \id{22 24 / 139 154} & 12,740 & 12,223 & 4.1\% \\
 TinyOS Live v1.5 在 UART 引脚仿真中通过了并发装载与错误恢复检查。Basys3 上同时保留了三个 C 程序。替换分区 1 的程序后，另外两个分区的 \id{fib} 和 \id{state} 仍得到预期结果。卸载整块镜像后，三个分区全部恢复可写。
 
 \subsection{调试体会}
-\subhead{结构冒险和数据冒险的区分}
+\subsubsection{结构冒险和数据冒险的区分}
 我们对照了图 \ref{fig:w1} 和图 \ref{fig:w2}。在前一处，即便两条指令没有寄存器依赖，单端口 RAM 也不能同时完成读写。后一处即使端口空闲，消费者仍要等到所需值可用。排查时先看端口请求和寄存器匹配，再看哪一级被保持或置空，比单看一根停顿线更容易确定原因。
 
-\subhead{错误路径上的访存检查}
+\subsubsection{错误路径上的访存检查}
 分支走错后，一条本应被清除的 Store 可能先写坏数据，又被后面的正确写入覆盖。只查结束时的内存会漏掉这种错误。整核测试同时核对 Store 次数、地址、字节使能和停机原因。补充测试还在每个跳转之后布置一条不应执行的 Store，用总线事件检查这条路径是否被真正清除。
 
-\subhead{流水乘法与冒险检测的联调}
+\subsubsection{流水乘法与冒险检测的联调}
 联调时，顶层已连接 \codebox{ex\_is\_mul}，冒险单元却缺少对应输入，导致仿真无法展开。补齐端口后，还需把乘积和加载值一起纳入相关判断。否则，依赖乘积的下一条指令仍会提前进入 EX。修复后，我们分别运行 100 条独立乘法和 100 条连续依赖乘法，核对前者逐拍退休、后者相邻退休间隔为两拍。
 
 \subsection{限制与后续验证}
 现有测试未覆盖 FENCE.I 和非对齐异常恢复，板级时序还缺少完整的外部延迟约束。v1.5 已实测装载和卸载，矩阵计时仍取自 v1.2。后续应在同一位流上复测拨码和矩阵运算，保存位流版本、系统帧校验值和串口记录。
 
-\subhead{AI 工具使用声明}
+\subsubsection{AI 工具使用声明}
 本报告使用 OpenAI ChatGPT（Codex）辅助整理章节、核对 RTL 与测试记录、排查乘法相关停顿并修复接口、编写补充测试台、运行仿真和布局布线、提取波形并排版 LaTeX。图 \ref{fig:vivado} 为 Vivado 界面截图，图 \ref{fig:w1} 至图 \ref{fig:w6} 依据 XSim 导出的 VCD 绘制。第 \ref{sec:perf} 章的实板数据取自各版本的 Basys3 串口回读。
 
 \endgroup
@@ -1548,7 +1551,7 @@ TinyOS Live v1.5 在 UART 引脚仿真中通过了并发装载与错误恢复检
 \addcontentsline{toc}{section}{附录 实验复现步骤与配套手册}
 \begingroup
 \setstretch{1.1}
-\subhead{A\quad CPU 仿真与波形}
+\subsubsection{A\quad CPU 仿真与波形}
 在仓库根目录配置 Vivado 2019.1、Python 3 和裸机 RISC-V GCC。用 \id{--upstream} 指定 \id{riscv-tests} 的本地副本，版本为 \id{61d7d48}。
 
 \begin{terminal}
@@ -1565,7 +1568,7 @@ log_vcd [get_objects -r /tb_top/full_core/*]
 run all
 close_vcd
 \end{terminal}
-\subhead{B\quad TinyOS Live v1.5}
+\subsubsection{B\quad TinyOS Live v1.5}
 复现 \id{e5e77f3} 版本还需 pySerial、Icarus Verilog 和 Verilator。以下命令构建镜像并测试主机工具、内核和 UART 引脚。内核测试覆盖任务切换、栈底哨兵、现场恢复和串口阻塞。
 \begin{terminal}
 python3 scripts/build_system.py
@@ -1575,14 +1578,14 @@ python3 scripts/test_system.py --bad-crc
 \end{terminal}
 复现实板实验时，按第 \ref{sec:upload} 节下载系统，再按第 \ref{sec:board15} 节操作。
 
-\subhead{C\quad FPGA 工程与时序}
+\subsubsection{C\quad FPGA 工程与时序}
 生成 Boot 初值后，分别在空目录中创建提交工程和实现工程。提交时保留 \id{risc_cpu.xpr} 和 \id{risc_cpu.srcs/}。若源码或镜像变化，应重建工程副本。
 
 \begin{terminal}
 vivado -mode batch -source fpga/scripts/create_submission.tcl
 vivado -mode batch -source fpga/scripts/build_uart.tcl
 \end{terminal}
-\subhead{D\quad TinyOS Live v1.5 配套用户手册}
+\subsubsection{D\quad TinyOS Live v1.5 配套用户手册}
 \noindent\id{TinyOS-Live-v1.5-RV32IM-使用手册.pdf}\par
 \smallskip
 \noindent\begin{tabularx}{\linewidth}{@{}P{.21\linewidth}Y@{}}\toprule
