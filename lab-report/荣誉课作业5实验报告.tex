@@ -1322,7 +1322,7 @@ ECALL 位于 \id{0x10C}，陷入原因为 11。处理程序从 \id{0x180} 读取
 
 XSim 共运行 181 拍，核对 66 个事件，包括 64 次退休、1 次陷入和 1 次停机。51 次寄存器写回、5 次加载和 3 次存储符合预期。该补充用例与 18 个常规测试台、60 项程序回归分开统计。
 
-\source{补充测试由 \id{witness.S} 和 \id{tb_report_isa.v} 组成，运行命令见附录 A。}
+\source{补充测试由 \id{witness.S} 和 \id{tb_report_isa.v} 组成，运行命令见附录2 A。}
 
 \Needspace{0.5\textheight}
 \subsection{TinyOS Live v1.5 系统仿真}\label{sec:ostest}
@@ -1523,9 +1523,8 @@ TinyOS Live v1.5 在 UART 引脚仿真中通过了并发装载与错误恢复检
 \subsection{限制与后续验证}
 现有测试未覆盖 FENCE.I 和非对齐异常恢复，板级时序还缺少完整的外部延迟约束。v1.5 已实测装载和卸载，矩阵计时仍取自 v1.2。后续应在同一位流上复测拨码和矩阵运算，保存位流版本、系统帧校验值和串口记录。
 
-\subsection{AI 工具使用声明}
-
-本报告使用 OpenAI ChatGPT（Codex）辅助整理章节、核对 RTL 与测试记录、排查乘法相关停顿并修复接口、编写补充测试台、运行仿真和布局布线、提取波形并排版 LaTeX。图 \ref{fig:w1} 至图 \ref{fig:w6} 依据 XSim 导出的 VCD 绘制。
+\section{AI 工具使用声明}
+本次实验设计过程中，使用了 OpenAI ChatGPT（Codex）和 DeepSeek Harness，主要用于模块接口检查、测试平台tb\_*.v的全部编写、scripts的全部编写、tinyos的搭建。CPU主题部分由成员协作完成；报告撰写中使用了AI辅助整理章节、提取波形并排版 LaTeX。图 \ref{fig:w1} 至图 \ref{fig:w6} 依据 XSim 导出的 VCD 绘制。
 
 \endgroup
 \clearpage
@@ -1559,8 +1558,6 @@ TinyOS Live v1.5 在 UART 引脚仿真中通过了并发装载与错误恢复检
 
 
 \section{实验复现步骤与配套手册}\phantomsection\label{sec:appendix}
-
-记得说明script不在提交压缩包中！
 
 
 \subsection{CPU 仿真与波形}
