@@ -50,7 +50,7 @@ riscv64-unknown-elf-objdump -d build/arithmetic.elf
 
 ## 写自己的程序
 
-例如把下面的源文件保存为 `software/programs/hello.c`，直接在增强终端执行 `hello risc`、`time hello risc` 或 `hello risc &`。每种方式都在板上执行 `main`，程序无需了解串口协议。
+例如把下面的源文件保存为 `software/programs/greet.c`，直接在增强终端执行 `greet risc`、`time greet risc` 或 `greet risc &`。每种方式都在板上执行 `main`，程序无需了解串口协议。
 
 ```c
 #include "tinyos.h"

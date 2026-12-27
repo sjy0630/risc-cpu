@@ -81,7 +81,7 @@
 
 | 参数 | 取值 | 说明 |
 |---|---|---|
-| `ENABLE_FORWARDING` | `1`（交付）；`0`（可选对照） | 交付固定为 `1`；若实施无前递对照需补全 RAW 停顿 |
+| `ENABLE_FORWARDING` | `1`（交付）；`0`（可选对照） | 设为 `0` 时，若 ID 需要读取 EX 或 MEM 中尚未写回的非零寄存器，[冒险单元](../rtl/control/hazard_unit.v)会暂停 ID。整核测试见 [`tb_top` 的 `no_fwd` 实例](../tb/core/tb_top.v)。 |
 | `BPU_MODE` | `0`（P0 默认）/ `2`（P1 目标）/ `1`（可选） | `0` = 静态不跳转，`2` = BTB + 2-bit BHT，`1` = BTB + 1-bit BHT |
 | `ENABLE_M` | `0` / `1`（默认 `0`） | 为 `0` 时 M 扩展编码判为非法指令 |
 | `ENABLE_CSR` | `0` / `1`（默认 `0`） | 为 `0` 时 CSR/`ECALL`/`MRET` 判为非法指令；`EBREAK` 始终保留 |

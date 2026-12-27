@@ -139,12 +139,13 @@ xelab tb_csr_file -debug typical -s sim_tb_csr_file && xsim sim_tb_csr_file -R
 - [x] M3（提前）：M 扩展实现，含高位乘积、除零、溢出与有符号边界。
 - [x] M4（提前）：CSR/Zicsr 最小机器模式、`ECALL`/`MRET` 与计数器。
 - [x] `tb_top` 已覆盖整核 M 等待、ECALL 冲刷及错误路径 Store 屏蔽。
-- [ ] 综合资源与时序：待整核上板后由 C 统计 WNS/LUT/FF/DSP/BRAM。
+- [x] [串口启动配置的布局布线结果](Timing.md#uart-final)显示，接入流水乘法器和 Radix-4 除法器后，整机使用 5,420 个 LUT、6,218 个 FF、10 个 BRAM 和 4 个 DSP。50 MHz 下，已约束的内部路径 WNS 为 +1.559 ns，WHS 为 +0.035 ns。
 - [x] 适配后的 `riscv-tests` 回归通过 RV32I 41 项和 RV32M 8 项。跳过 `fence_i` 和 `ma_data`。
 
 ## 6. 已知限制与后续
 
-- 除法与取余仍独占 EX，最坏占用 18 拍。流水乘法与新除法器的 50 MHz 时序需用 Vivado 重新验证。
+- 除法与取余仍独占 EX，最坏占用 18 拍。
+- 串口版尚有 22 个输入和 28 个输出未设置外部延迟，内部时序结果不涵盖这些外部接口。
 - `csr_file` 仅覆盖 Interface §2.4 的最小清单，不包含中断、`mtval`、`mscratch`、特权级切换与
   `mstatus` 其余字段；`mstatus.MPP` 固定为 M。
 - `mtvec` 写入按 WARL 处理：忽略 MODE 并强制 Direct/4 字节对齐，不产生非法访问错误。

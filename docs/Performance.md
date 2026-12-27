@@ -1,22 +1,21 @@
 # Performance — 性能基准与 BPU 对比
 
-本文记录 2026-12-23 版本（`risc-cpu-main.zip`）的轻量性能验证流程与一次实测结果。
-RTL 未改动；新增/修改的是 `tests/isa/isa_soc.v` 的统计计数器、`scripts/run_isa.py --bpu/--sim xsim`、
-`scripts/run_perf.py` 与四个基准程序。功能回归仍以 [Programs.md](Programs.md) 为准。
+第 1–3 节说明如何在当前仓库复现分支预测实验。第 4–6 节保留 2026-12-23 的测试数据和实现记录。功能回归见 [Programs.md](Programs.md)。
 
 2026-12-23 专项报告见 [RV32IM_性能验证报告_2026-12-23.docx](evidence/perf-2026-12-23/RV32IM_性能验证报告_2026-12-23.docx) /
 [RV32IM_性能验证报告_2026-12-23.pdf](evidence/perf-2026-12-23/RV32IM_性能验证报告_2026-12-23.pdf)。
 
 ## 1. 实验矩阵
 
-主对比与 [Development.md §5](Development.md) 一致：
+[性能脚本](../scripts/run_perf.py)固定开启前递，关闭 M 扩展和 CSR。每个基准只编译一次，各组共用相同的指令和数据镜像。对照实验包含以下三种配置。
 
 | 配置 | `ENABLE_FORWARDING` | `BPU_MODE` | 说明 |
 |---|---:|---:|---|
 | Baseline | 1 | 0 | 静态不跳转（predict-not-taken） |
 | Optimized | 1 | 2 | 64 项 BTB + 2-bit BHT |
-| 可选 | 1 | 1 | 64 项 BTB + 1-bit BHT |
-| 可选 | 0 | 0 | 关闭前递，需要额外的 RAW 停顿回归 |
+| 1-bit 对照 | 1 | 1 | 64 项 BTB + 1-bit BHT |
+
+若要验证关闭前递后的数据相关停顿，在配置好 Vivado 的仓库根目录运行 `python scripts/run_sim.py tb_top`。[整核测试台](../tb/core/tb_top.v) 的 `no_fwd` 实例设置了 `FWD=0`、`BPU=0`。四种配置都通过时，`build/sim/tb_top.run.log` 中会出现 `TB PASS (4 CPU configurations)`。这项功能测试单独统计。
 
 四个基准程序（`tests/c/`，均由 `main` 返回 0 后由 `start.S` 执行 `EBREAK`）：
 
@@ -27,31 +26,29 @@ RTL 未改动；新增/修改的是 `tests/isa/isa_soc.v` 的统计计数器、`
 | [bench_mem.c](../tests/c/bench_mem.c) | Load/Store | 256 字数组写、双向读、求和 |
 | [bench_mix.c](../tests/c/bench_mix.c) | 综合计算 | xorshift 生成 64 个数后插入排序 |
 
-`run_perf.py` 对同一程序只编译一次镜像，随后用同一份 `imem.hex`/`dmem.hex` 跑不同 BPU 配置，
-镜像 SHA-256 记录在 CSV 中；每次运行都要求 `TB PASS` 且 `a0` 与预期一致。
+CSV 的 `imem_sha` 和 `dmem_sha` 分别记录两份镜像 SHA-256 的前 12 个十六进制字符。每次运行都要求 `TB PASS` 且 `a0` 与预期一致。
 
 ## 2. 运行方式
 
-需要：Python 3.9+、裸机 RISC-V GCC（本次使用 xPack `riscv-none-elf-gcc 14.2.0-3`）、
-一个仿真器：Icarus Verilog 或 Vivado 2019.1 XSim（`xvlog`/`xelab`/`xsim`）。
+在仓库根目录运行下列命令。需要 Python 3.9 或更高版本、裸机 RISC-V GCC 和 Icarus Verilog 或 Vivado 2019.1 XSim。使用 XSim 时请确保命令行能找到 `xvlog`、`xelab` 和 `xsim`。
 
 ```bash
-cd risc-cpu-main
-
-# 默认：Baseline + Optimized，四个基准；自动优先用 iverilog，否则用 xsim
+# 默认比较静态和 2 位预测，优先使用 Icarus Verilog
 python3 scripts/run_perf.py
 
 # 指定 XSim（不需要 Icarus Verilog；从 Vivado 命令 shell 或 PATH 中有 Vivado bin）
 python3 scripts/run_perf.py --sim xsim --bpus 0,2
 
-# 可选：加上 1-bit 对照、关闭前递对照
+# 三组预测对照，全程开启前递
 python3 scripts/run_perf.py --sim xsim --bpus 0,1,2
 
 # 其他程序（返回 A0 必须匹配）
 python3 scripts/run_perf.py --sim xsim --programs data,hazards --bpus 0,2
 ```
 
-GCC 不在 PATH 中时设置：
+`run_perf.py` 将结果写到 `build/perf/results.csv` 和 `build/perf/results.json`，每次运行都会覆盖这两份文件。各预测模式的编译日志与快照位于 `build/perf/sim_bpuN/`，其中 `N` 取 0、1 或 2。
+
+若 GCC 不在 PATH 中，可在 PowerShell 中指定编译器路径。
 
 ```powershell
 $env:RISCV_GCC = "C:\path\to\riscv-none-elf-gcc.exe"
@@ -60,7 +57,7 @@ $env:RISCV_GCC = "C:\path\to\riscv-none-elf-gcc.exe"
 要新增基准，在 `scripts/run_perf.py` 的 `BENCHMARKS` 中加入
 `"name": ("tests/c/name.c", 返回值)`，让 `main` 返回该固定值即可。
 
-或者直接用现有回归脚本选择 BPU 配置（支持 Icarus、Verilator 与 Vivado XSim）：
+如需验证程序功能，可另用 `run_isa.py` 选择 BPU 配置。它支持 Icarus、Verilator 与 Vivado XSim，结果写入 `build/isa/results.json`。
 
 ```bash
 python3 scripts/run_isa.py --suite local --bpu 2
@@ -68,11 +65,16 @@ python3 scripts/run_isa.py --sim xsim --suite local --bpu 2
 python3 scripts/run_isa.py --sim xsim --suite local --bpu 2 --wave
 ```
 
-输出：
+### 同镜像预测对比
 
-- `build/perf/results.csv`：每个 (配置, 程序) 一行，含周期、退休、CPI、预测统计、停顿分类、镜像哈希；
-- `build/perf/results.json`：同内容，便于后续处理；
-- `build/perf/sim_bpuN/`：仿真编译日志与快照。
+下表记录三个预测模式下的周期数。最后一列按静态预测的周期数计算降幅。第 4 节使用更早的程序镜像，数据分开列出。
+
+| 程序 | 静态 | 1 位 | 2 位 | 2 位相对静态的降幅 |
+| --- | ---: | ---: | ---: | ---: |
+| `bench_dep` | 3,340 | 2,746 | 2,746 | 17.78% |
+| `bench_branch` | 4,330 | 3,854 | 3,798 | 12.29% |
+| `bench_mem` | 7,979 | 6,455 | 6,455 | 19.10% |
+| `bench_mix` | 12,226 | 9,790 | 9,692 | 20.73% |
 
 ## 3. 统计口径
 
@@ -105,9 +107,9 @@ python3 scripts/run_isa.py --sim xsim --suite local --bpu 2 --wave
 
 观察：
 
-- 四个基准的退休指令数在两种配置下完全相同，说明结果一致、只是取指路径变快；
-- 静态不跳转对循环后向分支几乎每拍都误判，因此 Baseline 的 CPI 约 1.22–1.28；
-- BTB + 2-bit BHT 学到循环/分支目标后，CPI 降到约 1.00–1.09，重定向减少 63%–99%；
+- 每个基准在两种配置下的退休指令数相同，返回值检查均通过。四个程序固定返回 0，该检查不覆盖全部中间计算结果。
+- 静态不跳转会误判实际跳转的循环回边。四个基准的基线 CPI 约为 1.22–1.28。
+- 启用 BTB 和 2 位预测后，CPI 降至约 1.00–1.09，重定向次数减少约 63%–99%。
 - `bench_branch` 的 2-bit 预测仍受数据相关分支影响，准确率 82%，是四个程序中最需要进一步分析的。
 
 原始结果文件：[perf_results_2026-12-23.csv](evidence/perf-2026-12-23/perf_results_2026-12-23.csv)、
@@ -118,28 +120,25 @@ python3 scripts/run_isa.py --sim xsim --suite local --bpu 2 --wave
 
 ## 5. FPGA 资源与时序
 
-性能对比还应包含同器件、同约束下的资源与时序。当前基线见 [Timing.md §8](Timing.md):
-`basys3_top` 50 MHz、双镜像 + `sort_demo` 配置 WNS +4.038 ns、LUT/FF/BRAM/DSP = 1869/1767/6/0；
-100 MHz 直连 `soc_top` 当前不收敛（WNS −3.867 ns），不作为当前基线。
+[当前串口版](Timing.md#uart-final)以 50 MHz 运行，已约束的内部路径 WNS 为 +1.559 ns，WHS 为 +0.035 ns。[早期排序实验](Timing.md#sort-timing)使用 `sort_demo` 双镜像，50 MHz 下 WNS 为 +4.038 ns，100 MHz 直连时为 −3.867 ns。这两组数据对应不同的硬件和程序。
 
-步骤：
+复现下节的 `bench_mix` 固定镜像对照时，保持器件、时钟、约束和程序一致，只改变分支预测模式。
 
-1. 先构建要用的程序镜像（`build/program/imem.hex`、`dmem.hex`）；
-2. Vivado Tcl Console 从仓库根目录执行：
+1. 在仓库根目录执行 `python3 scripts/build_program.py tests/c/bench_mix.c`。两次建工程都使用这次生成的 `build/program/imem.hex` 和 `dmem.hex`。
+2. 在 Vivado Tcl Console 中进入仓库根目录，使用空的输出目录创建独立工程。第一次用 `build/perf_bpu0`，关闭工程后将目录名换成 `build/perf_bpu2` 再执行一次。
 
 ```tcl
+set use_project_copy 1
+set project_output_dir [file normalize build/perf_bpu0]
+set use_uart_boot 0
 set use_basys3_50mhz 1
 set use_custom_program 1
 source fpga/scripts/create_project.tcl
+unset project_output_dir
 ```
 
-3. 打开 `build/vivado/risc_cpu.xpr`，Run Synthesis / Implementation；
-4. `open_run impl_1` 后执行 `report_timing_summary` 与 `report_utilization`；
-5. 对比 `BPU_MODE=2` 时，在 `fpga/basys3_top.v` 的 `soc_top` 实例上增加 `.BPU_MODE(2)`
-   （或先给该文件加参数再覆盖），移走旧 `build/vivado` 后重新建工程并实现。
-
-注意：`create_project.tcl` 不会自动跑综合；100 MHz 的 `soc_top` 违例是已知问题；
-`BPU_MODE=2` 会额外占用 BTB/BHT 存储，资源需要重新测量，不能直接沿用 Baseline 的数字。
+3. 第一个工程保留默认值。第二个工程只编辑副本 `build/perf_bpu2/risc_cpu.srcs/sources_1/fpga/basys3_top.v`，在 `UART_BOOT` 条件的 `else` 分支将 `CFG_BPU_MODE` 从 `0` 改为 `2`。[板级顶层](../fpga/basys3_top.v)已通过 `.BPU_MODE(CFG_BPU_MODE)` 传参，保持这处连接和 UART 分支原样。
+4. 两个工程分别执行综合和实现。各自打开布线后的设计，运行 `report_timing_summary` 和 `report_utilization`，比较 WNS、WHS 和资源占用。下表记录的是 2026-12-23 的非工程流程结果，使用当前 RTL 和工程流程时请记录本次实测值。
 
 ### 5.1 2026-12-23 实测（bench_mix，50 MHz basys3_top）
 
@@ -161,16 +160,15 @@ RTL、XDC、顶层和参数不变。
 
 ## 6. 2026-12-23 完整指令回归（XSim，BPU=2）
 
-`run_isa.py` 已支持 `--sim xsim`：每个寄存器/扩展组合只编译一次快照，逐用例在各自目录运行；
-`expected`、`smoke`、`check_io`、`trace_wb`、`wave` 在 XSim 下改为同名 flag 文件触发，
-避免 2019.1 的 plusarg 兼容问题。回归使用上游 riscv-tests `61d7d48` 与本地/随机用例：
+`run_isa.py` 在一次运行中为开启和关闭 M 扩展的配置分别编译快照，供同组用例复用。XSim 通过标志文件接收测试参数。回归使用上游 riscv-tests `61d7d48`、本地程序和随机用例。
 
 ```bash
-python3 scripts/run_isa.py --sim xsim --suite all --bpu 2 \
-  --upstream build/riscv-tests/riscv-tests-61d7d4863db26c864aeeb84c8381b614b762085e
+python3 scripts/run_isa.py --sim xsim --suite all --bpu 2
 ```
 
-结果：**60 PASS / 2 SKIP**——`rv32ui` 41/2、`rv32um` 8/0、本地（smoke/data/hazards）3/0、
+脚本首次运行时用 Git 获取指定版本。已有同版本源码时可追加 `--upstream <riscv-tests 根目录>`。
+
+该次记录为 **60 PASS / 2 SKIP**，其中 `rv32ui` 41/2、`rv32um` 8/0、本地（smoke/data/hazards）3/0、
 随机 8/0。两条跳过项与 Programs.md 一致（`fence_i`、`ma_data`）。
 原始结果：[perf_isa_bpu2_xsim.json](evidence/perf-2026-12-23/perf_isa_bpu2_xsim.json)、
 [perf_isa_bpu2_xsim.txt](evidence/perf-2026-12-23/perf_isa_bpu2_xsim.txt)。

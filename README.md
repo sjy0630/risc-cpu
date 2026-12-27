@@ -73,3 +73,11 @@ kill wait
 | TinyOS Live v1.5 | Basys3 上验证三个应用共存、忙时拒绝替换、卸载及分区复用 | [实板记录](docs/BoardResults.md#live-v15) · [串口日志](docs/evidence/tinyos-v15-load.txt) |
 
 `FENCE.I` 与非对齐异常恢复未纳入通过范围。早期配置的实测数据在[验证记录](docs/evidence/README.md)中按版本列出。小组分工及 AI 工具使用情况见[开发记录](docs/Development.md)。
+
+<a id="license"></a>
+
+## 许可证
+
+本项目的原创 RTL、软件、测试、脚本、工程配置和配套技术文档采用 [MIT 许可证](LICENSE)。
+
+性能专项报告、个人材料及历史版本中的课程报告、源文件和附图均不在 MIT 授权范围内，相关权利由各自权利人保留。第三方材料沿用各自的许可条款。
