@@ -75,7 +75,7 @@ Windows 可在仓库根目录用 [uart.cmd](uart.cmd)。先运行 `.\uart.cmd CO
 | [rtl/soc](rtl/soc)、[fpga](fpga) | 同步 BRAM、MMIO、板级时钟、XDC 与建工程脚本 |
 | [tb](tb)、[tests](tests) | 模块与整核测试台、程序回归、系统测试和初始化镜像 |
 | [software](software)、[scripts](scripts)、[uart.cmd](uart.cmd) | Boot、TinyOS、应用、构建脚本和串口工具 |
-| [docs](docs)、[lab-report](lab-report) | 设计说明、实验记录和课程报告源稿 |
+| [docs](docs) | 设计说明和实验记录 |
 | `build/` | 本地生成的镜像、仿真结果、Vivado 工程和提交副本，Git 忽略 |
 
 ## 快速验证
