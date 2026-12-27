@@ -123,9 +123,9 @@
     {\LARGE\bfseries 实验报告 5：简化的 RISC-V CPU 设计}\\[1.2em]
     \renewcommand{\arraystretch}{1.4}
     \begin{tabular}{@{}l@{\hspace{3.2em}}l@{\hspace{3.2em}}l@{}}
-        \makebox[3.5em]{组\hfill 员\hfill A}：\underline{\hspace{5.5em}} &
-        \makebox[3.5em]{组\hfill 员\hfill B}：\underline{\hspace{5.5em}} &
-        \makebox[3.5em]{组\hfill 员\hfill C}：\underline{\hspace{5.5em}} \\
+        \makebox[3.5em]{组\hfill 员\hfill A}：\underline{\makebox[5.5em]{\raisebox{0.12em}[0pt][0pt]{苏姜禹}}} &
+        \makebox[3.5em]{组\hfill 员\hfill B}：\underline{\makebox[5.5em]{\raisebox{0.12em}[0pt][0pt]{倪子航}}} &
+        \makebox[3.5em]{组\hfill 员\hfill C}：\underline{\makebox[5.5em]{\raisebox{0.12em}[0pt][0pt]{缪子涵}}} \\
         \makebox[3.5em]{学\hfill 号}：\underline{\hspace{5.5em}} &
         \makebox[3.5em]{学\hfill 号}：\underline{\hspace{5.5em}} &
         \makebox[3.5em]{学\hfill 号}：\underline{\hspace{5.5em}}
@@ -164,15 +164,15 @@ CPU 仿真与布局布线采用 \id{6ee166d}，TinyOS Live v1.5 采用 \id{e5e77
 \subsection{小组分工}
 \tabstart{小组成员分工表}
 \begin{tabularx}{\linewidth}{@{}lP{.37\linewidth}Y@{}}\toprule
-成员 & 主要模块 & 设计和验证工作 \\\midrule
-A & \codebox{pc\_bpu}、\codebox{decoder}、\codebox{imm\_gen}、\codebox{regfile}、\codebox{hazard\_unit}、\codebox{forwarding\_unit}
-& 取指、分支预测、译码、立即数和寄存器堆。实现流水线冒险检测、前递选择并验证各类停顿与优先级。\\\midrule
+成员 & 主要模块 & 设计与实现工作 \\\midrule
+A & \codebox{pc\_bpu}、\codebox{decoder}、\codebox{imm\_gen}、\codebox{regfile}、\codebox{hazard\_unit}、\codebox{forwarding\_unit}、TinyOS
+& 负责取指、分支预测、译码、立即数生成、寄存器堆、冒险检测与前递控制，独立设计并实现 TinyOS。\\\midrule
 B & \codebox{alu}、\codebox{branch\_resolve}、\codebox{mul\_div}、\codebox{lsu\_align}、\codebox{csr\_file}
-& 运算、分支结算、流水乘法与迭代除法、访存对齐、CSR 与异常语义。验证有符号边界、写掩码及系统状态变化。\\\midrule
-C & \codebox{riscv\_defines}、\codebox{pipe\_regs}、\codebox{cpu\_top}、\codebox{soc\_top}、存储器、MMIO、\codebox{basys3\_top}、\codebox{tb\_top}
-& 连接五级流水线，集成 SoC 与板级工程，编写整核测试及构建回归脚本，完成时序优化、综合实现和上板验证。\\\bottomrule
+& 负责算术逻辑运算、分支结算、流水乘法与迭代除法，实现访存对齐、字节写掩码、CSR 与异常处理。\\\midrule
+C & \codebox{riscv\_defines}、\codebox{pipe\_regs}、\codebox{cpu\_top}、\codebox{soc\_top}、存储器、MMIO、\codebox{basys3\_top}
+& 负责五级流水线的顶层连接、段间寄存器、存储器与外设接口，完成 SoC 集成、板级工程搭建、综合实现与时序优化。\\\bottomrule
 \end{tabularx}\tabend
-表中 A、B、C 对应首页三位组员。各人负责相应模块的单元测试，三人共同编写测试程序和 TinyOS。整核联调时，我们结合有效位、写使能和停机原因检查各模块的接口时序与外设行为。
+表中 A、B、C 分别为苏姜禹、倪子航、缪子涵。三人共同编写测试程序和测试台，完成模块单元测试、整核仿真、TinyOS 联调与 Basys3 上板验证。联调时，我们结合有效位、写使能和停机原因检查接口时序与外设行为。
 
 \section{CPU 总体设计}\label{sec:architecture}
 \subsection{指令分类与支持边界}
@@ -944,7 +944,7 @@ static unsigned free_banks(int launch)
 
 \Needspace{0.37\textheight}
 \subsection{Shell 与在线 C 程序}
-为便于上板操作，我们另行编写了《TinyOS Live v1.5 用户手册》。手册介绍串口连接、任务管理、C 程序开发与装载，并附有命令速查表、快捷键与错误码。各项操作对应的手册页码见本报告附录 D。
+为便于上板操作，苏姜禹编写了《TinyOS Live v1.5 用户手册》。手册介绍串口连接、任务管理、C 程序开发与装载，并附有命令速查表、快捷键与错误码。各项操作对应的手册页码见本报告附录 D。
 
 增强终端的 \id{ls -l} 合并主机 \id{software/programs/} 和板端 \id{apps} 的程序列表。\id{PC} 表示主机上有源码，\id{loaded} 表示已装入且空闲，\id{running} 表示正在执行。板端的 \id{appinfo} 列出镜像、分区和保留标记，\id{ps} 列出当前任务。
 
