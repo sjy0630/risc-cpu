@@ -74,7 +74,7 @@ py -3 -B scripts/check_live.py --port COM12
 
 | 主题 | 操作与观测 | 报告引用 |
 | --- | --- | --- |
-| 运行时加载 | 在空提示符输入 `load software/live/sum.c`，看到 `APP OK` 后运行。示例 `state.c` 修改全局变量，重跑仍为 42。 | [加载与数据恢复](LiveC.md#protocol)、[板端结果与主机标注](evidence/live-board.txt) |
+| 运行时加载 | 当时在空提示符使用旧路径 `load software/live/sum.c`，看到 `APP OK` 后运行。示例 `state.c` 修改全局变量，重跑仍为 42。 | [加载与数据恢复](LiveC.md#protocol)、[板端结果与主机标注](evidence/live-board.txt) |
 | 资源互斥和异常恢复 | 运行中的 app 拒绝覆盖和重复启动，均为 `EBUSY`。损坏的 CRC 和接收超时各返回一次 `EIO`，之后 `fib 30` 返回 832040。 | [验收脚本](../scripts/check_live.py)、[异常路径及恢复](LiveC.md#results) |
 | 调度与计算 | 实板四任务下 `matmul` 输出 `19 22 / 43 50` 和 977 周期。引脚级仿真中同一默认输入为 921 周期。两者运行条件不同，差值不能直接作为一次任务切换开销。 | [实板验收](evidence/live-board.txt)、[仿真日志](evidence/live-sim.txt) |
 | 资源和时序 | 对比同一器件上两次 50 MHz 实现，列出指令容量、LUT、FF、BRAM、WNS 与 WHS。 | [实现对照和时序约束范围](Timing.md#live-timing)、[Vivado 摘录](evidence/live-implementation.txt) |

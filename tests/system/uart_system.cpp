@@ -223,7 +223,7 @@ struct Board {
         check(count == names.size(), "missing task rows");
     }
     void test_shell() {
-        cmd("version", "TinyOS Live v1.4");
+        cmd("version", "TinyOS Live v1.5");
         cmd("help", "appinfo", 6000000);
         auto apps = cmd("apps", "blink");
         for (auto name : {"swsort", "rider"})
@@ -318,11 +318,11 @@ struct Board {
         cmd("kill 1", "OK");
         check(!dut.led && !dut.display, "Rider retained LED or SEG");
     }
-    void load_program(const std::string &name, unsigned bank, bool corrupt = false) {
+    void load_program(const std::string &name, unsigned bank, bool corrupt = false, bool keep = false) {
         auto packet = packet_for(name, true);
         if (corrupt) packet[32] ^= 1;
         unsigned writes = live_writes;
-        bool ok = transfer(packet, 15000000, "load " + std::to_string(bank) + " " + name);
+        bool ok = transfer(packet, 15000000, "load " + std::to_string(bank) + " " + name + (keep ? " keep" : ""));
         check(ok != corrupt, "AP03 wrong upload status");
         if (corrupt) return;
         unsigned start = bank == 0 ? 0 : bank == 1 ? 512 : 768;
@@ -482,6 +482,47 @@ struct Board {
         cmd("run rider", "PID 1");
         cmd("kill rider", "OK");
     }
+    void test_kept() {
+        // test_dice left an idle, full-area image. No AP03 may displace it.
+        cmd("slots dice", "BANKS 0 0 1 7");
+        cmd("load 2 fib keep", "EBUSY");
+        cmd("unload app", "OK");
+        check(!dut.live_exec, "last unload left code executable");
+        cmd("unload dice", "ESRCH");
+        cmd("unload blink", "EINVAL");
+        cmd("slots fib", "BANKS 7 7 0 0");
+        load_program("fib", 2, false, true);
+        cmd("load 1 fib keep", "EBUSY");
+        cmd("slots fib", "BANKS 3 3 4 4");
+        load_program("hold", 1, false, true);
+        load_program("matmul", 0, false, true);
+        cmd("slots", "SLOTS 0");
+        cmd("slots hold", "BANKS 0 0 2 7");
+        cmd("appinfo", "keep ready name=fib");
+        cmd("load 1 sort keep", "EBUSY");
+        cmd("hold &", "PID 1");
+        cmd("unload hold", "EBUSY");
+        cmd("load", "EBUSY");
+        cmd("kill hold", "OK");
+        cmd("unload hold", "OK");
+        cmd("slots fib", "BANKS 2 2 4 5");
+        cmd("fib 10", "55\r\n");
+        cmd("matmul", "19 22\r\n43 50");
+        load_program("sort", 1, false, true);
+        cmd("sort 9 3 7 1", "1 3 7 9");
+        cmd("unload app", "OK");
+        cmd("sort 9 3 7 1", "EINVAL");
+        cmd("app", "19 22\r\n43 50");  // active alias fell back to bank 0
+        load_app("sum");
+        cmd("fib 10", "EINVAL");
+        cmd("slots sum", "BANKS 0 0 1 7");
+        cmd("unload sum", "OK");
+        load_app("legacy");
+        cmd("unload app", "OK");
+        cmd("appinfo", "No app");
+        cmd("slots", "SLOTS 7");
+        std::cout << "PASS kept AP03 x3, unload/reuse, busy protection, full-area switch" << std::endl;
+    }
     void test_live() {
         cmd("run blink", "PID 1");
         if (!dut.live_exec) {
@@ -525,6 +566,7 @@ struct Board {
         load_app("sum");
         run_result("sum", 55);
         test_dice();
+        test_kept();
         std::cout << "PASS AP01/AP02 names, sum=55, state=42 twice, header and first-word timeout boundaries, CRC, "
                   << "yield, busy, kill, dice ownership, reload, writes="
                   << live_writes
@@ -546,7 +588,7 @@ struct Board {
         }
         for (auto b : frame) send(b);
         auto boot = wait_for("tinyos > ");
-        check(entered && boot.find("TinyOS Live v1.4") != std::string::npos, "wrong Shell");
+        check(entered && boot.find("TinyOS Live v1.5") != std::string::npos, "wrong Shell");
         if (live_only) {
             test_live();
             std::cout << "PASS UART system (live only), cycles=" << cycles << std::endl;

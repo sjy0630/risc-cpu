@@ -32,13 +32,32 @@ static int next_byte(void)
     return -1;
 }
 
+unsigned kept; /* one bit per manual bank, all bits for AP01/AP02 */
+
+static void restore_execution(void)
+{
+    unsigned any = 0;
+    for (unsigned i = 0; i < NBANK; ++i)
+        if (images[i].bytes) {
+            if (!images[active_bank].bytes) active_bank = i;
+            any = EXEC;
+        }
+    CODE_CTRL = any;
+}
+
+int unload_image(unsigned bank)
+{
+    if (!images[bank].bytes) return ESRCH;
+    kept &= ~(images[bank].meta.abi == LIVE_ABI ? 7u : 1u << bank);
+    images[bank].bytes = 0;
+    restore_execution();
+    return 0;
+}
+
 /* Never pass a corrupt frame's queued tail to the command parser. */
 static int discard(void)
 {
-    /* A failed replacement must not strand another bank in LOAD mode. */
-    unsigned any = 0;
-    for (unsigned i = 0; i < NBANK; ++i) any |= images[i].bytes;
-    CODE_CTRL = any ? EXEC : 0;
+    restore_execution();
     u32 last = ticks();
     do {
         u32 status = STATUS;
@@ -74,7 +93,8 @@ static int valid_meta(const LiveMeta *m, int bank)
     for (unsigned i = 0; i <= APP; ++i)
         if (registry[i].entry && equal(s, registry[i].name)) return 0;
     for (unsigned i = 0; i < NBANK; ++i)
-        if (images[i].bytes && equal(s, images[i].meta.name) && pid_of(APP+i) >= 0) return 0;
+        if (images[i].bytes && equal(s, images[i].meta.name) &&
+            (pid_of(APP+i) >= 0 || (bank >= 0 && (kept & (1u << i))))) return 0;
     return !topic(s, 0);
 }
 
@@ -120,8 +140,10 @@ int receive_app(int bank, const char *name)
             word |= (u32)c << (8 * (i & 3));
             if ((i & 3) == 3) {
                 if (i == 3) {
-                    if (bank < 0)
+                    if (bank < 0) {
+                        kept = 0;
                         for (unsigned j = 0; j < NBANK; ++j) images[j].bytes = 0;
+                    }
                     if (images[0].meta.abi == LIVE_ABI) images[0].bytes = 0;
                     image->bytes = 0;
                     CODE_CTRL = LOAD;

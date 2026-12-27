@@ -87,7 +87,7 @@ class EditorTests(unittest.TestCase):
             self.type(verb + " su\t")
             self.assertEqual(self.e.line, verb + " sum ")
         self.e.reset()
-        self.type("run sw\t")
+        self.type("run sws\t")
         self.assertEqual(self.e.line, "run swsort ")
         self.assertNotIn("sum", st.APPS)
 
@@ -199,11 +199,11 @@ class PathCompletionTests(unittest.TestCase):
 
     def test_commands_follow_directory_changes_without_restarting(self):
         with patch.dict(os.environ, TINYOS_PROGRAMS=str(self.dir)):
-            for name in ("blink.c", "help.c", "too_long_for_a_name.c", "bad-name.c"):
+            for name in ("blink.c", "help.c", "ls.c", "too_long_for_a_name.c", "bad-name.c"):
                 (self.dir / name).touch()
             found = st.programs()
             self.assertTrue({"alpha", "alpine", "fib", "matmul", "sort", "prime"} <= found.keys())
-            self.assertFalse({"beta", "other", "blink", "help", "too_long_for_a_name", "bad-name"}
+            self.assertFalse({"beta", "other", "blink", "help", "ls", "too_long_for_a_name", "bad-name"}
                              & found.keys())
             screen, sent = bytearray(), []
             t = st.ShellTerminal(screen.extend, sent.append)
@@ -212,7 +212,7 @@ class PathCompletionTests(unittest.TestCase):
             custom.touch()
             for prefix in ("", "run ", "kill ", "restart ", "time ", "help "):
                 t.editor.reset()
-                for c in prefix + "demo\t":
+                for c in prefix + "demo1\t":
                     t.key(c)
                 self.assertEqual(t.editor.line, prefix + "demo123 ")
             for command in ("demo123", "demo123 a b &", "run demo123 a", "time demo123 b"):
@@ -434,6 +434,122 @@ class TranscriptTests(unittest.TestCase):
         self.receive(b"run sort\r\nPID 1\r\nREADY\r\n")
         self.assertIsNone(self.t.editor.loaded_app)
 
+    def test_ls_merges_names_without_consuming_events_or_pasted_commands(self):
+        self.receive(st.PROMPT)
+        self.type("ls\rps\r")
+        self.assertEqual(self.tx, [b"apps\r"])
+        self.screen.clear()
+        self.receive(b"ap\r\n[PID 3] sum = 55\r\ntinyos > apps\r\n"
+                     b"blink (PID 1)\r\nswsort stopped\r\nrider stopped\r\n"
+                     b"bank 0 app code=600 data=0 CRC32=0xABCDEF12 ready name=fib\r\n"
+                     b"bank 1 app code=80 data=0 CRC32=0x12345678 ready name=extra\r\ntinyos > ")
+        self.assertEqual(self.tx, [b"apps\r", b"ps\r"])
+        self.assertIn(b"[PID 3] sum = 55", self.screen)
+        names = self.screen.split(b"= 55\r\n")[1].split(b"\r\x1b[K")[0].decode().split()
+        self.assertEqual(names, sorted(st.programs().keys() | set(st.BUILTINS) | {"bench", "extra"}))
+        self.assertEqual(self.t.editor.resident, {"extra", "fib"})
+        self.assertNotIn(b"CRC32", self.screen)
+        self.receive(b"ps\r\n2/4 used\r\ntinyos > ")
+        self.assertEqual(self.t.editor.history, ["ls", "ps"])
+
+    def test_detailed_listing_and_raw_apps(self):
+        self.receive(st.PROMPT)
+        self.type("ls -\t")
+        self.assertEqual(self.t.editor.line, "ls -l ")
+        self.type("\r")
+        reply = (b"apps\r\nblink (PID 1)\r\nswsort stopped\r\nrider stopped\r\n"
+                 b"bank 0 app code=600 data=0 CRC32=0xABCDEF12 ready name=matmul\r\n"
+                 b"bank 1 app code=80 data=0 CRC32=0x12345678 PID 2 name=prime\r\n"
+                 b"bank 2 app code=64 data=4 CRC32=0x12345678 ready name=remote\r\ntinyos > ")
+        self.screen.clear()
+        self.t.receive(reply)
+        rows = [line.split() for line in self.screen.decode().splitlines()]
+        for row in ("NAME SOURCE STATUS PID", "blink builtin running 1", "swsort builtin available -",
+                    "matmul PC loaded -", "prime PC running 2", "remote board loaded -",
+                    "fib PC available -"):
+            self.assertIn(row.split(), rows)
+        self.assertNotIn(b"CRC32", self.screen)
+        self.screen.clear()
+        self.type("apps\r")
+        self.t.receive(reply)
+        self.assertEqual(self.tx, [b"apps\r", b"apps\r"])
+        self.assertIn(b"PC       ", self.screen)
+        self.assertIn(b"bank 1 app code=80 data=0 CRC32=0x12345678 PID 2 name=prime", self.screen)
+        self.assertNotIn(b"SOURCE", self.screen)
+
+    def test_load_full_and_unload_kept_completion(self):
+        self.receive(st.PROMPT)
+        self.type("load --f\t")
+        self.assertEqual(self.t.editor.line, "load --full ")
+        self.type('"D:\\my programs\\demo.c"')
+        self.assertEqual(self.t.key("\r"), ("upload_full", r"D:\my programs\demo.c"))
+        self.type("load --full\rload --bad x.c\rhelp unload\r")
+        self.assertFalse(self.tx)
+        self.type("ls -l\r")
+        self.receive(b"apps\r\nbank 2 app code=64 data=4 CRC32=0x12345678 keep ready name=external\r\n"
+                     b"bank 1 app code=16 data=0 CRC32=0x12345678 keep PID 1 name=another\r\ntinyos > ")
+        self.assertIn(b"board    loaded", self.screen)
+        self.assertIn(b"board    running", self.screen)
+        self.type("unload ext\t\r")
+        self.assertEqual(self.tx[-1], b"unload external \r")
+        self.receive(b"unload external \r\nOK\r\ntinyos > ")
+        self.assertEqual(self.t.editor.resident, {"another"})
+        self.type("unload another\r")
+        self.receive(b"unload another\r\nEBUSY\r\ntinyos > ")
+        self.assertEqual(self.t.editor.resident, {"another"})
+
+    def test_listing_refresh_invalid_flag_no_images_and_errors(self):
+        self.receive(st.PROMPT)
+        self.type("ls -x\rhelp ls\r")
+        self.assertFalse(self.tx)
+        self.assertIn(b"Usage: ls [-l]", self.screen)
+        self.type("ls -l\r")
+        self.receive(b"apps\r\napp code=64 data=0 CRC32=0x12345678 ready name=onlyboard\r\ntinyos > ")
+        self.assertIn(b"onlyboard", self.screen)
+        self.screen.clear()
+        self.type("ls\r")
+        self.receive(b"apps\r\nblink stopped\r\nNo app - use load <path>\r\ntinyos > ")
+        self.assertNotIn(b"onlyboard", self.screen)
+        self.assertNotIn(b"No app", self.screen)
+        self.assertIn(b"blink", self.screen)
+        self.assertFalse(self.t.editor.resident)
+        self.screen.clear()
+        self.type("ls -l\r")
+        self.receive(b"apps\r\nEIO\r\ntinyos > ")
+        self.assertIn(b"EIO", self.screen)
+        self.assertNotIn(b"SOURCE", self.screen)
+        self.assertTrue(self.screen.endswith(st.PROMPT))
+
+    def test_all_examples_launch_by_name_and_daemons_keep_the_prompt(self):
+        self.receive(st.PROMPT)
+        with patch.dict(os.environ, TINYOS_PROGRAMS=""):
+            programs = st.programs()
+            expected = "arithmetic dice fib matmul prime sort state sum switches triangular wait"
+            for name in expected.split():
+                with self.subTest(name=name):
+                    command = name + " &" if name in ("dice", "wait") else name
+                    self.assertEqual(self.t.dispatch(name), ("program", (programs[name], command)))
+            for name in ("dice", "wait"):
+                for cmd in (name + " &", "run " + name):
+                    self.assertEqual(self.t.dispatch(cmd), ("program", (programs[name], cmd)))
+                self.type(f"time {name}\r")
+                self.assertIn(b"Omit time", self.screen)
+            self.assertFalse(self.tx)
+            self.assertEqual(self.t.dispatch("sum"), ("program", (programs["sum"], "sum")))
+            self.assertEqual(self.t.dispatch("run sum"), ("program", (programs["sum"], "run sum")))
+            for name in st.BUILTINS:
+                self.type(name + "\r")
+                self.assertEqual(self.tx[-1], f"run {name}\r".encode())
+                self.receive(f"run {name}\r\nPID 1\r\ntinyos > ".encode())
+
+    def test_custom_override_uses_its_own_launch_policy(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, TINYOS_PROGRAMS=folder):
+            path = Path(folder) / "wait.c"
+            path.write_text("int main(void) { return 1; }\n")
+            self.assertEqual(self.t.dispatch("wait"), ("program", (path, "wait")))
+            path.write_text("/* tinyos: background */\nint main(void) { return 2; }\n")
+            self.assertEqual(self.t.dispatch("wait 2"), ("program", (path, "wait 2 &")))
+
     def test_appinfo_restores_completion_after_reattach(self):
         self.receive(st.PROMPT)
         self.type("appinfo\r")
@@ -472,7 +588,7 @@ class SessionTest(unittest.TestCase):
     def test_background_then_matrix_then_foreground_and_failed_launch(self):
         term, sent = MagicMock(), []
         port = term.serial
-        wire = bytearray(b"TinyOS Live v1.4\r\ntinyos > ")
+        wire = bytearray(b"TinyOS Live v1.5\r\ntinyos > ")
         screen = bytearray()
         term.console.write_bytes.side_effect = screen.extend
         type(port).in_waiting = PropertyMock(side_effect=lambda: len(wire))
@@ -496,8 +612,9 @@ class SessionTest(unittest.TestCase):
 
         def write(data):
             sent.append(data)
-            if data == b"slots\r":
-                wire.extend(f"slots\r\nSLOTS {next(slots)}\r\ntinyos > ".encode())
+            if data.startswith(b"slots "):
+                mask = next(slots)
+                wire.extend(data + f"\nBANKS {mask} {mask} 0 0\r\ntinyos > ".encode())
             elif data.startswith(b"load "):
                 wire.extend(data + b"\nAPP READY\r\n")
             elif data.startswith(b"AP03"):
@@ -519,10 +636,10 @@ class SessionTest(unittest.TestCase):
                 patch.object(st, "read_key", side_effect=commands):
             st.interact(term, download.AppKeys(term), download._write_all)
         self.assertEqual(sent, [
-            b"slots\r", b"load 2 prime\r", packet("prime", 2), b"prime 1000000 &\r",
-            b"slots\r", b"load 0 matmul\r", packet("matmul", 0), b"matmul 1 2 1 12 -3,4\r",
-            b"slots\r", b"load 1 fib\r", packet("fib", 1), b"time fib 10\r",
-            b"slots\r", b"ps\r",
+            b"slots prime\r", b"load 2 prime\r", packet("prime", 2), b"prime 1000000 &\r",
+            b"slots matmul\r", b"load 0 matmul\r", packet("matmul", 0), b"matmul 1 2 1 12 -3,4\r",
+            b"slots fib\r", b"load 1 fib\r", packet("fib", 1), b"time fib 10\r",
+            b"slots sort\r", b"ps\r",
         ])
         self.assertIn(b"Time 123 cycles", screen)
         self.assertNotIn(b"APP READY", screen)
@@ -593,7 +710,7 @@ class SessionTest(unittest.TestCase):
         replies = {b"load\r": b"load\r\nAPP READY\r\n", frame: b"APP OK\r\ntinyos > ",
                    b"run sum \r": b"run sum \r\nPID 1\r\ntinyos > "}
         sent, screen = self._paste_while_busy(
-            "load demo.app\rrun su\t\rexit\r", replies, frame=frame,
+            "load --full demo.app\rrun su\t\rexit\r", replies, frame=frame,
             during_compile=b"\r\n[PID 1] prime 10 = 4\r\ntinyos > ")
         self.assertIn(b"[PID 1] prime 10 = 4", screen)
         self.assertEqual(sent, [b"fib 10\r", b"load\r", frame, b"run sum \r"])
@@ -601,7 +718,7 @@ class SessionTest(unittest.TestCase):
     def test_rejected_upload_never_starts_old_program_and_recovers_at_prompt(self):
         frame = struct.pack("<4sIII", b"AP01", 4, 0, zlib.crc32(b"abcd")) + b"abcd"
         sent, screen = self._paste_while_busy(
-            "load demo.app\rrun app\r",
+            "load --full demo.app\rrun app\r",
             {b"load\r": b"load\r\nEBUSY\r\ntinyos > ", b"ps\r": b"ps\r\ntinyos > "},
             frame=frame, after="ps\rexit\r")
         self.assertIn(b"Cleared queued input", screen)
@@ -698,7 +815,7 @@ class SessionTest(unittest.TestCase):
         keys = download.AppKeys(term)
         with patch.object(download, "read_app", return_value=frame) as read_app, \
                 patch.object(st, "console_mode", return_value=nullcontext()), \
-                patch.object(st, "read_key", side_effect=list("\nload test.app\n\x1d")):
+                patch.object(st, "read_key", side_effect=list("\nload --full test.app\n\x1d")):
             st.interact(term, keys, download._write_all)
         self.assertEqual(sent, [b"\r", b"load\r", frame])
         read_app.assert_called_once_with(Path("test.app"))

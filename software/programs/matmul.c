@@ -1,3 +1,4 @@
+/* tinyos: input matrix */
 #include "tinyos.h"
 
 /* A compact argument supplies one digit per element. Signed lists are

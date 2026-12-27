@@ -1,3 +1,4 @@
+/* tinyos: background */
 #include "apps.h"
 
 /* Both outputs are acquired atomically at launch. The Shell owns the UART. */

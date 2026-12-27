@@ -1,6 +1,12 @@
 # 系统扩展验收与实验报告同步
 
-本文分开列出 v1.4 的验收要求和旧镜像的测量结果。当前操作见[部署步骤](LiveC.md#deploy)和[串口演示](Shell.md)。提交报告时应按实际运行的版本选择证据。
+本文分开列出 v1.5 的验收要求和旧镜像的测量结果。当前操作见[部署步骤](LiveC.md#deploy)和[串口演示](Shell.md)。提交报告时应按实际运行的版本选择证据。
+
+## TinyOS Live v1.5 分区加载验收
+
+2026-12-27，Basys3 上的 RV02 系统帧 CRC32 为 `083EEA79`。电脑端 107 项测试通过，完整 UART 引脚仿真运行 544,380,204 个周期。见[仿真摘要和实板串口记录](evidence/tinyos-v15-load.txt)。
+
+实测同时保留 `fib`、`wait`、`state` 后，第四次加载返回 `ENOSPC`。运行中的 `wait` 拒绝卸载和整块替换。停止、卸载后，`sum` 复用分区 1，另两个程序仍能执行。完成整块模式和预编译 AP03 包测试后，所有应用分区均已释放。
 
 ## TinyOS Live v1.4 软件与 RTL 回归
 
@@ -14,14 +20,14 @@
 
 同一轮仿真中，`time matmul 1234 5678`、`time matmul 2 1234 5678` 和 `time matmul 2 2 2 1234 5678` 均显示 `Compute: 302 cycles`，总耗时分别为 86,641、86,675 和 86,033 周期。三条命令使用同一计算区间，实际读数仍可受分支预测器状态影响。以下实板检查尚待 v1.3 复测。
 
-## TinyOS Live v1.4 验收要求
+## TinyOS Live v1.5 验收要求
 
 以下是复测步骤和判据。每次运行请保存提交号、工具链、RV02 CRC32、命令、输入与原始日志。只有对应版本的实板记录才能确认上板结果。
 
 | 检查范围 | 操作与通过条件 |
 | --- | --- |
 | 电脑端 | `python3 -m unittest discover -s tests/system -p "test_*.py"`。检查 AP01/AP02/AP03 打包与校验、终端补全、排队、取消和错误恢复。缺少交叉编译器或串口依赖时应单列跳过项。 |
-| 构建与栈 | `python3 scripts/build_system.py` 生成 Boot 和系统镜像。核对系统代码不超过 16 KiB，静态数据不超过 3 KiB。用 `python3 scripts/build_app.py software/live/dice.c` 检查程序名和设备掩码 3。GCC 报告单函数栈帧超过 880 B 应拒绝生成程序包。动态栈和调用链仍需单独审查。 |
+| 构建与栈 | `python3 scripts/build_system.py` 生成 Boot 和系统镜像。核对系统代码不超过 16 KiB，静态数据不超过 3 KiB。用 `python3 scripts/build_app.py software/programs/dice.c` 检查程序名和设备掩码 3。GCC 报告单函数栈帧超过 880 B 应拒绝生成程序包。动态栈和调用链仍需单独审查。 |
 | 内核 | `python3 scripts/test_kernel.py` 运行 `tasks`、`guard`、`frame`、`serial` 四组测试。覆盖四槽协作式调度、设备申请和释放、任务完成与消息通知、栈与帧校验、串口阻塞和复位。 |
 | 引脚级 RTL | 在系统与 Boot 构建后执行 `python3 scripts/test_system.py --bad-crc`。核对坏帧恢复、正常下载、命令响应、矩阵结果与计时、AP01/AP02/AP03 切换、骰子应用外设归属和任务回收。 |
 | Basys3 | 先按[串口步骤](Shell.md)验收。自动检查可在 Boot 输出 `READY` 时分别运行 `python3 scripts/check_board.py --port COM12` 和 `python3 scripts/check_live.py --port COM12`，替换实际端口。每次运行前均应回到 Boot 并释放电脑端串口。 |
@@ -30,13 +36,14 @@
 
 | 用例 | 预期 |
 | --- | --- |
+| 增强终端程序列表 | `ls` 按名称排序且无重复。应有 `blink`、`swsort`、`rider`、`bench` 和程序目录中的 11 个示例，不列出 `help`、`ps` 或 `app.ld`。输入 `wait` 后，`ls -l` 中 `wait` 显示 `PC`、`running`，PID 与 `ps` 一致。`kill wait` 后应显示 `loaded`。 |
 | 运行两个独立的计算程序 | 从空闲 Shell 启动 `prime 1000000 &`，再执行 `time matmul`。前台输出两行 `19 22`、`43 50` 和周期数，返回提示符后可用 `ps` 检查后台进度。 |
-| 加载 AP02 的 `sum.c` | `appinfo` 显示 `name=sum`。`run sum` 与 `run app` 都应报告 `[PID n] sum = 55`。旧 AP01 程序继续按 `app` 识别。 |
+| 整块加载 | 执行 `load --full software/programs/state.c`，输入 `state` 两次均应得到 42。执行 `unload state`，`slots` 应返回 `SLOTS 7`。 |
 | 在已加载 `state.c` 后注入坏帧 | 错误包头、非法 ABI 或新代码只传入前三个字节后超时，原程序仍可再次返回 42。写入首个完整指令字后再超时或 CRC 失败，`appinfo` 应显示无可执行程序，重新上传后恢复。 |
 | `blink`、`swsort` 与 `wait` 运行 | 含 Shell 共四项。`run prime` 应返回 `ENOSPC`，重复启动 `wait` 或尝试覆盖运行中的应用应返回 `EBUSY`。两次 `ps` 之间各任务应有进展，`kill wait` 后回到三个槽。 |
 | `dice` 同时请求 LED 与 SEG | 任一输出被占用时 `run dice` 返回 `EBUSY` 且不占用另一项。两项都空闲时应能启动，`gpio` 归属一致。按键后屏幕消息、LED 亮灯数和数码管点数一致。`kill dice` 后两项输出清零并释放。 |
 
-仅运行可信代码。当前任务都在 M 态，内核的设备归属检查适用于遵守系统调用约定的应用，无法拦截应用直接写 MMIO。测试骰子请重新编译本版 [dice.c](../software/live/dice.c)，不要复用早期直接写寄存器的程序包。
+仅运行可信代码。当前任务都在 M 态，内核的设备归属检查适用于遵守系统调用约定的应用，无法拦截应用直接写 MMIO。测试骰子请重新编译本版 [dice.c](../software/programs/dice.c)，不要复用早期直接写寄存器的程序包。
 
 ## 历史实测 · TinyOS Live v1.2
 
@@ -87,10 +94,10 @@
 
 ## 3. Basys3 现场演示脚本
 
-旧版人工操作见[开关、任务和跑马灯演示](BoardResults.md#manual-demo)。下面是针对 v1.4 的扩展验收方案。准备好与本次实现匹配的位流、正确镜像和仅翻转一个载荷位的坏帧。关闭其他占用串口的程序，保存带时间戳的双向日志。任一步不符就保留现场并记下最后一条成功命令。
+旧版人工操作见[开关、任务和跑马灯演示](BoardResults.md#manual-demo)。下面是针对 v1.5 的扩展验收方案。准备好与本次实现匹配的位流、正确镜像和仅翻转一个载荷位的坏帧。关闭其他占用串口的程序，保存带时间戳的双向日志。任一步不符就保留现场并记下最后一条成功命令。
 
 1. **先演示故障恢复。** 烧录后复位，串口设为 115200、8N1，待机每秒收到一次 `READY\r\n`。发送坏帧，应收到 NAK（`0x15`）。停止发送至少 250 ms，等下一次 READY。另试发送半帧后停发，收包期间连续 1 s 无字节应超时并可重试。
-2. **下载并交接串口。** 按[引导](UartBoot.md)发送 12 B 头（含 `RV02`）、16,384 B 指令段、8,192 B 数据段和 4 B CRC32，共 24,592 B。收到 ACK（`0x06`）后在同一串口切到终端，执行 `version` 和 `ps`，确认版本为 `TinyOS Live v1.4`，Shell 占 PID 0。
+2. **下载并交接串口。** 按[引导](UartBoot.md)发送 12 B 头（含 `RV02`）、16,384 B 指令段、8,192 B 数据段和 4 B CRC32，共 24,592 B。收到 ACK（`0x06`）后在同一串口切到终端，执行 `version` 和 `ps`，确认版本为 `TinyOS Live v1.5`，Shell 占 PID 0。
 3. **验证外设与并发。** 拨码置 `A372`，用 `sw` 核对，再用 `led 0x1234` 检查灯位。从空载依次输入 `run blink`、`run swsort`、`ps`，应分配 PID 1、2。LED 约每 500 ms 在 `FFFF` 和 `0000` 间切换。swsort 约每 10 ms 采样按键，只写数码管，默认显示 `A372`。两者间隔均含调度延迟。按上键开启排序，按左键应见 `237A`，按右键应见 `A732`。观察 LED 仍在切换，终端仍可响应。
 4. **制造冲突再回收。** 此时 `led 0x1234` 和 `bench sort` 均应返回 EBUSY，`kill 0` 应被拒绝。执行 `kill 1`，确认 LED 清零且排序仍可用。再次 `run blink` 应复用 1。依次 `kill 1`、`kill 2`，检查输出清零，用 `ps` 确认空载。
 5. **测量并重启。** 依次输入下表四条命令，每次等结果打印结束后再发下一条。执行 `reboot`，等 READY，改发[引导文档里的微程序](UartBoot.md)，应见 LED 为 `A55A`。按 BTNC 复位，重新下载系统镜像并复查 `ps`。记录同一位流更换软件的完整过程。

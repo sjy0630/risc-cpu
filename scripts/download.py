@@ -8,10 +8,10 @@ import time
 import zlib
 
 if __package__:
-    from .build_app import HEADER as APP_HEADER, HEADER2 as APP_HEADER2, CODE_SIZE, DATA_SIZE, parse_app
+    from .build_app import HEADER as APP_HEADER, HEADER2 as APP_HEADER2, CODE_SIZE, DATA_SIZE, parse_app, source_name
     from .build_system import system_images
 else:
-    from build_app import HEADER as APP_HEADER, HEADER2 as APP_HEADER2, CODE_SIZE, DATA_SIZE, parse_app
+    from build_app import HEADER as APP_HEADER, HEADER2 as APP_HEADER2, CODE_SIZE, DATA_SIZE, parse_app, source_name
     from build_system import system_images
 
 
@@ -29,9 +29,21 @@ def validate_app(frame):
     parse_app(frame)
 
 
+def source_path(path):
+    """Honor existing files before the pre-v1.4 example directory alias."""
+    path = Path(path).expanduser()
+    if path.suffix.lower() == ".c" and not path.exists():
+        old = Path(str(path).replace("\\", "/"))
+        if old.parent.name == "live" and old.parent.parent.name == "software":
+            moved = old.parent.parent / "programs" / old.name
+            if moved.is_file():
+                return moved
+    return path
+
+
 def read_app(path):
-    """Compile on this computer if given C source, otherwise read a packaged app."""
-    path = Path(path)
+    """Read a packet as linked, or compile a whole-area AP02 source."""
+    path = source_path(path)
     if path.suffix.lower() == ".c":
         if __package__:
             from .compile_local import compile_source
@@ -80,7 +92,7 @@ def _app_reply(port, command, expected, timeout, notify):
 
     while True:
         line = read()
-        if line in expected:
+        if (expected.fullmatch(line) if isinstance(expected, re.Pattern) else line in expected):
             if line != APP_READY:
                 read(prompt=True)
             return line
@@ -101,10 +113,12 @@ def _app_reply(port, command, expected, timeout, notify):
         raise OSError("TinyOS load failed: " + line[:-2].decode("ascii", "replace"))
 
 
-def load_app(port, frame, *, timeout=4.0, notify=None):
+def load_app(port, frame, *, timeout=4.0, notify=None, keep=False):
     """At an empty TinyOS prompt, load one app without running it or rebooting."""
     app = parse_app(frame)
     command = b"load" if app.slot is None else f"load {app.slot} {app.name}".encode()
+    if keep and app.slot is not None:
+        command += b" keep"
     _write_all(port, command + b"\r")
     _app_reply(port, command, (APP_READY,), timeout, notify)
     _write_all(port, frame)
@@ -112,40 +126,95 @@ def load_app(port, frame, *, timeout=4.0, notify=None):
     return app.name
 
 
-def _program_frame(source, free):
-    """Prefer a small bank. Banks 1 and 2 have identical capacity."""
+def _program_frame(source, free, preferred=0):
+    """Use the preferred bank set first. Banks 1 and 2 have equal size."""
     if not free:
-        raise RuntimeError("ENOSPC: no free task or app bank. Check ps and apps.")
+        raise RuntimeError("ENOSPC: no writable bank. Check apps, then kill or unload an app.")
     if __package__:
         from .compile_local import compile_cached, ProgramTooLarge
     else:
         from compile_local import compile_cached, ProgramTooLarge
-    slot = free.bit_length() - 1
+    slot = ((preferred & free) or free).bit_length() - 1
     try:
         frame = compile_cached(source, slot)
     except ProgramTooLarge:
         if not slot:
-            raise
+            raise ProgramTooLarge("Program exceeds bank 0. Try load --full PATH.") from None
         if not (free & 1):
             raise RuntimeError("ENOSPC: this program needs bank 0. Check ps and apps.") from None
         slot = 0
-        frame = compile_cached(source, slot)
+        try:
+            frame = compile_cached(source, slot)
+        except ProgramTooLarge:
+            raise ProgramTooLarge("Program exceeds bank 0. Try load --full PATH.") from None
     app = parse_app(frame)
-    if app.slot != slot or app.name != source.stem:
+    if app.slot != slot or app.name != source_name(source.stem):
         raise ValueError("compiled app does not match the requested name and bank")
     return frame
 
 
-def prepare_program(port, source, *, timeout=4.0, notify=None):
-    """Select a free bank and load the linked image. The caller issues the command."""
-    _write_all(port, b"slots\r")
-    masks = [f"SLOTS {i}\r\n".encode() for i in range(8)]
-    reply = _app_reply(port, b"slots", masks, timeout, notify)
+# New firmware reports writable, empty, same-name and manually retained masks.
+# Older v1.4 firmware rejects the extra argument. Only automatic launches may
+# fall back to its replaceable-bank protocol.
+_BANK_REPLY = re.compile(rb"(?:BANKS [0-7] [0-7] [0124] [0-7]|EINVAL slots)\r\n")
+
+
+def _banks(port, name, keep, timeout, notify):
+    command = b"slots " + name.encode("ascii")
+    _write_all(port, command + b"\r")
+    reply = _app_reply(port, command, _BANK_REPLY, timeout, notify)
+    if reply.startswith(b"EINVAL"):
+        if keep:
+            raise RuntimeError("Banked load needs TinyOS Live v1.5. Update the board firmware.")
+        _write_all(port, b"slots\r")
+        masks = [f"SLOTS {i}\r\n".encode() for i in range(8)]
+        free = masks.index(_app_reply(port, b"slots", masks, timeout, notify))
+        return free, free, 0
+    free, empty, same, held = map(int, reply.split()[1:])
+    if empty & ~free or held & free or same & empty:
+        raise RuntimeError("Invalid bank state from TinyOS. Check apps.")
+    if same & held:
+        if keep:
+            raise RuntimeError(f"EBUSY: {name} is loaded. Use unload {name} before replacing it.")
+        return 0, 0, same
+    if same and not same & free:
+        raise RuntimeError(f"EBUSY: {name} is running. Check ps.")
+    # Prefer reusing the same image, then a genuinely empty partition.
+    return free, same or empty, 0
+
+
+def prepare_program(port, source, *, timeout=4.0, notify=None, keep=False):
+    """Resolve a command or an explicit load against the current board state."""
+    source = source_path(source)
+    name = source_name(source.stem)
+    free, preferred, retained = _banks(port, name, keep, timeout, notify)
+    if retained:
+        return name  # launch exactly the image selected by an earlier load
     try:
-        frame = _program_frame(Path(source), masks.index(reply))
-    except OSError as err:  # file error with a known-good board prompt
+        frame = _program_frame(source, free, preferred)
+    except OSError as err:  # local file error after consuming the slots prompt
         raise RuntimeError(f"local build failed: {err}") from err
-    return load_app(port, frame, timeout=timeout, notify=notify)
+    return load_app(port, frame, timeout=timeout, notify=notify, keep=keep)
+
+
+def manual_input(path, full):
+    """Pin a bank by default. Never convert a prelinked binary to another layout."""
+    path = source_path(path)
+    if path.suffix.lower() == ".c" and not full:
+        return path
+    frame = read_app(path)
+    app = parse_app(frame)
+    if full and app.slot is not None:
+        raise ValueError("AP03 is linked to one bank. Omit --full or supply a C file.")
+    if not full and app.slot is None:
+        raise ValueError("AP01/AP02 replace all banks. Use load --full PATH.")
+    return frame
+
+
+def manual_upload(port, item, *, notify=None):
+    if isinstance(item, Path):
+        return prepare_program(port, item, keep=True, notify=notify)
+    return load_app(port, item, keep=True, notify=notify)
 
 
 def frame_from_images(rom, ram):
@@ -265,7 +334,7 @@ class AppKeys:
         except OSError as err:
             console.write(f"{err}. Wait for the Shell prompt before retrying.\r\n")
 
-    def upload(self, *, threaded=True, path=None):
+    def upload(self, *, threaded=True, path=None, full=False):
         term = self.term
         try:
             if path is None:
@@ -279,14 +348,13 @@ class AppKeys:
                     return
             if len(path) >= 2 and path[0] in ("'", '"') and path[-1] == path[0]:
                 path = path[1:-1]
-            frame = read_app(Path(path).expanduser())
+            item = manual_input(path, full)
         except (OSError, RuntimeError, ValueError, ImportError, EOFError) as err:
             term.console.write(f"\r\nLocal file error: {err}\r\n")
             self.display(PROMPT)
             return
 
-        # The terminal receiver and the uploader must never race for the
-        # same bytes. Pause only during the handshake, not during compilation.
+        # One reader owns the complete bank query, build and transfer.
         if threaded:
             term._stop_reader()
         try:
@@ -296,10 +364,13 @@ class AppKeys:
                 self.tail = b""
             else:
                 self._take_prompt()
-            name = load_app(term.serial, frame, notify=term.console.write_bytes)
+            name = manual_upload(term.serial, item, notify=term.console.write_bytes)
             term.console.write(f"APP OK. Enter 'run {name}' to start.\r\n")
             self.receive(PROMPT)
             return name
+        except (RuntimeError, ValueError, ImportError) as err:
+            term.console.write(f"{err}\r\n")
+            self.receive(PROMPT)
         except OSError as err:
             term.console.write(f"\r\n{err}. Wait for the Shell prompt before retrying.\r\n")
         finally:
@@ -311,7 +382,7 @@ def terminal(port, *, raw=False):
     from serial.tools.miniterm import Miniterm
 
     print("Terminal connected. Type exit at the tinyos > prompt to disconnect "
-          "(Ctrl+] also works in Boot/Rider). At an empty prompt, 'load <path>' "
+          "(Ctrl+] also works in Boot/Rider). At an empty prompt, 'load [--full] <path>' "
           "uploads a local .c or .app file; Ctrl+L clears the screen.",
           file=sys.stderr, flush=True)
     term = Miniterm(port, echo=False, eol="lf")
@@ -323,7 +394,7 @@ def terminal(port, *, raw=False):
             from .shell_terminal import interact
         else:
             from shell_terminal import interact
-        print("At tinyos > use apps to list programs. Try prime 100000 & or time fib 30. "
+        print("At tinyos > use ls to list programs or ls -l for status. Try prime 100000 & or time fib 30. "
               "Use arrows, Tab, Ctrl+R or help keys.", file=sys.stderr, flush=True)
         return interact(term, keys, _write_all)
     term.console.getkey = keys.getkey
@@ -355,17 +426,20 @@ def main():
     parser.add_argument("--attach", action="store_true", help="open an already-running Shell without sending a frame")
     parser.add_argument("--load", type=Path, metavar="FILE",
                         help="load .c or .app at an empty running TinyOS prompt, then disconnect")
+    parser.add_argument("--full", action="store_true", help="use with --load to replace all idle images")
     parser.add_argument("--no-terminal", action="store_true", help="exit immediately after ACK")
     parser.add_argument("--raw", action="store_true", help="use original miniterm without the line editor")
     args = parser.parse_args()
+    if args.full and not args.load:
+        parser.error("--full requires --load FILE")
     if sum((args.led_test, args.attach, bool(args.elf), bool(args.load))) != 1 or (args.attach and args.no_terminal):
         parser.error("choose an ELF file, --led-test, --load FILE or --attach (terminal required)")
     try:
         import serial
         args.port = resolve_port(args.port)
         if args.load:
-            frame = read_app(args.load)
-            print(f"{frame[:4].decode()} {len(frame)} bytes. Expecting an empty TinyOS prompt on {args.port}.",
+            item = manual_input(args.load, args.full)
+            print(f"Expecting an empty TinyOS prompt on {args.port}.",
                   file=sys.stderr, flush=True)
         elif not args.attach:
             frame = led_test_frame() if args.led_test else frame_from_elf(args.elf.read_bytes())
@@ -378,7 +452,7 @@ def main():
                 print(f"Attached to {args.port}. Press Enter at the Shell for a prompt.", file=sys.stderr)
                 return terminal(port, raw=args.raw)
             if args.load:
-                name = load_app(port, frame)
+                name = manual_upload(port, item)
                 print(f"APP OK. Reattach and enter 'run {name}' to start.")
                 return
             attempts = download(port, frame)

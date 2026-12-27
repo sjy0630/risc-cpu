@@ -1,5 +1,8 @@
 % !TeX program = xelatex
 % 用 XeLaTeX 编译，交叉引用更新后再编译一次。figures/ 与本文件同级。
+% macOS 上旧版 ctex 可能找不到 STHeiti，改用 TeX Live 自带的中文字体。
+\IfFileExists{/System/Library/Fonts/Supplemental/Songti.ttc}
+  {\PassOptionsToClass{fontset=fandol}{ctexart}}{}
 \documentclass[12pt, a4paper]{ctexart}
 
 % 页面、字体、段落
@@ -7,16 +10,20 @@
 \geometry{left=2.5cm, right=2.5cm, top=2.5cm, bottom=2.5cm}
 \pagestyle{empty}
 \usepackage{fontspec}
-\setmainfont{TeX Gyre Termes}
-\setsansfont{TeX Gyre Heros}
-\setmathrm{TeX Gyre Termes}
-\setmathsf{TeX Gyre Heros}
+% 按文件名查找 TeX Gyre，避免依赖系统字体注册。
+\newcommand{\gyrefont}[2]{#1{texgyre#2}[
+    Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,
+    ItalicFont=*-italic,BoldItalicFont=*-bolditalic]}
+\gyrefont{\setmainfont}{termes}
+\gyrefont{\setsansfont}{heros}
+\gyrefont{\setmathrm}{termes}
+\gyrefont{\setmathsf}{heros}
 \IfFontExistsTF{JetBrains Mono}{%
     \setmonofont{JetBrains Mono}[RawFeature=-calt]
     \setmathtt{JetBrains Mono}[RawFeature=-calt]
 }{%
-    \setmonofont{TeX Gyre Cursor}
-    \setmathtt{TeX Gyre Cursor}
+    \gyrefont{\setmonofont}{cursor}
+    \gyrefont{\setmathtt}{cursor}
 }
 \xeCJKsetup{EmboldenFactor=3}
 \usepackage{setspace,indentfirst}
@@ -116,9 +123,9 @@
     {\LARGE\bfseries 实验报告 5：简化的 RISC-V CPU 设计}\\[1.2em]
     \renewcommand{\arraystretch}{1.4}
     \begin{tabular}{@{}l@{\hspace{3.2em}}l@{\hspace{3.2em}}l@{}}
-        \makebox[3.5em]{组\hfill 员\hfill A}：\underline{\hspace{5.5em}} &
-        \makebox[3.5em]{组\hfill 员\hfill B}：\underline{\hspace{5.5em}} &
-        \makebox[3.5em]{组\hfill 员\hfill C}：\underline{\hspace{5.5em}} \\
+        \makebox[3.5em]{组\hfill 员\hfill A}：\underline{\makebox[5.5em]{\raisebox{0.12em}[0pt][0pt]{苏姜禹}}} &
+        \makebox[3.5em]{组\hfill 员\hfill B}：\underline{\makebox[5.5em]{\raisebox{0.12em}[0pt][0pt]{倪子航}}} &
+        \makebox[3.5em]{组\hfill 员\hfill C}：\underline{\makebox[5.5em]{\raisebox{0.12em}[0pt][0pt]{缪子涵}}} \\
         \makebox[3.5em]{学\hfill 号}：\underline{\hspace{5.5em}} &
         \makebox[3.5em]{学\hfill 号}：\underline{\hspace{5.5em}} &
         \makebox[3.5em]{学\hfill 号}：\underline{\hspace{5.5em}}
@@ -128,7 +135,7 @@
 \vspace{1em}
 \section{实验概述与小组分工}\label{sec:intro}
 \subsection{实验目标与开发环境}
-本实验参考《Verilog 数字系统设计教程》第 17 章，设计并实现了一颗 32 位顺序发射的 RISC-V 处理器。我们用五级流水线执行整数、访存和控制流指令，通过旁路、停顿和冲刷维持指令顺序语义，再把处理器接入同步存储器与板载外设，构成最小片上系统（SoC）。
+本实验以课程中的简化 CPU 设计为基础，实现了一颗 32 位顺序发射的 RISC-V 处理器。我们用五级流水线执行整数、访存和控制流指令，通过旁路、停顿和冲刷维持指令顺序语义，再把处理器接入同步存储器与板载外设，构成最小片上系统（SoC）。
 
 本次实验的验证工作分为以下三部分。
 \begin{enumerate}
@@ -147,25 +154,25 @@
 \end{tabularx}\tabend
 
 \subsection{配置与验证版本}
-固定镜像演示开启前递，采用静态不跳转预测，关闭 M 和 CSR 扩展。串口启动配置开启前递、2 位预测、RV32M 与 CSR。这两组实验均采用 50 MHz 板级时钟。下文 CPU 与 TinyOS Live v1.4 的联合仿真、布线使用 \id{6ee166d}。TinyOS Live v1.2 的实板数据来自先前的 \id{dd357dc} 硬件，详见第 \ref{sec:perf} 章。
+固定镜像采用静态不跳转预测，关闭 M 和 CSR 扩展。串口启动配置开启 2 位动态预测、RV32M 与 CSR。两种配置均开启前递，板级时钟为 50 MHz。
 
+CPU 仿真与布局布线采用 \id{6ee166d}，TinyOS Live v1.5 采用 \id{e5e77f3}。两个版本的 RTL 相同。第 \ref{sec:perf} 章分别列出 v1.5 的装载实测和早期固件的性能对照。
 
-本次仿真中，18 个常规测试台全部通过。程序级回归通过 60 项，跳过 2 项。补充整核测试覆盖 55 种指令。全功能设计在 20 ns 约束下的最差建立和保持裕量分别为 $+1.559$~ns、$+0.035$~ns。
-
+18 个常规测试台全部通过，程序级回归通过 60 项，跳过 2 项。补充整核测试覆盖 55 种指令。全功能设计在 20 ns 约束下的最差建立和保持裕量分别为 $+1.559$~ns、$+0.035$~ns。
 
 \Needspace{0.4\textheight}
 \subsection{小组分工}
 \tabstart{小组成员分工表}
 \begin{tabularx}{\linewidth}{@{}lP{.37\linewidth}Y@{}}\toprule
-成员 & 主要模块 & 设计和验证工作 \\\midrule
-A & \codebox{pc\_bpu}、\codebox{decoder}、\codebox{imm\_gen}、\codebox{regfile}、\codebox{hazard\_unit}、\codebox{forwarding\_unit}
-& 取指、分支预测、译码、立即数和寄存器堆。实现流水线冒险检测、前递选择并验证各类停顿与优先级。\\\midrule
+成员 & 主要模块 & 设计与实现工作 \\\midrule
+A & \codebox{pc\_bpu}、\codebox{decoder}、\codebox{imm\_gen}、\codebox{regfile}、\codebox{hazard\_unit}、\codebox{forwarding\_unit}、TinyOS
+& 负责取指、分支预测、译码、立即数生成、寄存器堆、冒险检测与前递控制，独立设计并实现 TinyOS。\\\midrule
 B & \codebox{alu}、\codebox{branch\_resolve}、\codebox{mul\_div}、\codebox{lsu\_align}、\codebox{csr\_file}
-& 运算、分支结算、流水乘法与迭代除法、访存对齐、CSR 与异常语义。验证有符号边界、写掩码及系统状态变化。\\\midrule
-C & \codebox{riscv\_defines}、\codebox{pipe\_regs}、\codebox{cpu\_top}、\codebox{soc\_top}、存储器、MMIO、\codebox{basys3\_top}、\codebox{tb\_top}
-& 连接五级流水线，集成 SoC 与板级工程，编写整核测试及构建回归脚本，完成时序优化、综合实现和上板验证。\\\bottomrule
+& 负责算术逻辑运算、分支结算、流水乘法与迭代除法，实现访存对齐、字节写掩码、CSR 与异常处理。\\\midrule
+C & \codebox{riscv\_defines}、\codebox{pipe\_regs}、\codebox{cpu\_top}、\codebox{soc\_top}、存储器、MMIO、\codebox{basys3\_top}
+& 负责五级流水线的顶层连接、段间寄存器、存储器与外设接口，完成 SoC 集成、板级工程搭建、综合实现与时序优化。\\\bottomrule
 \end{tabularx}\tabend
-表中 A、B、C 对应首页三位组员。各人负责相应模块的单元测试，三人共同编写测试程序和 TinyOS。整核联调时，我们结合有效位、写使能和停机原因检查各模块的接口时序与外设行为。
+表中 A、B、C 分别为苏姜禹、倪子航、缪子涵。三人共同编写测试程序和测试台，完成模块单元测试、整核仿真、TinyOS 联调与 Basys3 上板验证。联调时，我们结合有效位、写使能和停机原因检查接口时序与外设行为。
 
 \section{CPU 总体设计}\label{sec:architecture}
 \subsection{指令分类与支持边界}
@@ -750,9 +757,9 @@ wire tx_push = word_write && wr_addr == TXDATA && !reset_pending;
 \source{对应测试为 \id{tb_bram}、\id{tb_mmio}、\id{tb_seg_scan}、\id{tb_uart} 和 \id{tb_soc}。}
 
 \Needspace{0.47\textheight}
-\section{基于自研 CPU 的 TinyOS}\label{sec:os}
+\section{基于自研 CPU 的 TinyOS Live v1.5}\label{sec:os}
 \subsection{系统结构与启动顺序}
-固定镜像可以直接执行一段测试程序。要在不重新配置 FPGA 的情况下更换程序，并让多个任务共享串口和显示设备，还需要一层软件管理。在 TinyOS Live v1.4 中，输入 \id{fib 30} 时，主机负责找到并编译源文件，Shell 接收程序，内核为其分配任务槽和栈。计算第 30 个斐波那契数的机器指令最终由自研 CPU 执行。
+在同一份 FPGA 配置下，我们先通过串口启动 TinyOS，再按需装入 C 程序。以计算斐波那契数为例，主机将 \id{fib.c} 交叉编译成机器码，板上 Shell 接收并校验程序包。执行 \id{fib 30} 时，内核分配任务槽和栈，由自研 CPU 算出结果。若程序已手动装入，下一次执行 \id{fib 20} 只需传递新参数。
 \begin{figure}[H]
 \centering\singlespacing
 \begin{tikzpicture}[x=1cm,y=1cm]
@@ -797,7 +804,7 @@ discard_tail();
 空间 & 地址区间 & 容量 & 用途 \\\midrule
 取指 & \id{0x10000} 至 \id{0x10FFF} & 4 KiB & Boot ROM，复位后首先执行。\\
 取指 & \id{0x0000} 至 \id{0x3FFF} & 16 KiB & 系统入口、内核、Shell 与内置任务。\\
-取指 & \id{0x4000} 至 \id{0x4FFF} & 4 KiB & 兼容整块装载，可分为三个程序区。\\\midrule
+取指 & \id{0x4000} 至 \id{0x4FFF} & 4 KiB & 默认划分为三个分区，也可整块装载。\\\midrule
 数据 & \id{0x0000} 至 \id{0x0FFF} & 4 KiB & Boot 常量区，串口配置下禁止改写。\\
 数据 & \id{0x1000} 至 \id{0x17FF} & 2 KiB & 交接后保存应用的初始数据快照。\\
 数据 & \id{0x1800} 至 \id{0x1FFF} & 2 KiB & 每次运行从快照恢复的应用工作区。\\
@@ -833,8 +840,8 @@ always @(posedge clk) begin
 end
 \end{lstlisting}
 \end{codesample}
-v1.4 系统代码占 15,164 B，剩余 1,220 B。静态区的常量、初值和零初始化数据分别占 1,812、4、952 B，共 2,768 B，距首个栈还剩 304 B。
-\source{分区依据为 \id{software/link.ld}、\id{rtl/soc/soc_top.v} 和本次构建的 \id{tinyos.map}。}
+系统数据区的高 8 KiB 中，四个任务栈和一个调度栈共占 5 KiB，留给静态数据的只有 3 KiB。链接时检查 \id{.text} 不超过 16 KiB，并限制 \id{__bss_end} 不高于 \id{0x2C00}，防止静态数据侵入第一个任务栈。
+\source{地址分配与链接断言见 \id{software/link.ld}，写窗控制见 \id{rtl/soc/soc_top.v}。}
 
 \subsection{系统调用与寄存器现场}
 任务把调用号放入 \id{a7}，用 \id{a0}、\id{a1} 传参，执行 ECALL。硬件记录 \id{mcause=11} 和 \codebox{mepc} 并跳往 \codebox{mtvec}。通用寄存器由汇编入口保存。普通结果放在 \id{a0}，64 位计数器的高、低半部分别通过 \id{a1}、\id{a0} 返回。
@@ -899,39 +906,69 @@ for (;;) {
 \end{codesample}
 例如 Shell 在等字符时进入 \codebox{WAIT\_RX}，\id{blink} 点亮 LED 后休眠 500 ms，进入 \id{SLEEP}。若没有就绪任务，内核轮询串口和时钟。期间有输入时 Shell 可以提前恢复。系统没有定时抢占，长循环须主动让出或休眠，否则 Shell 可能无法执行 \id{kill}。
 
-\subsection{三个程序分区共用写窗的实现}\label{sec:banks}
-分区号决定代码和数据放在哪里，PID 决定使用哪份寄存器现场和栈。AP03 把 4 KiB 应用指令区和两份 2 KiB 数据区分别按 $2:1:1$ 划分。内核在启动时从对应快照恢复工作区。同一个分区再次启动时可以得到不同的 PID。
+\Needspace{0.29\textheight}
+\subsection{应用分区与任务槽的管理}\label{sec:banks}
+分区号决定程序代码和静态数据的位置，PID 决定任务使用哪份寄存器现场和栈。手动装入三个程序后，即使三个分区都已占用，运行的任务仍可只有 Shell。启动其中一个程序时，内核才分配 PID，并从该分区的快照恢复工作区。
 \tabstart{AP03 的链接地址与容量，地址以十六进制表示}
-\begin{tabularx}{\linewidth}{@{}lYllll@{}}\toprule
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}\toprule
 分区 & 入口 PC & 代码容量 & 快照起点 & 工作区起点 & 每份数据容量 \\\midrule
 0 & \id{0x4000} & 2,048 B & \id{0x1000} & \id{0x1800} & 1,024 B \\
 1 & \id{0x4800} & 1,024 B & \id{0x1400} & \id{0x1C00} & 512 B \\
 2 & \id{0x4C00} & 1,024 B & \id{0x1600} & \id{0x1E00} & 512 B \\\bottomrule
-\end{tabularx}\tabend
-写入任一分区时，硬件会暂停整个应用区取指。此时调度器跳过所有在线任务，仍允许 Shell 和内置任务运行。校验结束后恢复有效分区。若错误发生在首个完整指令字写入前，旧应用仍可执行。开始覆盖后发生 CRC 错误，受影响的分区须重传，其他有效分区得以保留。
-\source{入口来自 \id{software/kernel/registry.c}，装载逻辑见 \id{software/apps/load.c}。}
+\end{tabular*}\tabend
 
-\Needspace{0.38\textheight}
+\subhead{判定分区能否写入}
+Shell 用 \id{kept} 的低三位记录手动保留的分区，位 $i$ 对应分区 $i$。下列代码先排除保留区，再遍历任务表，排除正在执行的在线程序。内置任务只占任务槽。若装入后要立即启动，还须检查是否有空闲 PID。
+\begin{codesample}
+\src{计算可写分区的位图}{software/apps/shell.c}
+\begin{lstlisting}[language=C,firstnumber=42]
+static unsigned free_banks(int launch)
+{
+    unsigned mask = 7 & ~kept, used = 0;
+    for (unsigned p = 1; p < NSLOT; ++p) {
+        int k = call(TASKINFO, p, 1);
+        if (k < 0) continue;
+        ++used;
+        if (!is_live(k)) continue;
+        mask &= ~(1u << (k-APP));
+    }
+    return launch && used == NSLOT-1 ? 0 : mask;
+}
+\end{lstlisting}
+\end{codesample}
+例如，保留分区 0 和 2 后，若分区 1 空闲且有空闲 PID，\id{slots} 返回 \id{SLOTS 2}。因为 $2=(010)_2$，所以只有分区 1 可写。即使分区 1 空闲，若三个用户任务槽全满，\id{slots} 也返回 0。此时仍可向分区 1 手动装入程序。
+
+\subhead{共享写窗与传输失败}
+三个分区共用一个模式寄存器。Shell 收包期间，调度器暂停所有在线任务，内置任务仍可运行。收齐首个指令字时，装载器才使待覆盖的镜像失效，切换到 \id{LOAD} 并开始写入。此前发生超时，原镜像仍可运行。此后若 CRC 校验失败，已覆盖的镜像必须重传，其他分区的有效镜像可恢复执行。
+\source{见 \id{software/kernel/registry.c} 和 \id{software/apps/load.c}。}
+
+\Needspace{0.37\textheight}
 \subsection{Shell 与在线 C 程序}
-v1.4 保留 \id{blink}、\id{swsort}、\id{rider} 等内置任务。斐波那契、素数统计、数字排序和矩阵乘法则保存在主机的 \id{software/programs/} 下。增强终端按名称选择源文件，查询空闲分区，按所选地址编译并上传。固件只需实现装载、调度和输入输出服务。
-\tabstart{Shell 命令的执行过程与资源需求}
+为便于上板操作，苏姜禹编写了《TinyOS Live v1.5 用户手册》。手册介绍串口连接、任务管理、C 程序开发与装载，并附有命令速查表、快捷键与错误码。各项操作对应的手册页码见本报告附录 D。
+
+增强终端的 \id{ls -l} 合并主机 \id{software/programs/} 和板端 \id{apps} 的程序列表。\id{PC} 表示主机上有源码，\id{loaded} 表示已装入且空闲，\id{running} 表示正在执行。板端的 \id{appinfo} 列出镜像、分区和保留标记，\id{ps} 列出当前任务。
+
+\tabstart{增强终端中的程序启动方式}
 \begin{tabularx}{\linewidth}{@{}lY@{}}\toprule
-命令 & 执行过程 \\\midrule
-\id{run swsort} & 从内置任务入口启动，读取拨码和按键，申请数码管。旧写法 \id{run sort} 仍指该任务。\\
-\id{sort 9 3 7 1} & 主机编译数字排序程序并按分区上传。板上任务读取命令行参数，打印 \id{1 3 7 9} 后退出。\\
-\id{prime 1000000 &} & 后台启动素数统计，Shell 返回提示符。可继续启动其他任务。\\
-\id{time matmul} & 前台运行矩阵乘法，Shell 等待该 PID 退出。计时包含调度和输出，排除主机编译和上传。\\
-\id{ps} 和 \id{slots} & 前者查询任务状态，后者给出可装载的分区位图。任务槽已满时位图为 0。\\\bottomrule
+命令 & 参数、执行方式与结果 \\\midrule
+\id{swsort} & 启动内置拨码排序任务，占用数码管。\id{run sort} 仍指向该任务。\\
+\id{sort 12 -3 7} & 在线 C 程序对有符号整数排序，输出 \id{-3 7 12}。\\
+\id{prime 1000000 &} & 在后台统计素数，Shell 返回 PID，其他任务可继续运行。\\
+\id{time matmul 1234 5678} & 前台计算两个二阶矩阵的乘积。\id{Compute} 统计计算区间，\id{Time} 还计入调度和输出，输入、编译和上传均在计时前完成。\\
+\id{wait} 和 \id{dice} & 默认在后台运行。前者循环让出 CPU，后者申请 LED 和数码管。\\\bottomrule
 \end{tabularx}\tabend
 
 \Needspace{10\baselineskip}
-\subsubsection{任务参数传递与输出}
-在线程序支持 \id{int main(void)} 和带 \id{argc}、\id{argv} 的入口。程序名在 \id{argv[0]}，参数总数最多 12 个词，命令行最长 255 字节。内核构造任务首帧，设置入口 PC、原栈顶、参数和返回桩。程序返回时，退出码通过 \id{a0} 交给 EXIT，和程序输出分别处理。
 
-UART 由 Shell 统一使用。程序经 WRITE 输出字符，换行或累计到 48 B 时进入 \codebox{WAIT\_OUT}。Shell 通过 WAIT\_EVENT 读取输入、输出、消息或退出事件。它取走输出后，相应任务回到就绪态。后台输出带有 PID 和程序名，便于将不同任务的结果对应起来。
+\subsubsection{任务参数传递与输出}
+源文件 \id{fib.c} 首行用 \id{/* tinyos: input n=0..47 */} 声明输入范围。只输入 \id{fib} 时，增强终端提示填写下标，越界时要求重输。填入 30 后，板端收到的命令与直接输入 \id{fib 30} 相同。参数在启动前收集，运行中由 Shell 接收串口输入。
+
+在线程序可用 \id{int main(void)} 或带 \id{argc}、\id{argv} 的入口。命令行最长 255 字节，含 \id{argv[0]} 中的程序名共可传入 12 个词。内核在首帧设置 PC、栈指针、参数和返回桩。程序的退出码经 \id{a0} 交给 EXIT，与打印内容分开处理。
+
+程序经 WRITE 输出字符，换行或累计到 48 B 时进入 \codebox{WAIT\_OUT}。Shell 通过 WAIT\_EVENT 读取输入、输出、消息或退出事件。它取走输出后，相应任务回到就绪态。后台输出带有 PID 和程序名，便于将不同任务的结果对应起来。
 
 \subsubsection{设备互斥与运行边界}
-程序在包头声明 LED 和数码管需求。内核一次检查全部所需设备。若 \id{swsort} 已占用数码管，申请 LED 和数码管的 \id{dice} 启动失败，不能留下部分占用。任务退出或被终止后归还设备。重复启动或资源冲突返回 \id{EBUSY}，没有任务槽时可返回 \id{ENOSPC}。
+内核按包头一次检查全部设备需求。例如 \id{swsort} 已占用数码管时，启动 \id{dice} 返回 \id{EBUSY}，也不会占用 LED。任务退出或被终止后归还设备。没有空闲任务槽时返回 \id{ENOSPC}。
 
 所有任务共享机器模式和地址空间，系统调用中的资源检查无法阻止代码直接访问 MMIO。分区用于管理程序放置和生命周期，不提供硬件内存隔离。
 \source{命令解析见 \id{software/apps/shell.c}，主机终端见 \id{scripts/shell_terminal.py}。}
@@ -939,7 +976,7 @@ UART 由 Shell 统一使用。程序经 WRITE 输出字符，换行或累计到 
 \Needspace{0.58\textheight}
 \section{测试程序与装载流程}\label{sec:program}
 \subsection{三条装载路径}\label{sec:routes}
-以 \id{6ee166d} 为例，程序装到哪里、由谁启动，取决于运行时已有的环境。图 \ref{fig:routes} 按这两个问题区分固定裸机镜像、Boot 整体下载和 TinyOS 在线应用。主机负责汇编、编译与链接，CPU 最终都从指令存储器取机器码。
+图 \ref{fig:routes} 按上电后的运行状态区分三条路径。固定镜像随 FPGA 配置写入，系统镜像由 Boot 接收，在线应用由已经运行的 TinyOS 接收。主机负责汇编、编译与链接，三条路径最终都由 CPU 从指令存储器取指。
 \begin{figure}[H]
 \centering\singlespacing
 \begin{tikzpicture}[x=1cm,y=1cm]
@@ -956,7 +993,7 @@ UART 由 Shell 统一使用。程序经 WRITE 输出字符，换行或累计到 
 \draw[pathway] (\n1)--(\n2);\draw[pathway] (\n2)--(\n3);}
 \node[focus,minimum width=4.84cm] (a4) at (0,-6.76) {复位从 0 取指\\[-1pt]\footnotesize 无需 TinyOS};
 \node[focus,minimum width=4.84cm] (b4) at (5.36,-6.76) {Boot 跳转到 0\\[-1pt]\footnotesize 可启动 TinyOS 或裸机程序};
-\node[focus,minimum width=4.84cm] (c4) at (10.72,-6.76) {内核创建在线任务\\[-1pt]\footnotesize 从所选分区执行 \id{main}};
+\node[focus,minimum width=4.84cm] (c4) at (10.72,-6.76) {启动时创建在线任务\\[-1pt]\footnotesize 从所选分区执行 \id{main}};
 \foreach \n in {a,b,c}{\draw[control] (\n3)--(\n4);}
 \end{tikzpicture}
 \fig{从主机生成镜像到 CPU 执行第一条指令的三条路径}{fig:routes}
@@ -972,7 +1009,7 @@ AP03 & Shell & 32 B 头、单个分区的代码和初始数据 & 见表 \ref{tab
 \end{tabularx}\tabend
 RV01 和 RV02 的校验字放在末尾，覆盖帧头及负载。应用包的 CRC32 放在偏移 12，校验从偏移 16 一直算到包尾。AP01 只校验负载，AP02 和 AP03 还覆盖 16 B 的元数据。长度字段按小端发送。
 
-要更换整个系统，先回到 Boot 的 \id{READY}。要保留 Shell 和其他任务，只更换外部应用，就在 \id{tinyos >} 下发起装载，等到 \id{APP READY} 再传包。
+要更换整个系统，先回到 Boot 的 \id{READY}。在线装载时，增强终端先在 \id{tinyos >} 下请求装载，收到 \id{APP READY} 后才发送程序包。手动装载到 \id{APP OK} 即完成，启动命令可稍后发出。
 
 
 \subsection{测试目标与预期值}
@@ -1090,24 +1127,27 @@ done:
 第 10 至 13 行 & \id{t2} 是地址基址，必须等加载完成。写入地址 16 的值再读到 \id{t3}，计算得 \id{t4=32}。\\
 第 17 至 22 行 & 两个源都为 16，分支成立。错误路径不能把地址 16 清零。正确路径中 \id{t5=16}，返回 $32+16=48$。\\\bottomrule
 \end{tabularx}\tabend
-本次 XSim 日志记录 44 拍、25 条退休指令、2 拍端口冲突和 3 拍数据相关停顿。终点 \id{a0=0x00000030}，与推导结果一致。若只检查 EBREAK 是否发生，错误分支同样可能正常停机，测试就会漏掉错误。
-\source{源码从 \id{tests/asm/hazards.S} 第 4 行开始。结果见 \id{build/isa/hazards/run.log}。}
+XSim 仿真共运行 44 拍，退休 25 条指令，端口冲突占 2 拍，数据相关停顿占 3 拍。终点 \id{a0=0x00000030}，与推导结果一致。若只检查 EBREAK 是否发生，错误分支同样可能正常停机，测试就会漏掉错误。
+\source{测试程序为 \id{tests/asm/hazards.S}，上面的代码从第 4 行开始。}
 
 \Needspace{0.43\textheight}
 \subsection{先装入系统，再运行有参数的 C 程序}\label{sec:upload}
 \subsubsection{从主机交接给 Boot}
-系统程序采用 \codebox{rv32im\_zicsr} 和 ILP32。第一条命令生成 Boot 初值与内核镜像。第二条命令在已配置串口启动位流的板上等待 \id{READY}，随后从 \id{build/system/tinyos.elf} 打包下载。端口号以 Windows 上的 COM12 为例。
+系统程序采用 \codebox{rv32im\_zicsr} 和 ILP32。先生成 Boot 初值和系统镜像，再向已配置串口启动位流的 Basys3 下载系统。以下以 Windows 的 COM12 为例。
 \begin{terminal}
 python scripts/build_system.py
 .\uart.cmd COM12 download
 \end{terminal}
-本次系统仿真使用 24,592 B 的 RV02 帧，CRC32 为 \id{5A575EB8}。主机提取 ELF 中的指令和数据段，补齐容量后封装。Boot 从数据总线写入镜像，校验成功后跳到地址 0。此时系统入口取代 Boot，串口转入 Shell 交互。
+下载器从 \id{build/system/tinyos.elf} 提取指令和数据，补齐后封装为 24,592 B 的 RV02 帧。12 月 27 日实板所用帧的 CRC32 为 \id{083EEA79}。Boot 校验通过后跳到地址 0，系统启动并显示提示符。输入 \id{version}，回读为 \id{TinyOS Live v1.5}。
 
 \subsubsection{从一条命令到分区内的机器码}
-在增强终端输入 \id{time fib 30}，主机先查询 \id{slots}，再为可用分区选择链接地址。以本次引脚级测试为例，\id{fib} 链接到分区 2，指令入口为 \id{0x4C00}。同一份源代码若改装到分区 1，就要针对 \id{0x4800} 重新链接。缓存命中可省去编译，程序包仍需上传。
+以三个分区均为空时首次执行 \id{fib 30} 为例。增强终端向 Shell 发送 \id{slots fib}，得到 \id{BANKS 7 7 0 0}。四个数依次是可写、空且可写、同名、手动保留的分区位图。主机优先复用同名的可写分区，其次选择空分区，最后才替换其他闲置的自动装载镜像。同类候选按 2、1、0 的顺序尝试，给大程序留出分区 0。
+
+本例选中分区 2，入口为 \id{0x4C00}。若程序超出小分区容量且分区 0 可写，主机改按 \id{0x4000} 链接。编译缓存也按分区区分，以免将机器码放到错误地址。
+
 \begin{codesample}
-\src{解析命令行中的数字并输出 F(30)}{software/programs/fib.c}
-\begin{lstlisting}[language=C,firstnumber=3]
+\src{解析下标并输出斐波那契数}{software/programs/fib.c}
+\begin{lstlisting}[language=C,firstnumber=4]
 int main(int argc, char **argv)
 {
     unsigned n = argc == 2 ? tiny_decimal(argv[1], 47) : ~0u;
@@ -1127,37 +1167,39 @@ int main(int argc, char **argv)
 }
 \end{lstlisting}
 \end{codesample}
-打包器将 360 B 机器码和 6 B 初始数据连同 32 B 头部封成 398 B 的 AP03 包。主机发送 \id{load 2 fib}，收到 \id{APP READY} 后再发送二进制。板端回送 \id{APP OK} 后执行命令，内核将 \id{fib} 和 \id{30} 作为两个字符串交给任务。返回时程序输出 832,040，退出码为 0。两者在串口协议中分别表示计算结果和结束状态。
+按表 \ref{tab:appframe} 的实板回读，分区 2 的 \id{fib} 包含 360 B 代码和 6 B 初值，加上 32 B 头部共 398 B。主机发送 \id{load 2 fib}，等到 \id{APP READY} 后传包，收到 \id{APP OK} 后再发 \id{fib 30}。内核将两个字符串交给程序，程序打印 \id{832040}，随后返回 0。若已有同名保留镜像，主机直接发启动命令，省去编译和传包。
 
-\Needspace{0.4\textheight}
-\subsection{整块装载与分区装载的对照}
+\Needspace{0.42\textheight}
+\subsection{分区装载与整块装载的对照}
 \subsubsection{按包头和链接地址核对应用}
-AP03 与 AP02 的头部都是 32 B。AP03 的偏移 16 存放 ABI 版本 2，偏移 17 的高位记录分区号，最低两位标识 LED 和数码管。偏移 18 至 31 保存以零结尾的名称。装载器将数据尾部的零补入快照，未使用的代码位置填入 EBREAK。
-\tabstart{v1.4 引脚级仿真实际使用的应用包，容量与长度以字节计}\label{tab:appframe}%
-\begin{tabularx}{\linewidth}{@{}Yllrrrl@{}}\toprule
-程序 & 协议 & 入口 & 代码 & 初值 & 包长 & CRC32 \\\midrule
-\id{sum} & AP01 & \id{4000} & 64 & 0 & 80 & \id{42C63B03} \\
-\id{sum} & AP02 & \id{4000} & 64 & 0 & 96 & \id{7E957918} \\
-\id{state} & AP02 & \id{4000} & 44 & 1 & 77 & \id{CA0E93F6} \\\midrule
-\id{matmul} & AP03 & \id{4000} & 1,456 & 42 & 1,530 & \id{76BB694A} \\
-\id{sort} & AP03 & \id{4800} & 364 & 6 & 402 & \id{43560DF8} \\
-\id{fib} & AP03 & \id{4C00} & 360 & 6 & 398 & \id{E3AE3B7D} \\
-\id{prime} & AP03 & \id{4C00} & 448 & 6 & 486 & \id{80CCAD28} \\\bottomrule
-\end{tabularx}\tabend
-分区 0 的 AP03 包最长为 $32+2048+1024=3104$ B，分区 1 和 2 各为 $32+1024+512=1568$ B。表中的初值指实际传输的字节数，不含补零区。相同地址的两行代表不同时刻的装载，不能同时占用同一分区。
+AP02 与 AP03 都有 32 B 头部。AP03 在偏移 16 处写入 ABI 版本 2，偏移 17 的高六位记录分区号，低两位声明 LED 和数码管需求。偏移 18 至 31 存放以零结尾的名称。未传输的快照尾部补零，空余指令位置填入 EBREAK。
+\tabstart{v1.5 实板应用包，入口为十六进制地址，长度以字节计}\label{tab:appframe}%
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lllrrrrl@{}}\toprule
+程序 & 协议 & 分区 & 入口 & 代码 & 初值 & 包长 & CRC32 \\\midrule
+\id{state} & AP03 & 0 & \id{4000} & 44 & 1 & 77 & \id{4C5944B7} \\
+\id{wait} & AP03 & 1 & \id{4800} & 20 & 0 & 52 & \id{AE959F6E} \\
+\id{fib} & AP03 & 2 & \id{4C00} & 360 & 6 & 398 & \id{E3AE3B7D} \\\midrule
+\id{state} & AP02 & 整块 & \id{4000} & 44 & 1 & 77 & \id{CA0E93F6} \\\bottomrule
+\end{tabular*}\tabend
+前三行对应同时驻留的三个程序，末行对应整块装载。两份 \id{state} 长度相同，因 ABI 等元数据也参与校验，CRC32 不同。分区 0 的包长上限为 $32+2048+1024=3104$ B，分区 1 和 2 各为 $32+1024+512=1568$ B。
 
-\subsubsection{手动装载与重复启动}
-若要手动更换整个应用区，先等在线程序退出，再在增强终端逐行输入以下命令。第一行在本机调用 \id{build_app.py}，默认生成 AP02。安装成功后可查询包信息，重复启动时无需重复下载。
+\subsubsection{手动装载、启动与释放}
+手动分区装载同样使用 AP03，主机在装载命令末尾追加 \id{keep}。下例中 \id{appinfo} 显示 \id{keep ready}，此时程序已保留，尚未分配 PID。
+
 \begin{terminal}
-load software/live/sum.c
+load software/programs/sum.c
 appinfo
-run sum
+sum 10
+sum 100
+unload sum
 \end{terminal}
-\id{sum.c} 用 \id{volatile} 保存累加器，每加一次就调用 \id{yield()}。十次循环后经 \id{main} 直接返回 $1+\cdots+10=55$，Shell 以 PID 和名称报告返回值。兼容 AP01 时，程序以 \id{app} 命名。
+两次运行分别输出 \id{55} 和 \id{5050}，均返回 0。\id{sum.c} 每累加 64 项调用一次 \id{yield()}。正常退出或 \id{kill} 只结束任务，\id{unload sum} 才释放保留的镜像。
 
-\subhead{用第二个程序检查每次启动的数据初值}
-\id{state.c} 将 \id{seed} 初始化为 41，将 \id{visits} 放到零初始化区。入口先给 \id{visits} 加 1，再返回 \id{seed++ + visits}。连续两次 \id{run state} 都应得到 42。若沿用上次工作区，第二次就会得到 44。该用例能同时检查初值恢复和零填充。
-\source{包格式和容量见 \id{software/include/abi.h}、\id{software/live/app.ld} 和 \id{scripts/build_app.py}。}
+\subhead{整块装载与数据恢复}
+停止所有在线任务后，执行 \id{load --full software/programs/state.c}。生成的 AP02 镜像替换原有程序，独占 4 KiB 代码区和 2 KiB 工作区。预编译的 AP01、AP02 包也须使用 \id{--full}，AP03 包只能装到其链接分区。
+
+\id{state.c} 先将初值为 0 的 \id{visits} 加 1，再返回 \id{seed++ + visits}，其中 \id{seed} 初值为 41。若沿用上次的工作区，第二次将得到 $42+2=44$。两次均返回 42，说明初值和零初始化数据都得到了恢复。
+\source{见 \id{software/programs/app.ld} 和 \id{scripts/build_app.py}。}
 
 \Needspace{0.52\textheight}
 \section{仿真验证与结果分析}\label{sec:verify}
@@ -1190,7 +1232,6 @@ run sum
 
 \subhead{整核配置与判据}
 \codebox{tb\_top} 同时例化开启前递的静态预测核、无前递静态核、1 位预测核和开启 M、CSR 的 2 位预测核。第一段程序要求普通退休 20 条、Store 3 次、Load 2 次。开启前递时还应精确出现 3 拍 ID 停顿，其中两拍来自单端口冲突，一拍来自加载依赖。
-\source{日志位于 \id{build/sim/} 下各测试台的 \id{.run.log} 文件，测试源码索引见 \id{tb/README.md}。}
 
 \Needspace{0.62\textheight}
 \subsection{关键时序波形}\label{sec:waves}
@@ -1219,7 +1260,6 @@ run sum
 
 第一组用读写使能互斥验证端口仲裁，第二组用最终寄存器值验证前递路径。仅观察 \codebox{stall\_id} 无法区分两者。
 
-
 \Needspace{0.48\textheight}
 \subsubsection{错误路径冲刷与预测器训练}
 第一个例子检查错误路径指令是否改变内存，第二个例子连续观察同一条循环分支。两者都通过比较预测地址和实际下一地址决定是否重定向。
@@ -1232,7 +1272,6 @@ run sum
 \tickat{275 ns}{计数减至零，预测器仍预测跳转。实际应顺序执行 \id{0x30}，故再次重定向并清除错误路径。}}
 
 这四次结算中有两次命中。它们说明了预测器的状态变化，程序整体命中率还需按全部控制流指令统计，见第 \ref{sec:bpu} 节。
-
 
 \Needspace{0.48\textheight}
 \subsubsection{流水乘法、基 4 除法与陷入返回}
@@ -1268,7 +1307,7 @@ run sum
 随机组在 x0 至 x7 间集中构造 ADDI、ADD、SUB、XOR、OR、AND 依赖，能检查前递和写回端的一致性。CSR 与陷入返回的逐条验证见第 \ref{sec:directed} 节。随机组不覆盖整套指令集，结果也不代表完整的 ISA 合规认证。
 
 仓库提供 \id{scripts/difftest.py}，支持将退休 PC、寄存器写回和存储访问与 Spike 对照。本次回归只统计 XSim 结果。
-\source{回归清单见 \id{build/isa/results.json} 及各用例的 \id{run.log}。测试适配及跳过原因见 \id{docs/Programs.md}，上游版本为 \id{61d7d48}。}
+\source{上游 \id{riscv-tests} 采用版本 \id{61d7d48}。}
 
 \Needspace{0.5\textheight}
 \subsection{逐条核对 55 种指令的执行事件}\label{sec:directed}
@@ -1294,37 +1333,32 @@ ECALL 位于 \id{0x10C}，陷入原因为 11。处理程序从 \id{0x180} 读取
 
 XSim 共运行 181 拍，核对 66 个事件，包括 64 次退休、1 次陷入和 1 次停机。51 次寄存器写回、5 次加载和 3 次存储符合预期。该补充用例与 18 个常规测试台、60 项程序回归分开统计。
 
-\source{汇编、补充测试台与逐条输出分别见 \id{witness.S}、\id{tb_report_isa.v} 与 \id{xsim.txt}，复现入口见附录。}
+\source{补充测试由 \id{witness.S} 和 \id{tb_report_isa.v} 组成，运行命令见附录 A。}
 
 \Needspace{0.5\textheight}
-\subsection{TinyOS Live v1.4 系统仿真}\label{sec:ostest}
-\subsubsection{从主机程序到串口引脚}
-主机侧 87 项单元测试全部通过，覆盖编译缓存、镜像打包、终端解析和异常处理。Icarus Verilog 随后运行四组内核专项测试，分别检查任务切换、栈哨兵、寄存器现场和串口阻塞。针对故障注入，测试台以正确检出故障作为通过条件。
-\tabstart{四组内核专项测试的实测结果}
-\begin{tabularx}{\linewidth}{@{}lrY@{}}\toprule
-用例 & 周期数 & 观测结果 \\\midrule
-\id{tasks} & 126,449 & 138 次陷入，126 次现场恢复检查，34 次切换。\\
-\id{guard} & 1,380 & 检出 PID 0 栈底哨兵被破坏。\\
-\id{frame} & 1,599 & 检出注入 PID 0 的 x8 现场错误。\\
-\id{serial} & 103,996 & 覆盖发送队列满、接收等待、帧错误和重启。\\\bottomrule
+\subsection{TinyOS Live v1.5 系统仿真}\label{sec:ostest}
+\subsubsection{主机测试与串口引脚仿真}
+12 月 27 日的主机回归通过 107 项测试，覆盖交叉编译、应用打包、分区选择、参数提示与终端交互。例如，测试在 \id{time fib} 后依次输入负数、越界值、非法字符串和 47，检查最终只提交 \id{time fib 47}。
+
+整机测试用 Verilator 驱动 UART 引脚，在 50 MHz 下每位持续 434 拍。测试台从 Boot 开始发送镜像，在串口提示符下发命令，同时监视指令写入、应用区取指和任务切换。整轮共运行 544,380,204 拍，记录 301,279 次 ECALL 和同样多的 MRET。该周期数包含串口收发和各项等待，不能用来表示单个程序的运行时间。
+
+\subsubsection{并发执行与装载失败恢复}
+在分区 2 后台执行 \id{prime 1000000 &}，此时 \id{SLOTS 3} 表示可写分区为 0 和 1。测试台翻转分区 0 的 \id{matmul} 包中首个代码字节的一位，保留原 CRC32。装载器拒绝坏包后，测试台检查应用取指已重新开放，随后重传正确的程序包。矩阵输出为
+\[
+\begin{pmatrix}19&22\\43&50\end{pmatrix}.
+\]
+矩阵结果只能说明新程序运行正确。为检查原来的后台任务能否继续执行，测试台还核对了 \id{prime} 仍在任务表中，并且在线任务的让出计数有所增加。
+
+\tabstart{UART 引脚仿真中的分区和任务检查}\label{tab:ostest}%
+\begin{tabularx}{\linewidth}{@{}P{.18\linewidth}Y@{}}\toprule
+检查项 & 操作和通过条件 \\\midrule
+任务槽复用 & \id{prime}、\id{hold}、\id{probe} 与 Shell 占满四槽时，\id{slots} 返回 0。终止 \id{hold} 后重启 \id{probe}，PID 从 3 变为 2，入口仍在分区 0。\\
+保留与卸载 & 依次保留 \id{fib}、\id{hold}、\id{matmul}。运行中的 \id{hold} 拒绝卸载。终止并卸载后，\id{slots fib} 返回 \id{BANKS 2 2 4 5}，分区 1 可重新装入 \id{sort}。\\
+首字写入边界 & 传完包头后只发送 3 B 代码即超时，旧 \id{state} 仍返回 42。发送 4 B 后再超时，旧镜像失效，须重新装载。\\
+整块兼容 & 兼容 AP01 和 AP02。无参启动 \id{sum} 返回 55，连续启动 \id{state} 两次均返回 42。卸载最后一个镜像后，应用区取指关闭。\\
+外设与复位 & 拨码排序依次得到 \id{A372}、\id{237A}、\id{A732}。软复位后回到 Boot，用 RV01 装入裸机程序，LED 寄存器为 \id{A55A}。\\\bottomrule
 \end{tabularx}\tabend
-Verilator 5.020 在 50 MHz 配置下通过 UART 引脚收发，每位 434 拍。先注入错误 CRC，再发送完整 RV02 帧。累计到第 226,023,179 拍时，Boot 完成 6,144 次字写入并交接到 PC 0，与 $(16384+8192)/4$ 一致。重启后单独用 RV01 下载 LED 程序，交接前写入 4,096 字。
-
-\subsubsection{应用程序的并发装载测试}
-后台启动分区 2 的 \id{prime}，查询得到 \id{SLOTS 3}。其二进制低三位为 011，表示分区 0 和 1 可用。覆盖分区 2 会收到 \id{EBUSY}。分区 0 的矩阵程序先因 CRC 错误被拒绝，重新装载后输出正确矩阵。下列片段来自同一次仿真，省略了中间命令和重复提示符。
-\begin{terminal}
-tinyos > time matmul
-19 22
-43 50
-Compute: 1370 cycles
-Time 95212 cycles (1904 us)
-\end{terminal}
-矩阵计算本身耗时 1,370 拍，前台任务从启动到退出耗时 95,212 拍。后者还计入任务调度、输出和后台任务占用的周期。随后 \id{prime}、\id{hold}、\id{probe} 与 Shell 占满四槽，\id{slots} 返回 0，重启和释放槽位的检查也通过。
-
-
-整机测试运行 513,316,800 拍，记录 260,934 次 ECALL 陷入和同样多的 MRET 返回。除 AP03 并发外，兼容测试还确认旧包求和为 55，\id{state} 连续两次返回 42，拨码排序结果依次为 \id{A372}、\id{237A} 和 \id{A732}。
-
-\source{以上均为软件或 RTL 仿真。引脚级记录见 \id{build/uart-check/system.log}，历史实板数据另见第 \ref{sec:perf} 章。}
+\source{以上为 UART 引脚仿真结果。第 \ref{sec:board15} 节使用 Basys3 的实际串口回读，分别核对程序驻留、卸载与分区复用。}
 
 \Needspace{0.45\textheight}
 \section{FPGA 实现、上板验证与性能分析}\label{sec:perf}
@@ -1357,7 +1391,6 @@ WNS 和 WHS 分别表示最差建立、保持时间裕量。本次两类检查�
 
 \subhead{时序结论的适用范围}
 内部无缺少时钟的寄存器，也无未约束的最大延迟端点。22 个输入与 28 个输出未指定外部延迟。DRC 有 8 条警告，\id{DPOP-1}、\id{DPOP-2} 各 4 条，涉及 DSP 输出和乘积寄存器。已约束的内部路径满足 50 MHz，板外接口仍需单独验证。
-\source{当前数据来自布线后的 \id{timing.rpt}、\id{resources.rpt}、\id{checks.rpt} 和 \id{drc.rpt}。历史数据见 \id{docs/Timing.md} 与 \id{docs/evidence/shell-v12-implementation.txt}。}
 
 \Needspace{0.5\textheight}
 \subsection{三种分支预测方式的同镜像对照}\label{sec:bpu}
@@ -1388,15 +1421,43 @@ WNS 和 WHS 分别表示最差建立、保持时间裕量。本次两类检查�
 对 \codebox{bench\_mix}，静态和 2 位预测的 ID 停顿均为 1 拍，而重定向相差 $1345-78=1267$ 次。周期差为 $12226-9692=2534$ 拍，恰好是重定向差的两倍。图 \ref{fig:w3} 中重定向之后 EX 连续两拍无效，解释了本组实验的差值。其余三组也满足这一关系。
 \subhead{增加一位方向状态的收益}
 以静态预测为基准，采用 2 位预测后四个程序依次少用 17.78\%、12.29\%、19.10\% 和 20.73\% 的周期。与 1 位预测相比，2 位预测在 \id{branch}、\id{mix} 中分别再减少 56 和 98 拍，在 \id{dep}、\id{mem} 中则得到相同结果。收益取决于分支方向序列。
-\source{计数逻辑见 \id{tests/isa/isa_soc.v}。完整周期、停顿、返回值及镜像摘要保存在 \id{build/perf/results.csv}。}
+\source{周期、退休和重定向计数由测试台 \id{tests/isa/isa_soc.v} 采集。}
 
 \Needspace{0.5\textheight}
-\subsection{板级输入、输出与运算验证}
+\subsection{TinyOS Live v1.5 的 Basys3 实板验证}\label{sec:board15}
+2026 年 12 月 27 日，通过 COM12 连接 Basys3。下载 CRC32 为 \id{083EEA79} 的 RV02 系统帧后，\id{version} 回读 \id{TinyOS Live v1.5}。实验检查三个程序能否同时保留，以及更换一个程序后其余两个能否继续执行。
 
-\textbf{实板记录的版本}\quad 以下串口实测来自 2026 年 12 月 26 日的 Basys3 记录。硬件版本为 \id{dd357dc}，使用 50 MHz 串口位流和 JTAG，未写 Flash。本次 \id{6ee166d} 的验证止于仿真与位流生成，尚未在板上复测。
+\subsubsection{三个程序同时驻留}
+在增强终端依次装入 \id{fib}、\id{wait} 和 \id{state}。以下是串口记录中的命令与 \id{appinfo} 回读，省略了逐次装载成功的提示。
+\begin{terminal}
+tinyos > load software/programs/fib.c
+tinyos > load software/programs/wait.c
+tinyos > load software/programs/state.c
+tinyos > appinfo
+bank 0 app code=44 data=1 CRC32=0x4C5944B7 keep ready name=state
+bank 1 app code=20 data=0 CRC32=0xAE959F6E keep ready name=wait
+bank 2 app code=360 data=6 CRC32=0xE3AE3B7D keep ready name=fib
+\end{terminal}
+三个分区都显示 \id{keep ready}，增强终端的 \id{ls -l} 将三个程序均列为 \id{loaded}，PID 栏为空。此时再装入 \id{sum}，终端提示 \id{ENOSPC}，重复装入 \id{fib} 则提示 \id{EBUSY}。虽然无法再写入新程序，执行已有的 \id{fib 10} 仍得到 55，\id{state} 返回 42。
 
+\subsubsection{分区复用与整块切换}
+\tabstart{实板上更换应用的操作及观察结果}\label{tab:board15}%
+\begin{tabularx}{\linewidth}{@{}P{.24\linewidth}Y@{}}\toprule
+操作 & 终端回读与判断 \\\midrule
+启动 \id{wait} & \id{wait} 以 PID 1 在后台运行。\id{unload wait} 和整块装入 \id{state} 均返回 \id{EBUSY}，运行中的指令区受到保护。\\
+停止并卸载 & \id{kill wait} 和 \id{unload wait} 先后返回 \id{OK}。再次卸载得到 \id{ESRCH}。\id{slots} 返回 \id{SLOTS 2}，仅分区 1 可写。\\
+装入 \id{sum} & \id{fib 20} 输出 6,765，\id{sum 10} 输出 55，\id{state} 再次返回 42。新程序和原来两个分区的程序都能运行。\\
+切换到整块模式 & 用 \id{unload app} 卸载刚装入的 \id{sum}，再整块装入 \id{state}。\id{appinfo} 只剩一条记录。按分区装入 \id{fib} 得到 \id{ENOSPC}，运行 \id{state} 仍返回 42。\\
+恢复分区模式 & \id{unload state} 后得到 \id{SLOTS 7}。装入预编译的 \id{fib.app}，执行 \id{fib 30} 输出 832,040。卸载后按名称运行 \id{fib 10} 得到 55。\\\bottomrule
+\end{tabularx}\tabend
+最后卸载 \id{fib}，\id{appinfo} 显示无应用，\id{ps} 显示 \id{1/4 used}，仅余 Shell。由此可见，释放任务槽和释放程序分区可以分别控制。
+\source{本次实测确认了系统帧的 CRC32，未记录 FPGA 位流的提交号。表 \ref{tab:impl} 中的布线结果仍按各工程版本列出。}
 
-\subsubsection{先用固定镜像核对板级信号}
+\Needspace{0.42\textheight}
+\subsection{固定镜像仿真与早期实板对照}
+以下外设和算术检查使用两组独立记录。固定求和镜像在 SoC 测试台中运行。串口实测来自 2026 年 12 月 26 日的 TinyOS Live v1.2，使用 \id{dd357dc} 的 50 MHz 位流，经 JTAG 配置。这些计时只用于同一平台上的对照。
+
+\subsubsection{固定镜像的输入与显示}
 在 \codebox{tb\_soc} 中，输入经过同步，处理器从 MMIO 读取拨码，写回 LED，再把两个字节相加，经数据 RAM 写入数码管寄存器。测试台每次更新输入后等待 60 拍，同时检查处理器仍在运行，小数点保持熄灭。
 \tabstart{固定求和镜像的 SoC 仿真，数值均为十六进制}
 \begin{tabularx}{\linewidth}{@{}lYll@{}}\toprule
@@ -1405,9 +1466,9 @@ WNS 和 WHS 分别表示最差建立、保持时间裕量。本次两类检查�
 \id{FF01} & \id{FF} 加 \id{01}，低字节恰好归零 & \id{FF01} & \id{0100} \\
 复位后 \id{0407} & 先检查两路清零，再计算 \id{04} 加 \id{07} & \id{0407} & \id{000B} \\\bottomrule
 \end{tabularx}\tabend
-\subsubsection{再用已有实板记录检查外设与计算结果}
+\subsubsection{TinyOS Live v1.2 的外设与计算结果}
 串口位流的板端记录能直接核对输入、输出寄存器及返回值。四种错误传输（错误标识、错误长度、半帧和错误 CRC）均收到 NAK。发送有效镜像后首次获得 ACK，镜像 CRC32 为 \id{6A8C88EF}。
-\tabstart{同一套实板配置下的串口回读}
+\tabstart{TinyOS Live v1.2 的 Basys3 串口回读}
 \begin{tabularx}{\linewidth}{@{}lY@{}}\toprule
 检查项 & 实际结果和交叉检查 \\\midrule
 开关与显示 & \id{SW=000F} 时，输出寄存器报告 \id{SEG=000F}。多次读取 LED，观察到 \id{FFFF} 与 \id{0000} 两种状态。\\
@@ -1417,10 +1478,9 @@ WNS 和 WHS 分别表示最差建立、保持时间裕量。本次两类检查�
 \end{tabularx}\tabend
 \subhead{串口回读的验证范围}
 寄存器值能验证处理器发出的读写和程序计算，但不能单独证明每个物理引脚、每一位数码管在所有输入下都正常。复测时还应改变拨码并观察实际灯光，对照同一时刻的寄存器读数。
-\source{实板记录见 \id{docs/evidence/} 中的 \id{shell-v12-board.txt} 和 \id{shell-v12-live.txt}。}
 
 \Needspace{0.5\textheight}
-\subsection{同一块板上的矩阵计算对照}
+\subsection{TinyOS Live v1.2 的矩阵计算对照}
 上一节用返回值判断运算是否正确。进一步比较程序执行时间时，需要固定运行平台和计时范围。已有实板实验在相同的 \id{dd357dc} 位流、工具链和负载下，仅更换两份固件。同一位流开启 M 扩展和 2 位预测，原版使用软件乘法，修改版使用原生乘法指令并按低 32 位累加。
 
 \subhead{输入与期望值}
@@ -1432,7 +1492,7 @@ WNS 和 WHS 分别表示最差建立、保持时间裕量。本次两类检查�
 \]
 \noindent 有符号点积一组按 $1$ 到 $8$ 与 $-1$ 到 $-8$ 依次相乘，输出应为 $-\sum_{k=1}^{8}k^2=-204$。四组输入在两版中均得到预期结果。每条命令先预热一次，再记录 9 次周期数，取中位数比较。
 
-\tabstart{矩阵程序的实板周期中位数与减少比例}
+\tabstart{v1.2 矩阵程序的实板周期中位数与减少比例}
 \begin{tabularx}{\linewidth}{@{}Ylrrr@{}}\toprule
 输入 & 结果（斜线分行） & 原版 & 修改版 & 周期减少 \\\midrule
 专用 $2\times2$ & \id{19 22 / 43 50} & 783 & 523 & 33.2\% \\
@@ -1455,14 +1515,16 @@ $2\times3$ 乘 $3\times2$ & \id{22 24 / 139 154} & 12,740 & 12,223 & 4.1\% \\
 \end{figure}
 \subhead{相同结果下的两种降幅}
 专用二阶矩阵在输出前停止计时，节省 260 拍，相当于 5.2 \(\mu\mathrm{s}\)。通用二阶矩阵虽节省 331 拍，但还包括参数查找、解析、格式化和串口输出，分母更大，降幅仅为 3.8\%。因此应在同一行内比较两版程序。该实验衡量软件实现变化，无法用于估算新版流水乘法器或分支预测器的独立收益。
-\source{两版帧校验字分别为 \id{A39DB6B7} 与 \id{6A8C88EF}。原始读数见 \id{docs/evidence/shell-v12-matrix.txt}。}
+\source{原版和修改版系统帧的 CRC32 分别为 \id{A39DB6B7} 和 \id{6A8C88EF}。}
 
 \Needspace{0.32\textheight}
 \section{实验总结与心得体会}\label{sec:summary}
+\begingroup
+\setstretch{1.18}
 \subsection{实验结论}
-我们在 Basys3 平台上实现了顺序发射的五级流水线 CPU。设计以有效位控制副作用，用前递和局部停顿处理数据依赖，用 EX 级重定向纠正预测。通过同步存储器、串口和 MMIO，处理器能执行裸机汇编、交叉编译的 C 程序，也能支持第 \ref{sec:os} 章的系统软件。
+我们在 Basys3 上实现了顺序发射的五级流水线 CPU。设计用有效位控制写回和访存，用前递与局部停顿处理数据依赖，在 EX 级纠正分支预测。18 个测试台全部通过，程序回归 60 项通过、2 项跳过，补充测试逐条核对了 55 种指令。已约束的内部路径满足 50 MHz 目标。四个测试程序在不同预测模式下退休数不变，2 位预测较静态预测节约了 12.29\% 至 20.73\% 的周期。
 
-18 个常规测试台全部通过，程序级回归 60 项通过、2 项按实现边界跳过。补充的整核程序分别核对了 55 种助记符的执行事件。v1.4 在引脚级仿真中通过了分区并发与错误恢复检查。已约束的内部路径满足 50 MHz 目标。不同预测模式下，四个程序的退休数不变，2 位预测较静态预测节约了 12.29\% 至 20.73\% 的周期。
+TinyOS Live v1.5 在 UART 引脚仿真中通过了并发装载与错误恢复检查。Basys3 上同时保留了三个 C 程序。替换分区 1 的程序后，另外两个分区的 \id{fib} 和 \id{state} 仍得到预期结果。卸载整块镜像后，三个分区全部恢复可写。
 
 \subsection{调试体会}
 \subhead{结构冒险和数据冒险的区分}
@@ -1475,49 +1537,59 @@ $2\times3$ 乘 $3\times2$ & \id{22 24 / 139 154} & 12,740 & 12,223 & 4.1\% \\
 联调时，顶层已连接 \codebox{ex\_is\_mul}，冒险单元却缺少对应输入，导致仿真无法展开。补齐端口后，还需把乘积和加载值一起纳入相关判断。否则，依赖乘积的下一条指令仍会提前进入 EX。修复后，我们分别运行 100 条独立乘法和 100 条连续依赖乘法，核对前者逐拍退休、后者相邻退休间隔为两拍。
 
 \subsection{限制与后续验证}
-现有测试没有穷举输入，也没有覆盖 FENCE.I 和非对齐异常恢复。板级时序检查还缺少完整的外部延迟条件。后续应对同一版本重新做拨码、串口和矩阵实板复测，并将位流、镜像摘要与串口输出一同保存。
+现有测试未覆盖 FENCE.I 和非对齐异常恢复，板级时序还缺少完整的外部延迟约束。v1.5 已实测装载和卸载，矩阵计时仍取自 v1.2。后续应在同一位流上复测拨码和矩阵运算，保存位流版本、系统帧校验值和串口记录。
 
 \subhead{AI 工具使用声明}
-本报告使用 OpenAI ChatGPT（Codex）辅助整理章节、核对 RTL 与测试记录、排查乘法相关停顿并修复接口、编写补充测试台、运行仿真和布局布线、提取波形并排版 LaTeX。图 \ref{fig:vivado} 为 Vivado 界面截图，图 \ref{fig:w1} 至图 \ref{fig:w6} 依据 XSim 导出的 VCD 绘制。实板数据引用项目已有记录，来源见第 \ref{sec:perf} 章。
+本报告使用 OpenAI ChatGPT（Codex）辅助整理章节、核对 RTL 与测试记录、排查乘法相关停顿并修复接口、编写补充测试台、运行仿真和布局布线、提取波形并排版 LaTeX。图 \ref{fig:vivado} 为 Vivado 界面截图，图 \ref{fig:w1} 至图 \ref{fig:w6} 依据 XSim 导出的 VCD 绘制。第 \ref{sec:perf} 章的实板数据取自各版本的 Basys3 串口回读。
 
-\Needspace{0.8\textheight}
-\section*{附录\quad 复现步骤与记录索引}\phantomsection\label{sec:appendix}
-\addcontentsline{toc}{section}{附录 复现步骤与记录索引}
+\endgroup
+\clearpage
+\section*{附录\quad 实验复现步骤与配套手册}\phantomsection\label{sec:appendix}
+\addcontentsline{toc}{section}{附录 实验复现步骤与配套手册}
+\begingroup
+\setstretch{1.1}
 \subhead{A\quad CPU 仿真与波形}
-在仓库根目录使用 Vivado 2019.1 命令行环境，配置 Python 3 和裸机 RISC-V GCC。上游 \id{riscv-tests} 取版本 \id{61d7d48}，可用 \id{--upstream} 指定本地副本。
+在仓库根目录配置 Vivado 2019.1、Python 3 和裸机 RISC-V GCC。用 \id{--upstream} 指定 \id{riscv-tests} 的本地副本，版本为 \id{61d7d48}。
+
 \begin{terminal}
 python scripts/run_sim.py
 python scripts/run_isa.py --sim xsim --suite all --bpu 2
 python scripts/run_perf.py --sim xsim --bpus 0,1,2
 python lab-report/verification/run_witness.py
 \end{terminal}
-依次执行常规测试、程序回归、预测对照和补充测试。本次在修复版 RTL 上复用相同源程序生成的 ELF，重新提取并核对双镜像。要导出正文波形，在 \id{build/sim} 打开 \codebox{sim\_tb\_top}，从仿真起点执行下列 XSim Tcl 命令。
+以上命令依次执行常规测试、程序回归、预测对照和补充测试。在 \id{build/sim} 中打开 \codebox{sim\_tb\_top}，从仿真起点执行以下 XSim Tcl 命令导出波形。
+
 \begin{terminal}
 open_vcd core.vcd
 log_vcd [get_objects -r /tb_top/full_core/*]
 run all
 close_vcd
 \end{terminal}
-\subhead{B\quad TinyOS Live v1.4}
-在 WSL 的 Ubuntu 24.04 中使用 RISC-V GCC 13.2.0、Icarus Verilog 和 Verilator 5.020。最后一条命令通过仿真串口发送错误帧和正确帧，无需连接板卡。
+\subhead{B\quad TinyOS Live v1.5}
+复现 \id{e5e77f3} 版本还需 pySerial、Icarus Verilog 和 Verilator。以下命令构建镜像并测试主机工具、内核和 UART 引脚。内核测试覆盖任务切换、栈底哨兵、现场恢复和串口阻塞。
 \begin{terminal}
 python3 scripts/build_system.py
 python3 -B -m unittest discover -s tests/system -p "test_*.py" -v
 python3 scripts/test_kernel.py
 python3 scripts/test_system.py --bad-crc
 \end{terminal}
+复现实板实验时，按第 \ref{sec:upload} 节下载系统，再按第 \ref{sec:board15} 节操作。
+
 \subhead{C\quad FPGA 工程与时序}
-生成 Boot 初值后，第一行在空的 \id{build/submit/} 中创建工程。移交时同时保留 \id{risc_cpu.xpr} 与 \id{risc_cpu.srcs/}。第二行单独建立实现工程，需使用空的工程输出目录。源码或初始化镜像变化后需重建工程副本。
+生成 Boot 初值后，分别在空目录中创建提交工程和实现工程。提交时保留 \id{risc_cpu.xpr} 和 \id{risc_cpu.srcs/}。若源码或镜像变化，应重建工程副本。
+
 \begin{terminal}
 vivado -mode batch -source fpga/scripts/create_submission.tcl
 vivado -mode batch -source fpga/scripts/build_uart.tcl
 \end{terminal}
-\tabstart{主要数据文件和复核位置}
-\begin{tabularx}{\linewidth}{@{}lY@{}}\toprule
-内容 & 仓库相对路径 \\\midrule
-常规与逐条测试 & \id{build/sim/}，\id{build/report-isa/xsim.txt} \\
-指令与性能回归 & \id{build/isa/results.json}，\id{build/perf/results.csv} \\
-系统与串口仿真 & \id{build/system/tinyos.map}，\id{build/uart-check/system.log} \\
-实现与实板记录 & \id{build/reports/}，\id{docs/evidence/shell-v12-*.txt} \\\bottomrule
-\end{tabularx}\tabend
+\subhead{D\quad TinyOS Live v1.5 配套用户手册}
+\noindent\id{TinyOS-Live-v1.5-RV32IM-使用手册.pdf}\par
+\smallskip
+\noindent\begin{tabularx}{\linewidth}{@{}P{.21\linewidth}Y@{}}\toprule
+手册页码 & 对应操作 \\\midrule
+第 2 至 5 页 & 连接串口、启动系统、查看任务和运行示例程序。\\
+第 6 至 9 页 & 编写 C 程序、调用系统接口、分区装载和卸载。\\
+第 10 至 12 页 & 排查连接和装载故障，查找命令、快捷键与错误码。\\\bottomrule
+\end{tabularx}
+\endgroup
 \end{document}

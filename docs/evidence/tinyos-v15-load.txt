@@ -1,0 +1,111 @@
+2026-12-27   TinyOS Live v1.5
+
+UART pin simulation (selected lines)
+tinyos > PASS AP03 concurrent prime + matmul, three users, restart, CRC isolation
+tinyos > PASS kept AP03 x3, unload/reuse, busy protection, full-area switch
+PASS AP01/AP02 names, sum=55, state=42 twice, header and first-word timeout boundaries, CRC, yield, busy, kill, dice ownership, reload, writes=14601 reads=668062 yields=9207
+PASS UART system, A372/237A/A732, reboot, cycles=544380204 traps=301279 mret=301279
+
+Basys3 serial session (host and board)
+TinyOS v1.5 CRC32 083EEA79
+b'version\r\nTinyOS Live v1.4\r\ntinyos > '
+TinyOS Live v1.5
+Basys3  RV32IM+Zicsr  50MHz  5-stage
+[ OK ] 4 slots, cooperative round-robin
+[ OK ] UART 115200   help | exit | Ctrl+C/U/L
+tinyos >
+tinyos > version
+TinyOS Live v1.5
+tinyos > load software/programs/fib.c
+APP OK. Enter 'run fib' to start.
+tinyos > load software/programs/wait.c
+APP OK. Enter 'run wait' to start.
+tinyos > load software/programs/state.c
+APP OK. Enter 'run state' to start.
+tinyos > appinfo
+bank 0 app code=44 data=1 CRC32=0x4C5944B7 keep ready name=state
+bank 1 app code=20 data=0 CRC32=0xAE959F6E keep ready name=wait
+bank 2 app code=360 data=6 CRC32=0xE3AE3B7D keep ready name=fib
+tinyos > ls -l
+NAME          SOURCE   STATUS     PID
+arithmetic    PC       available  -
+bench         builtin  available  -
+blink         builtin  available  -
+demo          PC       available  -
+dice          PC       available  -
+fib           PC       loaded     -
+hello         PC       available  -
+matmul        PC       available  -
+prime         PC       available  -
+rider         builtin  available  -
+sort          PC       available  -
+state         PC       loaded     -
+sum           PC       available  -
+switches      PC       available  -
+swsort        builtin  available  -
+triangular    PC       available  -
+wait          PC       loaded     -
+tinyos > load software/programs/sum.c
+ENOSPC: no writable bank. Check apps, then kill or unload an app.
+tinyos > load software/programs/fib.c
+EBUSY: fib is loaded. Use unload fib before replacing it.
+tinyos > fib 10
+55
+tinyos > state
+[PID 1] state = 42
+tinyos > wait
+PID 1
+tinyos > unload wait
+EBUSY wait (PID 1), try kill 1
+tinyos > load --full software/programs/state.c
+TinyOS load failed: EBUSY. Wait for the Shell prompt before retrying.
+tinyos > kill wait
+OK
+tinyos > unload wait
+OK
+tinyos > unload wait
+ESRCH check ps
+tinyos > slots
+SLOTS 2
+tinyos > load software/programs/sum.c
+APP OK. Enter 'run sum' to start.
+tinyos > fib 20
+6765
+tinyos > sum 10
+55
+tinyos > state
+[PID 1] state = 42
+tinyos > unload app
+OK
+tinyos > appinfo
+bank 0 app code=44 data=1 CRC32=0x4C5944B7 keep ready name=state
+bank 2 app code=360 data=6 CRC32=0xE3AE3B7D keep ready name=fib
+tinyos > load --full software/programs/state.c
+APP OK. Enter 'run state' to start.
+tinyos > appinfo
+app code=44 data=1 CRC32=0xCA0E93F6 ready name=state
+tinyos > load software/programs/fib.c
+ENOSPC: no writable bank. Check apps, then kill or unload an app.
+tinyos > state
+[PID 1] state = 42
+tinyos > unload state
+OK
+tinyos > slots
+SLOTS 7
+tinyos > load build/uart-check/fib.app
+APP OK. Enter 'run fib' to start.
+tinyos > fib 30
+832040
+tinyos > unload fib
+OK
+tinyos > fib 10
+55
+tinyos > unload fib
+OK
+tinyos > appinfo
+No app - use load <path>
+tinyos > ps
+PID NAME          STATE         RUNS     YIELDS
+0   shell         RUNNING      18398      16936
+1/4 used
+PASS real v1.5 on Basys3, COM12; all images released.

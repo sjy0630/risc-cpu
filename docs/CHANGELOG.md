@@ -1,7 +1,7 @@
 # TinyOS 更新日志
 
 本文件记录 TinyOS 串口操作系统的版本更新，版本号对应板端 `version` 命令的输出。TinyOS Live 沿用 RV02 Boot
-协议。v1.4 的按名启动使用 AP03，手动装载支持 AP01 和 AP02。12 月 26 日的 v1.2 启用了硬件乘除和动态预测，升级时需更新位流。TinyOS Live 之前的课程版（RV01）作为前身一并列出。
+协议。v1.5 的按名启动与手动分区加载均使用 AP03。`load --full` 支持 AP01 和 AP02。12 月 26 日的 v1.2 启用了硬件乘除和动态预测，升级时需更新位流。TinyOS Live 之前的课程版（RV01）作为前身一并列出。
 
 历史版本的详细实现与实测依据见 [Shell.md](Shell.md)、[LiveC.md](LiveC.md)、[System.md](System.md)、
 [BoardResults.md](BoardResults.md) 和 [UartBoot.md](UartBoot.md)。
@@ -10,6 +10,7 @@
 
 | 版本 | 时间 | 代码 | 摘要 |
 | --- | --- | --- | --- |
+| **v1.5** | 2026-12-27 | 基于 v1.4 | 统一分区加载、驻留保护、卸载和整块模式 |
 | **v1.4** | 2026-12-26 | 基于 v1.3 | 电脑端应用目录、编译缓存、AP03 三分区、前后台独立任务和标准输出 |
 | **v1.3** | 2026-12-26 | 基于 `e09dd9f` | 统一任务注册、设备、事件与矩阵计时，AP02 命名应用，四槽协作调度保持不变。 |
 | **v1.2** | 2026-12-26 | `dd357dc` 及矩阵优化 | 串口位流启用 M 扩展与 BPU=2，矩阵改用硬件 MUL。[实板复测](BoardResults.md#live-v12) |
@@ -20,10 +21,17 @@
 
 > `version` 命令和 v1.x 命名始于 `796df8a`；之前的 Live 初版在本文档中回溯记为 v1.0。
 
+## v1.5 · 分区加载与卸载（2026-12-27）
+
+- `load 路径` 与按名运行共用分区分配逻辑。手动加载的镜像保留到卸载、整块替换或系统重启，最多保留三个。
+- `unload NAME` 释放空闲镜像，运行中的程序须先停止。`load --full 路径` 供整块程序使用。
+- 从 v1.4 升级需下载新固件、重连增强终端。四槽协作式调度及 FPGA 位流不变。见[验证记录](SystemValidation.md)。
+
 ## v1.4 · 程序与系统分离（2026-12-26）
 
-- `fib`、`sort`、`matmul`、`prime` 移到 [software/programs](../software/programs)。增强终端按名称查找，使用与板端空闲分区匹配的程序包。新程序可使用 `main(argc, argv)` 及 [tinyos.h](../software/include/tinyos.h) 的字符、整数和格式化输出。
-- `NAME args` 前台执行，`NAME args &` 或 `run NAME args` 后台执行。两种方式均占一个 PID。`time NAME args` 测量前台运行，不含编译和上传。`run sort` 继续作为 `run swsort` 的别名。
+- 增强终端的 `ls` 列出可运行的程序名，`ls -l` 显示来源、状态和 PID。普通串口助手可用 `apps` 查看板上程序。
+- `fib`、`sort`、`matmul`、`prime` 和原 `software/live` 中的七个示例统一放入 [software/programs](../software/programs)，都可直接按名称运行。增强终端按名称查找，使用与板端空闲分区匹配的程序包。新程序可使用 `main(argc, argv)` 及 [tinyos.h](../software/include/tinyos.h) 的字符、整数和格式化输出。
+- `blink`、`swsort`、`rider` 可直接按名称启动。源文件首行单独标注 `/* tinyos: background */` 的程序默认后台运行，例如 `dice` 和 `wait`。其他用户程序用 `NAME args` 前台执行，`NAME args &` 或 `run NAME args` 后台执行。两种方式均占一个 PID。`time NAME args` 测量前台运行，不含编译和上传。`run sort` 继续作为 `run swsort` 的别名。
 - 保留四个 1 KiB 任务栈和协作式调度，最多三个不同的在线程序。AP03 按 2/1/1 KiB 分开链接代码、工作数据及快照。加载期间暂停其他在线任务，结束后恢复。旧格式可使用整个程序区。
 - 仅更新软件，已有匹配的 RV32IM Live 位流可直接更新系统和电脑端工具。[验证记录](SystemValidation.md)区分仿真与历史板测。
 

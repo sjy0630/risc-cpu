@@ -1,6 +1,6 @@
-# TinyOS Live v1.4 串口操作与上板验收
+# TinyOS Live v1.5 串口操作与上板验收
 
-[项目终端](../scripts/shell_terminal.py)在电脑上查找、交叉编译并上传程序。板上 [Shell](../software/apps/shell.c) 解析参数、启动任务并处理输出。`fib`、`prime`、`sort`、`matmul` 的源文件放在 [software/programs](../software/programs)，运算都由 FPGA 上的 RISC-V CPU 完成。`blink`、`swsort`、`rider` 和 `bench` 随系统镜像提供。版本变化见[更新日志](CHANGELOG.md)。
+[项目终端](../scripts/shell_terminal.py)在电脑上查找、交叉编译并上传程序。板上 [Shell](../software/apps/shell.c) 解析参数、启动任务并处理输出。所有独立 C 程序统一放在 [software/programs](../software/programs)，由 FPGA 上的 RISC-V CPU 执行。`blink`、`swsort`、`rider` 和 `bench` 随系统镜像提供。版本变化见[更新日志](CHANGELOG.md)。
 
 **PID 0 常驻 Shell，另有三个任务槽。** 前台程序和后台任务各占一个槽。单核 CPU 采用协作式轮转调度，长循环应定期调用 `yield()` 或休眠，否则 Shell 也无法执行 `kill`。每个任务有独立的栈，程序共享 M 态地址空间，只运行可信代码。
 
@@ -12,25 +12,46 @@
 
 | 板子当前状态 | 操作 |
 | --- | --- |
-| 已运行新版 TinyOS | 在 PowerShell 执行 `.\uart.cmd COM12`，按回车取得 `tinyos > ` 提示符，执行 `version` 检查是否为 `TinyOS Live v1.4`。 |
+| 已运行新版 TinyOS | 在 PowerShell 执行 `.\uart.cmd COM12`，按回车取得 `tinyos > ` 提示符，执行 `version` 检查是否为 `TinyOS Live v1.5`。 |
 | 使用未启用 M 扩展的旧位流 | 先按[完整部署](LiveC.md#deploy)构建 Boot、TinyOS 和位流并通过 JTAG 配置。 |
 | 已配置 RV32IM 位流，仅更新系统软件 | 在 Ubuntu 或 WSL 执行 `python3 scripts/build_system.py --system-only`。回到旧 Shell 输入 `reboot`，看到 `READY` 后按 `Ctrl+]` 释放串口，按下一行下载。 |
 | Boot 正在输出 `READY` | 确认已生成新版 `build/system/tinyos.elf`，在 PowerShell 执行 `.\uart.cmd COM12 download`。收到 ACK 后自动接入终端。 |
 
 **`reboot` 会结束当前任务并清除已加载应用。** 如果只想关闭窗口，在 `tinyos >` 输入 `exit` 断开即可（Boot/Rider 状态仍可按 `Ctrl+]`）。用 `.\uart.cmd COM12 check` 可以检查 Python 和 pySerial，这一步不会打开串口。
 
-## 从电脑启动程序
+## 查看和启动程序
 
-在 `tinyos >` 输入 `apps`，首行 `PC` 列出电脑上的程序，后面的行由板子列出常驻任务与已装入的镜像。输入 `appinfo` 可以只看板上镜像的名称、大小、CRC32 和运行状态。`ps` 显示已占用的任务槽。
+在增强终端的 `tinyos >` 提示符下输入 `ls`。终端合并内置程序、电脑目录里的程序和板上已装入的独立镜像，按名称排序，同名只列一次。列表只包含程序名，`help`、`ps` 等命令和链接脚本 `app.ld` 不在其中。查看[全部示例的参数和预期结果](Programs.md#tinyos-live-v15-的独立应用)。
+
+输入 `ls -l` 查看四列详情。`help ls` 可随时查看简明用法。
+
+| 列 | 含义 |
+| --- | --- |
+| `NAME` | 启动时输入的名字，省略 `.c` 后缀。 |
+| `SOURCE` | `builtin` 随系统提供，`PC` 在电脑上有源文件，`board` 仅在板上有已装入的镜像。 |
+| `STATUS` | `available` 可按名启动，`loaded` 已装入且空闲，`running` 正在运行。正在运行时优先显示 `running`。 |
+| `PID` | 运行中的任务号，可交给 `kill` 或 `restart`。 |
+
+例如，输入 `sum 10` 后再用 `ls -l` 查看。若板上仍保留刚运行的镜像，`sum` 的来源是 `PC`，状态为 `loaded`。状态只表明板上有同名镜像，源码可能已经改过。普通启动会重新检查源码。若旧镜像由 `load` 保留，须先用 `unload sum` 卸载。任务槽、程序分区或外设被占用时，列表里的程序仍可能暂时无法启动。
+
+`load 路径` 会保留一个分区。`unload NAME` 释放已停止的镜像。整块加载使用 `load --full 路径`，会替换全部闲置应用。详见[分区与卸载](LiveC.md#手动装载演示)。
+
+`apps` 分开列出电脑目录和板端信息，`appinfo` 查看板上镜像的大小、CRC32 和运行状态，`ps` 只显示已占用的任务槽。使用普通串口助手时可用 `apps` 查看板上程序，`ls` 和 `ls -l` 需要增强终端。
 
 | 命令 | 执行方式 |
 | --- | --- |
+| `blink`、`swsort`、`rider` | 直接启动内置后台任务，等效于 `run 名称`。`run sort` 兼容旧版拨码排序命令。 |
+| `bench sort` | 内置基准测试，先停掉其他后台任务。 |
+| `sum`、`fib`、`prime`、`sort`、`arithmetic`、`matmul` | 单独输入名称后按提示填写参数。空行或 Ctrl+C 取消。可直接输入 `sum 10` 或 `sort 12 -3 7`，分别得到 `55` 和 `-3 7 12`。 |
+| `dice`、`wait` | 这两个常驻示例默认后台运行。用 `kill dice` 或 `kill wait` 停止，不支持 `time`。 |
 | `prime 100000` | 前台执行。Shell 等待程序结束，其他任务仍可运行。 |
 | `prime 1000000 &` 或 `run prime 1000000` | 后台执行。Shell 返回 PID，可以继续输入命令。用空格隔开末尾的 `&`。 |
 | `time fib 30` | 前台执行并显示板端总周期和微秒数，包含调度与输出，不含电脑编译和上传。 |
 | `kill prime`、`restart prime` | 停止或重启正在运行的任务。也可指定 PID。重启使用已装入的镜像和原参数。 |
 
-把自己的 `NAME.c` 放入 `software/programs` 即可按名字运行。也可在启动终端前设置 `TINYOS_PROGRAMS`，例如 PowerShell 中的 `$env:TINYOS_PROGRAMS='D:\tinyos\myapps'`。多个目录在 Windows 用分号、在 Linux 用冒号分隔。终端依次搜索这些目录，最后搜索仓库自带目录，同名时用先找到的文件。每次提交命令或用 Tab 补全时重新查找，无需重启终端。
+把自己的 `NAME.c` 放入 `software/programs` 即可按名字运行。默认前台执行。若要让常驻程序默认在后台运行，将 `/* tinyos: background */` 单独写在源文件第一行，见 [wait.c](../software/programs/wait.c)。
+
+也可在启动终端前设置 `TINYOS_PROGRAMS`，例如 PowerShell 中的 `$env:TINYOS_PROGRAMS='D:\tinyos\myapps'`。多个目录在 Windows 用分号、在 Linux 用冒号分隔。终端依次搜索这些目录，最后搜索仓库自带目录，同名时用先找到的文件。每次提交命令或用 Tab 补全时重新查找，无需重启终端。
 
 程序名须符合 `[a-z][a-z0-9_]{0,12}`，不能与系统及终端命令重名。入口可用 `int main(int argc, char **argv)`，含程序名最多 12 个参数。板端按空格和制表符分词。C 接口见 [tinyos.h](../software/include/tinyos.h)，示例及编译细节见[在线应用说明](LiveC.md)。
 
@@ -44,7 +65,9 @@
 | 1 | 1024 B | 512 B | bit 1 |
 | 2 | 1024 B | 512 B | bit 2 |
 
-终端通过 `slots` 查询可用分区，优先选 2、1，程序过大时改用 0。代码按目标分区地址链接，编译结果缓存在电脑上。每次按名称启动时，终端仍会上传对应的 AP03 包。上传期间，板端暂缓调度所有在线程序，传完后恢复。执行 `slots` 得到 `SLOTS 7` 表示三个分区都可用，`SLOTS 0` 表示没有空闲任务槽或没有可用分区。遇到 `ENOSPC` 时查看 `ps` 和 `appinfo`，等待任务结束或用 `kill` 释放资源。
+按名称启动时，终端先用 `slots NAME` 查询板上状态。若同名程序由 `load` 保留，直接运行该镜像。其余情况优先重用同名程序的分区，其次选空分区，最后才替换其他已停止的自动加载程序。同等条件下先选小分区 2、1，空间不足时尝试分区 0。终端按目标地址链接，缓存编译结果并上传 AP03 包。上传期间，板端暂缓调度其他任务，传完后恢复。
+
+`slots` 的结果是位图。`SLOTS 7` 表示三个分区都可用，`SLOTS 0` 表示没有空闲任务槽或没有可写分区。遇到 `ENOSPC` 时，用 `ps` 查看任务槽，用 `appinfo` 检查分区。`kill NAME` 结束任务，`unload NAME` 释放已停止的镜像。手动加载只需可写分区，启动时才需要空闲任务槽。
 
 ## 键盘与本机命令
 
@@ -71,25 +94,26 @@
 
 ## 上板验收
 
-以下是 v1.4 的操作步骤与**预期现象**，实板结果待验证。开始前运行 `ps`，从只有 `shell` 的状态开始。PID 由板子分配，以当次 `ps` 为准。旧版实测记录保留在文末。
+以下为 v1.5 的操作步骤与预期现象。分区加载见[实板记录](evidence/tinyos-v15-load.txt)。开始前运行 `ps`，从只有 `shell` 的状态开始。PID 由板子分配，以当次 `ps` 为准。旧版实测记录保留在文末。
 
 ### 1. 观察两个在线程序与外设任务并发
 
-先输入 `help`、`help prime`、`apps`，确认程序列表中有 `prime` 和 `matmul`。再依次执行下面的命令，可一次粘贴多行。
+先输入 `ls`、`ls -l`，确认程序列表中有内置的 `blink` 和电脑端的 `prime`、`matmul`、`dice`。再依次执行下面的命令，可一次粘贴多行。
 
 ```text
-run blink
+blink
+ls -l
 prime 1000000 &
-time matmul
+time matmul 1234 5678
 appinfo
 ps
 ```
 
-LED 应继续闪烁。若 `prime` 仍在运行，`matmul` 执行时 Shell、blink、prime、matmul 会占满四个槽。前台矩阵乘法应打印 `19 22`、`43 50` 两行及周期数。等 Shell 能接收 `ps` 时，前台任务已退出，可以用 `appinfo` 查看两个程序分别装入的分区。素数统计完成后应收到带 PID 的结果 `78498` 以及退出状态 0。等它结束后继续下一步。
+`ls -l` 应显示 `blink` 的状态为 `running` 并列出 PID。LED 应继续闪烁。若 `prime` 仍在运行，`matmul` 执行时 Shell、blink、prime、matmul 会占满四个槽。前台矩阵乘法应打印 `19 22`、`43 50` 两行及周期数。等 Shell 能接收 `ps` 时，前台任务已退出，可以用 `appinfo` 查看两个程序分别装入的分区。素数统计完成后应收到带 PID 的结果 `78498` 以及退出状态 0。等它结束后继续下一步。
 
 ### 2. 观察外设归属，按名称重启任务
 
-保持 blink 运行。逐条输入 `run swsort`、`ps`、`gpio`。任务表应显示 `3/4 used`。LED 闪烁，数码管显示拨码或排序结果，`gpio` 应显示开关、按钮、LED、数码管的读数及输出设备归属。`run sort`、`kill sort`、`restart sort` 兼容拨码排序的旧名，任务表统一显示 `swsort`。带数字参数的 `sort 9 3 7 1` 会从电脑装入排序程序，预期输出 `1 3 7 9`。
+保持 blink 运行。逐条输入 `swsort`、`ps`、`gpio`。任务表应显示 `3/4 used`。LED 闪烁，数码管显示拨码或排序结果，`gpio` 应显示开关、按钮、LED、数码管的读数及输出设备归属。`run sort`、`kill sort`、`restart sort` 兼容拨码排序的旧名，任务表统一显示 `swsort`。带数字参数的 `sort 9 3 7 1` 会从电脑装入排序程序，预期输出 `1 3 7 9`。
 
 1. 输入 `led 0xAAAA`，应收到 `EBUSY` 和占用 LED 的任务信息。
 2. 输入 `kill blink`，再按 Ctrl+R，输入 `AAAA`，按一次回车取回 `led 0xAAAA`，确认后再按回车。LED 应交错点亮，拨码排序仍可用。
@@ -105,30 +129,28 @@ LED 应继续闪烁。若 `prime` 仍在运行，`matmul` 执行时 Shell、blin
 
 输入 `time fib 30`，检查结果 `832040` 及周期数、微秒数。也可以试 `time sort 9 3 7 1` 和 `time prime 1000`。50 MHz 下 50 个周期为 1 微秒。
 
-对照 `time matmul`、`time matmul 1234 5678` 和 `time matmul 2 1234 5678`，结果都应为两行 `19 22`、`43 50`。`Compute: ... cycles` 累加每行取数和乘加的周期，不计结果格式化与串口输出。外层 `Time ... cycles (... us)` 统计板端命令执行总耗时，含期间的调度、结果和 `Compute` 行输出，不含 `Time` 行自身。详见[基准测试说明](SystemValidation.md)。
+对照 `time matmul 2 2 2 1234 5678`、`time matmul 1234 5678` 和 `time matmul 2 1234 5678`，结果都应为两行 `19 22`、`43 50`。`Compute: ... cycles` 累加每行取数和乘加的周期，不计结果格式化与串口输出。外层 `Time ... cycles (... us)` 统计板端命令执行总耗时，含期间的调度、结果和 `Compute` 行输出，不含 `Time` 行自身。详见[基准测试说明](SystemValidation.md)。
 
 ### 5. 手动加载与旧程序兼容
 
-在空提示符下输入 `load software/live/sum.c` 并回车（路径可用 Tab 补全）。手动加载 C 默认生成 AP02，`APP OK` 表示装入成功，尚未启动。依次输入 `apps`、`appinfo`、`run sum`。镜像应显示 `name=sum`、代码与初始数据传输字节数及 CRC32，并在运行后收到 `[PID n] sum = 55`。再次输入 `run app` 可复算，blink 和 swsort 保持运行。旧 AP01 文件没有名称，仍使用 `run app`。若手动上传的名称与电脑目录中的程序重名，使用 `run app` 启动刚装入的镜像。
+在空提示符下输入 `load software/programs/sum.c`。看到 `APP OK` 后执行 `appinfo`，应显示 `name=sum` 和 `keep`。输入 `sum`，按提示输入 `10`，应输出 `55`。用 `sum 100` 再次运行，结果为 `5050`。执行 `unload sum` 释放镜像。
 
-`run`、`kill`、`restart` 可用已装入的 AP02 名称或 `app` 别名。上传成功后可用 Tab 补全名称，重新连接时先执行 `appinfo` 或 `apps` 恢复补全。要测试重启和终止，可加载 `software/live/wait.c`，依次执行 `run wait`、`restart wait`、`kill wait`。
-
-AP01 和 AP02 使用整块在线程序区（4096 B 代码和 2048 B 数据），装入时会替换所有已停用的在线镜像。若仍有在线程序运行，手动装入这两种格式会返回 `EBUSY`。要手动上传指定分区的程序，可先执行 `python3 scripts/build_app.py software/programs/fib.c --slot 1 --out build/fib.app`，然后在项目终端执行 `load build/fib.app` 和 `run app 30`。
+若要手动上传预编译的分区程序，可先执行 `python3 scripts/build_app.py software/programs/fib.c --slot 1 --out build/fib.app`，然后在项目终端执行 `load build/fib.app` 和 `fib 30`。AP01 和 AP02 包使用 `load --full 路径`，该命令会替换所有闲置的在线镜像。详见[用户手册第 6 章](UserManual.md#guide-06)。
 
 上传期间请勿另开串口工具。传输失败时先看 `appinfo`。新程序首个完整指令字写入前，旧程序仍可执行。开始覆盖后若超时或 CRC 错误，需重新上传目标镜像。详见[应用格式和恢复步骤](LiveC.md)。
 
 ### 6. 验证骰子应用的设备互斥
 
-1. 保持 blink 和 swsort 运行，执行 `load software/live/dice.c`、`run dice`。启动应返回 `EBUSY`，此时 `gpio` 仍显示 LED 和 SEG 分别归 blink 和 swsort。
-2. 执行 `kill blink`，再次 `run dice` 仍应返回 `EBUSY`。执行 `led 0xAAAA` 应成功，证明启动失败没有占走空闲的 LED。
-3. 执行 `kill swsort`、`run dice`、`gpio`，检查两项输出均归 dice。按一下方向键，数码管显示 1 到 6 的点数，亮灯数量与点数相同，Shell 应显示相应的 `[PID n] dice: 点数` 消息。
+1. 保持 blink 和 swsort 运行，输入 `dice`。启动应返回 `EBUSY`，此时 `gpio` 仍显示 LED 和 SEG 分别归 blink 和 swsort。
+2. 执行 `kill blink`，再次输入 `dice` 仍应返回 `EBUSY`。执行 `led 0xAAAA` 应成功，证明启动失败没有占走空闲的 LED。
+3. 执行 `kill swsort`、`dice`、`gpio`，检查两项输出均归 dice。按一下方向键，数码管显示 1 到 6 的点数，亮灯数量与点数相同，Shell 应显示相应的 `[PID n] dice: 点数` 消息。
 4. 执行 `kill dice` 和 `gpio`，检查两项输出清零且设备释放。重新执行 `run blink`、`run swsort` 应成功。
 
 ## 历史实测 · 2026-12-26（v1.2）
 
 当时的 [RV32IM 位流](Timing.md#timing-v12)已在 Basys3 上运行。启动时核对 `TinyOS Live v1.2` 和 `Basys3  RV32IM+Zicsr  50MHz  5-stage` 两行。RV02 CRC32 为 `6A8C88EF`，`info` 显示系统指令 13,996 B、静态数据 3,008 B。`version` 单独只显示软件版本，不能区分两次 v1.2 构建。
 
-- `load software/live/arithmetic.c` 后执行 `run app`，板端返回 457122。`Ctrl+L` 用于清屏。
+- 当时使用旧路径 `load software/live/arithmetic.c` 后执行 `run app`，板端返回 457122。`Ctrl+L` 用于清屏。
 - `mm` 的维度输入 `2 3 2`，A 两行分别为 `1 -2 3` 和 `4 5 6`，B 三行分别为 `7 8`、`9 10`、`11 12`。结果为 `22 24` 和 `139 154`。
 - 可直接输入 `time matmul 1 2 1 1,-2 3,4`，输出为 `-5`。`Cycles` 对通用版包含逐行结果输出，`Time` 还包括输出 `Cycles` 行的开销。[实板复测和周期对照](BoardResults.md#live-v12)记录了四组输入。
 

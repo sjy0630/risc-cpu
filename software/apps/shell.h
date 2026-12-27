@@ -17,6 +17,8 @@ u64 divide(u64 n, unsigned divisor);
 int equal(const char *a, const char *b);
 unsigned decimal(const char *s);
 int pid_of(unsigned kind);
+extern unsigned kept;
+int unload_image(unsigned bank);
 int bench(unsigned mode);
 void help(void);
 const char *topic(const char *word, int suggest);

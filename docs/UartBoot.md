@@ -1,13 +1,13 @@
 # UART 下载与 Bootloader 设计规格
 
-**先识别提示符，再发送镜像。** TinyOS Live v1.3 沿用同一组串口，Boot 和运行中的系统分别接收两类镜像。
+**先识别提示符，再发送镜像。** TinyOS Live v1.5 沿用同一组串口，Boot 和运行中的系统分别接收两类镜像。
 
 | 板端提示 | 主机操作 | 传输内容 | 成功后的状态 |
 | --- | --- | --- | --- |
 | `READY` | `.\uart.cmd COM12 download` | RV02 系统帧。Boot 也兼容 RV01 | 单字节 ACK 后从地址 0 开始运行 |
-| `tinyos >` | `load software/live/sum.c` | 电脑编译，校验通过才发送文本命令 `load` | 板端检查运行状态，空闲时回复 `APP READY` |
-| `tinyos >` | `fib 30` 等程序命令 | 增强终端先查 `slots`，按分区编译、校验，再发 `load N NAME` | 空闲时板端回复 `APP READY` |
-| `APP READY` | 增强终端自动发包 | 按名启动用 AP03，手动可用 AP02 或 AP01 | `APP OK` 后按名执行，手动上传只安装 |
+| `tinyos >` | `load software/programs/sum.c` | 查询 `slots sum`，按分区编译并发送 `load N sum keep` | 板端检查运行状态，空闲时回复 `APP READY` |
+| `tinyos >` | `fib 30` 等程序命令 | 查询 `slots fib`。若已有手动保留的同名镜像，直接执行，否则编译后发送 `load N NAME` | 空闲时板端回复 `APP READY` |
+| `APP READY` | 增强终端自动发包 | 分区用 AP03，整块用 AP02 或 AP01 | `APP OK` 后按名执行，手动上传只安装 |
 
 RV 帧的 CRC32 位于帧末尾，覆盖帧头和负载。AP 包的 CRC32 位于偏移 12，覆盖偏移 16 至包尾，包括 AP02 和 AP03 的元数据。详见[部署步骤](LiveC.md#deploy)和[布局](LiveC.md#protocol)。
 
@@ -56,14 +56,14 @@ flowchart TD
 
 [素数程序](../software/programs/prime.c)等应用通过 `WRITE` 输出字符，`EXIT` 提交退出码。`req(NOTIFY, value)` 可提交数值消息，每个后台槽有一个待取消息位置，正常退出结果优先。长任务必须定期 `yield()` 或休眠。所有任务共用 M 态地址空间，由 Shell 统一管理串口，应用应避免直接操作 MMIO。
 
-**设备归属。** [拨码排序](../software/apps/sort.c)用 `run swsort` 启动，经系统调用写数码管。`run blink` 占用 LED。需要这两项设备的 [dice.c](../software/live/dice.c) 通过 AP02 声明需求，`load` 只安装镜像，`run dice` 才尝试同时取得两项设备。任何一项被占用都会使启动返回 `EBUSY`。用 `gpio` 查看持有者，停止任务会清零并释放仍由它持有的输出。
+**设备归属。** [拨码排序](../software/apps/sort.c)用 `run swsort` 启动，经系统调用写数码管。`run blink` 占用 LED。需要这两项设备的 [dice.c](../software/programs/dice.c) 通过 AP02 或 AP03 声明需求。增强终端输入 `dice` 会自动装入并启动，启动时才尝试同时取得两项设备。若手动 `load`，用 `run app` 启动刚装入的镜像。任何一项被占用都会使启动返回 `EBUSY`。用 `gpio` 查看持有者，停止任务会清零并释放仍由它持有的输出。
 
 **两种 Rider。** 在 TinyOS 提示符输入 `run rider`，Shell 通过 SPAWN 创建[内置任务](../software/apps/rider.c)。调度器从镜像中的函数地址启动它，每轮通过 SLEEP_MS 让出 CPU。用 `info` 查看灯型，用 `kill PID` 退出。另一个入口是[裸机下载](BoardResults.md#rider-demo)，在 Boot 的 READY 状态下从 PowerShell 运行 `.\uart.cmd COM12 rider`。该命令替换整份镜像，裸机版才使用 `?` 和 `q`。
 
 ### 在线应用握手和错误恢复
 
-1. 按名运行时，终端先发送 `slots`，按 `SLOTS n` 的低三位选择分区。位为 1 代表可用，任务槽满或整块镜像运行时返回 0。主机校验包后发送 `load N NAME`，板端再次校验分区和名称。整块包仍用 `load`，有在线程序在运行会返回 `EBUSY`。
-2. 只有收到完整的 `APP READY` 行才发送应用包。AP03 使用分区链接，手动 `load 路径` 编译 C 文件默认用 AP02，兼容的 AP01 包不带名称或设备位。Boot 的 `READY` 不能触发应用下发。
+1. 终端查询 `slots NAME` 后选择可写分区，按名启动使用 `load N NAME`，手动保留使用 `load N NAME keep`。板端复核分区和名称。整块包仍用 `load`，有在线程序运行时返回 `EBUSY`。
+2. 只有收到完整的 `APP READY` 行才发送应用包。AP03 使用分区链接，`load 路径` 默认生成 AP03，`load --full 路径` 从源码生成 AP02，兼容的 AP01 包不带名称或设备位。Boot 的 `READY` 不能触发应用下发。
 3. 接收期间，Shell 可让出 CPU，内置任务仍会运行。加载器对每个字节等待约 1 秒。硬件的应用 IMEM 全局切换写入和取指，接收期间暂停调度已加载应用。首个完整指令字写入之前的失败不会覆盖原应用。其后发生超时或 CRC 错误，只有相交的应用镜像失效。其他分区在恢复执行状态后继续运行。
 4. 接收失败时板端丢弃残留输入，连续静默约 50 ms 后回复 `EIO: previous app kept` 或 `EIO: reload app`，分别表示旧程序仍可执行或需要重新加载。主机不自动重发。回到 `tinyos >` 后用 `appinfo` 查询镜像状态。成功时板端返回 `APP OK\r\n` 和提示符，用户再按名称或 `run app` 启动程序。
 

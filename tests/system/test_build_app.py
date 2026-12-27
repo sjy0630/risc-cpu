@@ -99,6 +99,7 @@ class PacketTests(unittest.TestCase):
 
     def test_source_names_are_normalized(self):
         for stem, expected in [("my demo", "my_demo"), ("1", "user_1"),
+                               ("ls", "user_ls"), ("demo_", "demo_"),
                                ("Blink", "user_blink"), ("\u77e9\u9635", "live"),
                                ("a" * 14, "a" * 13)]:
             self.assertEqual(build_app.source_name(stem), expected)
@@ -152,13 +153,22 @@ class CompilerTests(unittest.TestCase):
         self.out = self.folder / "demo.app"
 
     def test_banked_programs(self):
-        for name, slot in (("fib", 2), ("sort", 1), ("matmul", 0), ("prime", 2)):
+        for name, slot in (("fib", 2), ("sort", 1), ("matmul", 0), ("prime", 2),
+                           ("arithmetic", 1), ("dice", 2), ("state", 1), ("sum", 2),
+                           ("switches", 1), ("triangular", 2), ("wait", 1)):
             src = ROOT / "software/programs" / (name + ".c")
             packet = build_app.build(src, self.out, slot=slot)
             app = build_app.parse_app(packet)
             self.assertEqual((app.name, app.slot), (name, slot))
+            self.assertEqual(app.devices, 3 if name == "dice" else 0)
             entry = struct.unpack_from("<I", self.out.with_suffix(".elf").read_bytes(), 24)[0]
             self.assertEqual(entry, build_app.LAYOUTS[slot].pc)
+
+    def test_manual_source_with_spaces_uses_stable_packet_name(self):
+        src = self.folder / "My Demo.c"
+        src.write_text("int main(void) { return 7; }")
+        self.assertEqual(build_app.parse_app(build_app.cached_packet(src, 1, self.folder / "cache")).name,
+                         "my_demo")
 
     def test_cache_reuses_only_matching_source_headers_and_bank(self):
         src, inc = self.folder / "demo.c", self.folder / "local.h"
@@ -192,7 +202,7 @@ class CompilerTests(unittest.TestCase):
     def test_examples(self):
         for name in ("sum", "wait", "state", "switches"):
             with self.subTest(name=name):
-                src = ROOT / "software/live" / (name + ".c")
+                src = ROOT / "software/programs" / (name + ".c")
                 build_app.build(src, self.out)
                 elf = self.out.with_suffix(".elf").read_bytes()
                 self.assertEqual(struct.unpack_from("<I", elf, 24)[0], 0x4000)
@@ -210,13 +220,13 @@ class CompilerTests(unittest.TestCase):
                     self.assertIn(struct.pack("<I", 0x73), app.code)  # ECALL
 
     def test_dice_devices_and_legacy_build(self):
-        dice = ROOT / "software/live/dice.c"
+        dice = ROOT / "software/programs/dice.c"
         image = build_app.parse_app(build_app.build(dice, self.out, name="roll"))
         self.assertEqual((image.name, image.devices), ("roll", 3))
         with self.assertRaisesRegex(ValueError, "AP01"):
             build_app.build(dice, self.out, ap01=True)
         self.assertFalse(self.out.exists())
-        packet = build_app.build(ROOT / "software/live/sum.c", self.out, ap01=True)
+        packet = build_app.build(ROOT / "software/programs/sum.c", self.out, ap01=True)
         self.assertEqual(packet[:4], b"AP01")
         self.assertEqual(build_app.parse_app(packet).name, "app")
 
@@ -229,7 +239,7 @@ class CompilerTests(unittest.TestCase):
         self.assertFalse(self.out.exists() or self.out.with_suffix(".elf").exists())
 
     def test_multiply_divide_uses_m(self):
-        src = ROOT / "software/live/arithmetic.c"
+        src = ROOT / "software/programs/arithmetic.c"
         build_app.build(src, self.out)
         elf = self.out.with_suffix(".elf")
         objdump = subprocess.check_output(

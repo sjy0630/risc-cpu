@@ -6,7 +6,7 @@ static const char *const errors[] = { "OK", "EPERM", "ESRCH", "EINVAL", "EBUSY",
 static const char *const modes[] = { "sort", "syscall", "switch", "memory" };
 /* The wire format stays plain ASCII. Host-only keys and ANSI rendering live
  * in shell_terminal.py. Raw UART retains compact help. */
-static const char version[] = "TinyOS Live v1.4";
+static const char version[] = "TinyOS Live v1.5";
 static const char machine[] = "Basys3  RV32IM+Zicsr  50MHz  5-stage";
 static const char scheduling[] = "4 slots, cooperative round-robin";
 static u64 started_at;
@@ -37,18 +37,19 @@ static int kind_of(const char *name)
     return EINVAL;
 }
 
-static unsigned free_banks(void)
+/* A resident image survives termination. Only automatic images are replaceable.
+ * Merely loading an image does not allocate a task slot. */
+static unsigned free_banks(int launch)
 {
-    unsigned mask = 7, used = 0;
+    unsigned mask = 7 & ~kept, used = 0;
     for (unsigned p = 1; p < NSLOT; ++p) {
         int k = call(TASKINFO, p, 1);
         if (k < 0) continue;
         ++used;
         if (!is_live(k)) continue;
-        if (images[k-APP].meta.abi == LIVE_ABI) return 0;
         mask &= ~(1u << (k-APP));
     }
-    return used == NSLOT-1 ? 0 : mask;
+    return launch && used == NSLOT-1 ? 0 : mask;
 }
 
 static void identify(unsigned kind, int pid)
@@ -105,6 +106,7 @@ static void app_info(void)
         text(" CRC32=0x");
         for (int shift = 28; shift >= 0; shift -= 4)
             put(hex[(image->crc >> shift) & 15]);
+        if (image->meta.abi == 2 && (kept & (1u << i))) text(" keep");
         int p = pid_of(APP+i);
         if (p < 0) text(" ready");
         else { text(" PID "); number(p); }
@@ -242,17 +244,23 @@ static int execute(unsigned argc, char **argv, int *after_cr, int timed, int bg)
     int k = kind_of(cmd);
     if (is_live(k)) return program(k, argv, bg);
     if (timed || bg) return EINVAL;
-    if (equal(cmd, "load") && argc <= 3) {
-        unsigned mask = free_banks();
+    if (equal(cmd, "load") && argc <= 4) {
+        int keep = argc == 4;
+        if (keep && !equal(argv[3], "keep")) return EINVAL;
         int bank = -1;
-        const char *name = argc == 3 ? argv[2] : 0;
+        const char *name = argc >= 3 ? argv[2] : 0;
         if (argc == 1) {
             for (unsigned i = 0; i < NBANK; ++i)
                 if (pid_of(APP+i) >= 0) return EBUSY;
         } else {
             bank = decimal(argv[1]);
             if ((unsigned)bank >= NBANK) return EINVAL;
-            if (!(mask & (1u << bank)) || (name && pid_of(kind_of(name)) >= 0)) return EBUSY;
+            unsigned mask = free_banks(!keep);
+            if (!(mask & (1u << bank))) return EBUSY;
+            if (name) {
+                int id = kind_of(name);
+                if (is_live(id) && !(mask & (1u << (id-APP)))) return EBUSY;
+            }
         }
         loading = 1;
         line_out("APP READY");
@@ -261,12 +269,16 @@ static int execute(unsigned argc, char **argv, int *after_cr, int timed, int bg)
         loading = 0;
         if (error) line_out(images[bank < 0 ? 0 : bank].bytes ?
                             "EIO: previous app kept" : "EIO: reload app");
-        else line_out("APP OK");
+        else {
+            if (bank < 0) kept = 7;
+            else if (keep) kept |= 1u << bank;
+            line_out("APP OK");
+        }
         return 1;
     }
     if (argc == 1) {
         if (equal(cmd, "help")) help();
-        else if (equal(cmd, "slots")) { text("SLOTS "); number(free_banks()); newline(); }
+        else if (equal(cmd, "slots")) { text("SLOTS "); number(free_banks(1)); newline(); }
         else if (equal(cmd, "info")) show_info();
         else if (equal(cmd, "version")) line_out(version);
         else if (equal(cmd, "gpio")) show_gpio();
@@ -296,6 +308,22 @@ static int execute(unsigned argc, char **argv, int *after_cr, int timed, int bg)
         return launch(id, param);
     }
     if (argc != 2) return EINVAL;
+    if (equal(cmd, "unload")) {
+        int id = kind_of(arg);
+        if (!is_live(id)) return id < 0 ? ESRCH : EINVAL;
+        if (pid_of(id) >= 0) return EBUSY;
+        return unload_image(id-APP);
+    }
+    if (equal(cmd, "slots")) {
+        unsigned avail = free_banks(0), empty = 0, same = 0;
+        for (unsigned i = 0; i < NBANK; ++i) {
+            if (!images[i].bytes) empty |= 1u << i;
+            else if (equal(arg, images[i].meta.name)) same = 1u << i;
+        }
+        text("BANKS "); number(avail); put(' '); number(empty & avail);
+        put(' '); number(same); put(' '); number(kept); newline();
+        return 1;
+    }
     if (equal(cmd, "help")) {
         const char *hint = topic(arg, 0);
         if (!hint) return EINVAL;
@@ -327,7 +355,7 @@ static void explain(int rc, unsigned argc, char **argv)
             else { text("did you mean "); keyword(s); put('?'); }
         }
     } else if (rc == EBUSY && !equal(cmd, "load")) {
-        int k = kind_of(equal(cmd, "run") ? arg : cmd);
+        int k = kind_of(equal(cmd, "run") || equal(cmd, "unload") ? arg : cmd);
         unsigned mask = equal(cmd, "led") ? DEV_LED : k < 0 ? 0 : task_devices(k);
         int pid = k > 0 ? pid_of(k) : ESRCH;
         if (equal(cmd, "bench")) text(" stop other tasks, check ps");

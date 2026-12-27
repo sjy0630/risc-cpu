@@ -81,7 +81,8 @@ def run(port, firmware):
     banner = expect()
     require(b"TinyOS Live" in banner, "wrong OS")
     modern = b"TinyOS Live v1." in banner
-    banked = b"TinyOS Live v1.4" in banner
+    retained = b"TinyOS Live v1.5" in banner
+    banked = retained or b"TinyOS Live v1.4" in banner
     current = banked or b"TinyOS Live v1.3" in banner
     display = b"swsort" if current else b"sort"
     loaded = "app"
@@ -96,7 +97,7 @@ def run(port, firmware):
         require(display in apps and b"rider" in apps and ((b"prime" in apps) != banked),
                 "built-ins")
     # This is the same host-side compilation path used by 'load <path>'.
-    examples = ROOT / "software/live"
+    examples = ROOT / "software/programs"
     total = compile_example("sum")
     upload("sum.c", total)
     result(55)
@@ -191,6 +192,20 @@ def run(port, firmware):
         command("run swsort", b"EBUSY")
         command("kill dice", b"\r\nOK\r\n")
         command("gpio", b"LED=0x0000 SEG=0x0000")
+        if retained:
+            command("unload dice", b"OK")
+            for name in ("fib", "wait", "sum"):
+                prepare_program(port, examples / (name + ".c"), keep=True)
+            command("slots sum", b"BANKS 0 0 1 7")
+            command("run wait", b"PID 1")
+            command("unload wait", b"EBUSY")
+            command("kill wait", b"OK")
+            command("unload wait", b"OK")
+            command("fib 10", b"55")
+            command("sum", b"= 55")
+            command("unload fib", b"OK")
+            command("unload sum", b"OK")
+            command("slots", b"SLOTS 7")
         if banked:
             prepare_program(port, ROOT / "software/programs/prime.c")
             command("prime 1000000 &", b"PID 1")
