@@ -123,9 +123,9 @@
     {\LARGE\bfseries 实验报告 5：简化的 RISC-V CPU 设计}\\[1.2em]
     \renewcommand{\arraystretch}{1.4}
     \begin{tabular}{@{}l@{\hspace{3.2em}}l@{\hspace{3.2em}}l@{}}
-        \makebox[3.5em]{组\hfill 员\hfill A}：\underline{\makebox[5.5em]{\raisebox{0.12em}[0pt][0pt]{苏姜禹}}} &
-        \makebox[3.5em]{组\hfill 员\hfill B}：\underline{\makebox[5.5em]{\raisebox{0.12em}[0pt][0pt]{倪子航}}} &
-        \makebox[3.5em]{组\hfill 员\hfill C}：\underline{\makebox[5.5em]{\raisebox{0.12em}[0pt][0pt]{缪子涵}}} \\
+        \makebox[10em][c]{苏姜禹} &
+        \makebox[10em][c]{倪子航} &
+        \makebox[10em][c]{缪子涵} \\
         \makebox[3.5em]{学\hfill 号}：\underline{\hspace{5.5em}} &
         \makebox[3.5em]{学\hfill 号}：\underline{\hspace{5.5em}} &
         \makebox[3.5em]{学\hfill 号}：\underline{\hspace{5.5em}}
@@ -134,14 +134,13 @@
 
 \vspace{1em}
 \section{实验概述与小组分工}\label{sec:intro}
-\subsection{实验目标与开发环境}
-本实验以课程中的简化 CPU 设计为基础，实现了一颗 32 位顺序发射的 RISC-V 处理器。我们用五级流水线执行整数、访存和控制流指令，通过旁路、停顿和冲刷维持指令顺序语义，再把处理器接入同步存储器与板载外设，构成最小片上系统（SoC）。
+\subsection{主要工作与实验平台}
+我们用 Verilog 在 Basys3 开发板上实现了一颗 32 位 RISC-V 处理器，并为这颗处理器编写了 TinyOS Live v1.5。系统运行期间，用户可以装入新的 C 程序，无需重新生成 FPGA 位流或重启系统。例如，首次在增强终端输入 \id{sort 12 -3 7} 时，主机将 \id{sort.c} 交叉编译成机器码，经串口发送到开发板。TinyOS 装入程序并传递参数，由自研 CPU 执行插入排序，返回 \id{-3 7 12}。
 
-本次实验的验证工作分为以下三部分。
 \begin{enumerate}
-    \item 编写模块和整核测试程序，观察流水线各级的信号，检查数据前递、停顿和冲刷是否正确。
-    \item 将汇编和 C 程序交叉编译成机器码，在处理器上执行，核对寄存器和存储器中的结果。在此基础上运行 TinyOS，验证系统调用与在线装载。
-    \item 根据布局布线后的时序报告检查时钟约束，结合开发板的串口回读记录核对外设和程序的运行结果。
+    \item \textbf{五级流水线与硬件乘除法。} 处理器采用顺序单发射，通过数据前递减少流水线停顿。乘法器在执行级锁存操作数，在访存级计算乘积，可每拍接收一条独立的乘法指令。基 4 除法器每次迭代确定两位商，还能跳过被除数幅值的前导零字节。
+    \item \textbf{片上系统与动态分支预测。} 我们将处理器、存储器、串口和板载外设集成为片上系统（SoC）。取指级用 2 位饱和计数器预测分支方向，从分支目标缓冲表读取跳转地址。本文默认启用 2 位动态分支预测、完整数据前递、RV32M 乘除法扩展和 Zicsr 控制状态寄存器扩展，其他配置仅用于性能对照。
+    \item \textbf{任务调度与在线装载。} TinyOS 利用 ECALL 和 MRET 实现系统调用与任务切换。通过协作式调度，常驻的 Shell 和最多三个应用任务可以在同一颗处理器上交替运行。板上设有三个应用分区，用户可以单独替换已停止的程序，无需重新装载另外两个分区中的程序。
 \end{enumerate}
 
 \tabstart{实验平台与工具}
@@ -150,61 +149,64 @@
 硬件 & Basys3，Artix-7 \id{xc7a35tcpg236-1}，板载 100 MHz 晶振 \\
 设计与验证 & Verilog，Vivado 2019.1 综合、布局布线与 XSim 行为仿真 \\
 软件 & RISC-V 裸机 GCC、ILP32，Python 3，Icarus Verilog 与 Verilator \\
-板端交互 & JTAG 配置，拨码、按键、LED、数码管，UART 115200 8N1 \\\bottomrule
+板端交互 & JTAG 配置，拨码、按键、LED、数码管，UART 115200 8N1 \\
+代码仓库 & \url{https://github.com/sjy0630/risc-cpu} \\\bottomrule
 \end{tabularx}\tabend
-
-\subsection{配置与验证版本}
-固定镜像采用静态不跳转预测，关闭 M 和 CSR 扩展。串口启动配置开启 2 位动态预测、RV32M 与 CSR。两种配置均开启前递，板级时钟为 50 MHz。
-
-CPU 仿真与布局布线采用 \id{6ee166d}，TinyOS Live v1.5 采用 \id{e5e77f3}。两个版本的 RTL 相同。第 \ref{sec:perf} 章分别列出 v1.5 的装载实测和早期固件的性能对照。
-
-18 个常规测试台全部通过，程序级回归通过 60 项，跳过 2 项。补充整核测试覆盖 55 种指令。全功能设计在 20 ns 约束下的最差建立和保持裕量分别为 $+1.559$~ns、$+0.035$~ns。
 
 \Needspace{0.4\textheight}
 \subsection{小组分工}
 \tabstart{小组成员分工表}
 \begin{tabularx}{\linewidth}{@{}lP{.37\linewidth}Y@{}}\toprule
-成员 & 主要模块 & 设计与实现工作 \\\midrule
-A & \codebox{pc\_bpu}、\codebox{decoder}、\codebox{imm\_gen}、\codebox{regfile}、\codebox{hazard\_unit}、\codebox{forwarding\_unit}、TinyOS
+姓名 & 主要模块 & 设计与实现工作 \\\midrule
+苏姜禹 & \codebox{pc\_bpu}、\codebox{decoder}、\codebox{imm\_gen}、\codebox{regfile}、\codebox{hazard\_unit}、\codebox{forwarding\_unit}、TinyOS
 & 负责取指、分支预测、译码、立即数生成、寄存器堆、冒险检测与前递控制，独立设计并实现 TinyOS。\\\midrule
-B & \codebox{alu}、\codebox{branch\_resolve}、\codebox{mul\_div}、\codebox{lsu\_align}、\codebox{csr\_file}
+倪子航 & \codebox{alu}、\codebox{branch\_resolve}、\codebox{mul\_div}、\codebox{lsu\_align}、\codebox{csr\_file}
 & 负责算术逻辑运算、分支结算、流水乘法与迭代除法，实现访存对齐、字节写掩码、CSR 与异常处理。\\\midrule
-C & \codebox{riscv\_defines}、\codebox{pipe\_regs}、\codebox{cpu\_top}、\codebox{soc\_top}、存储器、MMIO、\codebox{basys3\_top}
+缪子涵 & \codebox{riscv\_defines}、\codebox{pipe\_regs}、\codebox{cpu\_top}、\codebox{soc\_top}、存储器、MMIO、\codebox{basys3\_top}
 & 负责五级流水线的顶层连接、段间寄存器、存储器与外设接口，完成 SoC 集成、板级工程搭建、综合实现与时序优化。\\\bottomrule
 \end{tabularx}\tabend
-表中 A、B、C 分别为苏姜禹、倪子航、缪子涵。三人共同编写测试程序和测试台，完成模块单元测试、整核仿真、TinyOS 联调与 Basys3 上板验证。联调时，我们结合有效位、写使能和停机原因检查接口时序与外设行为。
+三人共同编写测试台和测试程序，完成各模块和整核的仿真，并在 Basys3 上验证处理器、外设和 TinyOS 的功能。
 
 \section{CPU 总体设计}\label{sec:architecture}
-\subsection{指令分类与支持边界}
-处理器采用小端序和哈佛结构，指令长度为 32 位。复位后从指定入口取指，顺序执行时 PC 每次增加 4。乘除法和系统指令可分别启用。表 \ref{tab:isa} 列出全部 55 种指令，逐条验证结果见第 \ref{sec:directed} 节。
+\subsection{指令集与机器模式}
+本处理器采用 32 位 RISC-V 指令集 \textbf{RV32IM\_Zicsr}。如表 \ref{tab:isa} 所示，处理器支持 40 种 RV32I 基础整数指令、8 种 M 扩展指令和 6 种 Zicsr 扩展指令，另有机器模式下的陷入返回指令 MRET，共 55 种。
 
-\tabstart{指令分类与启用条件}\label{tab:isa}%
-\renewcommand{\arraystretch}{1.05}
-\begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
-类别 & 指令助记符 & 条件 \\\midrule
-立即数运算 & ADDI、SLTI、SLTIU、XORI、ORI、ANDI、SLLI、SRLI、SRAI & 基础 \\
-寄存器运算 & ADD、SUB、SLL、SLT、SLTU、XOR、SRL、SRA、OR、AND & 基础 \\
-高位立即数 & LUI、AUIPC & 基础 \\
-加载与存储 & LB、LH、LW、LBU、LHU、SB、SH、SW & 基础 \\
-条件分支 & BEQ、BNE、BLT、BGE、BLTU、BGEU & 基础 \\
-跳转与链接 & JAL、JALR & 基础 \\
-顺序与停机 & FENCE（funct3 为 000）、EBREAK & 基础 \\\midrule
-乘法与除法 & MUL、MULH、MULHSU、MULHU、DIV、DIVU、REM、REMU & M 开启 \\
-控制状态寄存器 & CSRRW、CSRRS、CSRRC、CSRRWI、CSRRSI、CSRRCI & CSR 开启 \\
-陷入与返回 & ECALL、MRET & CSR 开启 \\\bottomrule
-\end{tabularx}\tabend
-\subhead{部分指令的实现说明}
 \begin{enumerate}
-\item LUI 和 AUIPC 使用的是 U 型的高 \textbf{20 位}立即数。前者直接写入左移 12 位的结果，后者将该结果与当前指令的 PC 相加。
-\item 数据存储器按序访问，没有写缓冲区。FENCE 在当前实现中顺序通过，不产生额外访存。系统不支持 FENCE.I，也不依赖修改正在执行的指令来更新程序。
-\item EBREAK 用作测试结束标记，最终置位停机信号。ECALL 则保存陷入信息并转到处理程序，可经 MRET 返回。两者的验证条件不同。
+    \item \textbf{RV32I 基础整数指令集。} 处理器有 32 个 32 位通用寄存器，\id{x0} 恒为零。指令长度固定为 32 位，顺序执行时 PC 每次增加 4。数据采用小端序，支持按字节、半字和字访问存储器。
+    \item \textbf{M 整数乘除法扩展。} MUL 取乘积的低 32 位，MULH、MULHSU 和 MULHU 取乘积的高 32 位，分别对应两个有符号数、有符号数与无符号数、两个无符号数相乘。除法和取余均支持有符号数和无符号数。
+    \item \textbf{Zicsr 控制状态寄存器扩展。} 读写、置位和清零操作各有寄存器和立即数两种形式。处理器实现了 9 个控制状态寄存器（CSR），用于处理陷入与返回、统计周期数和退休指令数，以及读取处理器编号。
 \end{enumerate}
-\subhead{实现边界}
-系统只实现教学所需的机器模式功能，不提供中断、用户态、地址转换、缓存、乱序执行，以及 C、A、F、D 等扩展。未启用的扩展编码、非法 CSR 操作和非对齐访问均进入故障停机路径。第 \ref{sec:verify} 章分别列出正常指令与边界行为的验证依据。
+
+\tabstart{按指令集归属划分的 55 种指令}\label{tab:isa}%
+\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\linewidth}{@{}llYc@{}}\toprule
+归属 & 功能 & 指令助记符 & 种数 \\\midrule
+RV32I & 算术与比较 & ADD、SUB、ADDI、SLT、SLTU、SLTI、SLTIU & 7 \\
+      & 逻辑运算 & XOR、OR、AND、XORI、ORI、ANDI & 6 \\
+      & 移位 & SLL、SRL、SRA、SLLI、SRLI、SRAI & 6 \\
+      & 高位立即数 & LUI、AUIPC & 2 \\
+      & 加载与存储 & LB、LH、LW、LBU、LHU、SB、SH、SW & 8 \\
+      & 条件分支 & BEQ、BNE、BLT、BGE、BLTU、BGEU & 6 \\
+      & 跳转与链接 & JAL、JALR & 2 \\
+      & 访存排序 & FENCE & 1 \\
+      & 环境调用与断点 & ECALL、EBREAK & 2 \\\midrule
+M     & 乘法 & MUL、MULH、MULHSU、MULHU & 4 \\
+      & 除法与取余 & DIV、DIVU、REM、REMU & 4 \\
+Zicsr & CSR 访问 & CSRRW、CSRRS、CSRRC、CSRRWI、CSRRSI、CSRRCI & 6 \\
+机器模式 & 陷入返回 & MRET & 1 \\\bottomrule
+\end{tabularx}\tabend
+
+\subhead{系统调用与返回}
+TinyOS 的任务和内核均运行在机器模式。任务执行 ECALL 请求内核服务时，处理器将当前 PC 保存到 \id{mepc}，在 \id{mcause} 中记录陷入原因，并转到 \id{mtvec} 指定的入口。内核处理完请求后，将待恢复任务的 PC 写入 \id{mepc}，再执行 MRET 返回。因此，内核既可以恢复原任务，也可以切换到另一个就绪任务。
+
+\subhead{实现范围}
+本设计仅实现 TinyOS 所需的机器模式功能，不支持中断、用户态和虚拟地址转换。处理器不支持压缩指令（C）、原子操作（A）和浮点扩展（F、D）。非法指令、非法 CSR 访问和非对齐访存会使处理器停机。
+
+本实验约定 EBREAK 为测试结束标记。由于数据访存按序完成且没有写缓冲区，FENCE 顺序通过，无需额外访存操作。处理器不支持 FENCE.I。第 \ref{sec:directed} 节给出了上述 55 种指令的逐条验证结果。
 
 \Needspace{0.4\textheight}
-\subsection{五级流水线与数据通路}
-整核由 \codebox{cpu\_top} 连接取指（IF）、译码（ID）、执行（EX）、访存（MEM）和写回（WB）五级。段间寄存器同时传递数据、控制量和有效位。指令可以并行处于不同阶段，但有副作用的操作必须满足本级有效条件。
+\subsection{CPU 微体系结构与五级流水线}
+本处理器为单核设计，采用顺序单发射的五级流水线。存储系统采用哈佛结构，指令和数据分别存放在独立的片上存储器中，不设缓存，取指和数据访存可以同时进行。如图 \ref{fig:cpu} 所示，五个流水级之间由四组段间寄存器连接，传递操作数、控制信号和指令有效位。
 \begin{figure}[H]
 \centering\singlespacing
 \begin{tikzpicture}[x=1cm,y=1cm]
@@ -226,29 +228,31 @@ C & \codebox{riscv\_defines}、\codebox{pipe\_regs}、\codebox{cpu\_top}、\code
 \fig{五级流水线主数据通路与关键反馈路径}{fig:cpu}
 \end{figure}
 
-\subhead{加载指令的执行过程}
-整核测试中的 \id{lw x4,4(x0)} 位于地址 \id{0x14}。前一条存储已将 12 写入地址 4，下一条 \id{add x5,x4,x1} 要立即使用它。这个例子同时体现同步存储和流水线相关性。
-\tabstart{加载指令的逐级处理}
+\tabstart{五级流水线的模块分工}
 \begin{tabularx}{\linewidth}{@{}llY@{}}\toprule
-级 & 主要模块 & 本条指令的处理 \\\midrule
-IF & \id{pc_bpu} & 请求地址 \id{0x14}，将同步取回的机器码与该 PC 对齐。\\
-ID & \id{decoder}、\id{regfile} & 识别 LW，确定源寄存器为 x0、目的寄存器为 x4、偏移为 4。\\
-EX & \id{ex_stage} & 计算 $0+4$，检查字对齐，向数据 RAM 发出同步读请求。\\
-MEM & \id{mem_stage} & 取回读响应，按字宽选出完整 32 位数据并送入 MEM/WB。\\
-WB & \id{wb_stage} & 将 12 写入 x4，同时允许 EX 从写回总线取得该值。\\\bottomrule
+流水级 & 主要模块 & 主要职责 \\\midrule
+取指（IF） & \id{pc_bpu} & 维护 PC，向指令存储器发出读请求，预测下一条指令的地址。\\
+译码（ID） & \id{id_stage} & 译码并生成控制信号，读取寄存器堆，扩展立即数。\\
+执行（EX） & \id{ex_stage} & 完成算术逻辑运算和分支判断，计算访存地址，发起加载请求，锁存乘法操作数或执行迭代除法。\\
+访存（MEM） & \id{mem_stage} & 对加载数据做字节对齐，完成存储指令的写操作，接收乘积。\\
+写回（WB） & \id{wb_stage} & 选择写回结果，更新通用寄存器，产生指令退休信号。\\\bottomrule
 \end{tabularx}\tabend
-若 ADD 紧跟 LW 进入 EX，前一条指令的加载数据还未到达写回总线。控制器因此让 ADD 在 ID 多留一拍。这个气泡延后依赖者及其后的指令，LW 仍继续向后推进。图 \ref{fig:w2} 给出了各信号的实际变化。
+
+\subhead{流水线的反馈与控制}
+取指级用 64 项分支目标缓冲表提供跳转地址，用 2 位饱和计数器预测跳转方向。执行级根据实际分支结果更新预测器。若预测地址有误，控制器冲刷错误路径上的指令，并将正确地址送回取指级。
+
+处理器启用完整数据前递。访存级和写回级均可将结果直接送回执行级，写回级还可向访存级提供存储指令的写入数据。若所需数据尚未就绪，或两条指令争用同一存储器端口，冒险检测单元暂停相关流水级。
 
 \Needspace{0.4\textheight}
 \subsection{SoC 总体架构与存储空间}
-\codebox{basys3\_top} 将板载 100 MHz 时钟经 MMCM 分频到 50 MHz，在时钟锁定前保持系统复位。\codebox{soc\_top} 分开处理指令端口和数据端口。取指与普通数据访问可以同时进行，单端口数据 RAM 的读写仍需要仲裁。
+\codebox{basys3\_top} 将板载 100 MHz 时钟经 MMCM 分频到 50 MHz，在时钟锁定前保持系统复位。复位解除后，处理器从引导 ROM 的入口 \id{0x10000} 开始取指。\codebox{soc\_top} 分开处理指令端口和数据端口。取指端口按地址选择引导 ROM、内核或应用指令 RAM，数据端口则连接数据 RAM、指令写入窗口和外设。
 \begin{figure}[H]
 \centering\singlespacing
 \begin{tikzpicture}[x=1cm,y=1cm]
 \node[focus,minimum height=3.25cm,minimum width=3cm] (core) at (0,0) {\textbf{CPU 核}\\[3pt]\id{cpu_top}\\五级流水线};
 \node[box,minimum width=4.25cm] (i) at (6,1.04) {指令地址译码\\同步读与响应选择};
 \node[box,minimum width=4.25cm] (d) at (6,-1.04) {数据地址译码\\读响应与字节写使能};
-\node[box,minimum width=4.32cm] (rom) at (12.03,1.04) {固定 ROM 或启动系统\\Boot / 内核 / 应用};
+\node[box,minimum width=4.32cm] (rom) at (12.03,1.04) {引导 ROM\\内核与应用指令 RAM};
 \node[box,minimum width=4.32cm] (ram) at (12.03,-1.04) {单端口数据 RAM\\16 KiB};
 \node[box,minimum width=4.32cm] (io) at (12.03,-3.1) {MMIO 与 UART\\拨码、按键、LED、数码管};
 \draw[Stealth-Stealth,semithick] (core.east |- i)--node[lbl]{取指} (i);
@@ -257,74 +261,37 @@ WB & \id{wb_stage} & 将 12 写入 x4，同时允许 EX 从写回总线取得该
 \draw[Stealth-Stealth,semithick] (d)--(ram);
 \draw[Stealth-Stealth,semithick] (d.south)|-(io.west);
 \draw[control] (d.east)--++(.83,0)|-([yshift=-4mm]rom.west);
-\node[font=\footnotesize,text=black] at (11.15,0) {串口模式写窗};
+\node[font=\footnotesize,text=black] at (11.15,0) {指令写入窗口};
 \end{tikzpicture}
 \fig{板级 SoC 的指令、数据和外设通路}{fig:soc}
 \end{figure}
 \tabstart{地址映射与访问方向（均为字节地址）}
 \begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
 地址或区间 & 功能 & 访问端口 \\\midrule
-\id{0x0000} 至 \id{0x1FFF} & 固定镜像，2048 个 32 位指令字 & 取指 \\
-\id{0x0000} 至 \id{0x3FFF} & 4096 字数据 RAM，串口模式限制低区写入 & 数据 \\
+\id{0x10000} 至 \id{0x10FFF} & 引导 ROM（4 KiB），复位入口 & 取指 \\
+\id{0x0000} 至 \id{0x3FFF} & 内核指令 RAM（16 KiB），引导完成后执行 & 取指 \\
+\id{0x4000} 至 \id{0x4FFF} & 应用指令 RAM（4 KiB），执行时开放取指 & 取指 \\
+\id{0x0000} 至 \id{0x3FFF} & 数据 RAM（16 KiB），最低 4 KiB 只读 & 数据 \\
+\id{0x10000000} 至 \id{0x10003FFF} & 内核指令写入窗口，仅在引导期间开放 & 写 \\
+\id{0x10004000} 至 \id{0x10004FFF} & 应用指令写入窗口，仅在装载期间开放 & 写 \\
 \id{0x40000000}、\id{0x40000004} & 拨码开关、消抖后的按键 & 读 \\
 \id{0x40000008}、\id{0x4000000C} & LED 与数码管，低 16 位驱动输出 & 读写 \\
 \id{0x40000010}、\id{0x40000014} & UART 接收、发送数据 & 读、写 \\
 \id{0x40000018}、\id{0x4000001C} & UART 状态、错误清除 & 读、写 \\
 \id{0x40000020}、\id{0x40000024} & 启动交接控制、在线应用模式控制 & 读写、写 \\\bottomrule
 \end{tabularx}\tabend
-固定镜像中的 PC 为零与数据地址为零指向两块不同的存储器。第 \ref{sec:program} 章利用这一点解释双镜像的生成方式。串口启动配置把固定 ROM 换成启动、内核和应用三个取指区域，写入顺序见第 \ref{sec:os} 章。
+取指和数据访问使用独立的地址空间。例如，PC 为 0 时，处理器从内核指令 RAM 取指，而从数据地址 0 读出的是引导程序的常量。引导程序和 Shell 通过数据总线上的两个写入窗口分别装载内核和应用，两个窗口均只接受按字对齐的整字写入。具体的访问限制见第 \ref{sec:osmap} 节。
 
 \Needspace{0.45\textheight}
 \section{各模块设计与核心代码}\label{sec:rtl}
-\subsection{顶层连接与段间寄存器}
-\codebox{cpu\_top} 按级连接数据和控制信号。全局控制器根据各级的有效位、寄存器编号、访存类型及执行状态生成停顿和冲刷信号。各级自行执行这些控制，顶层保留写回与陷入调试口，便于从整核外部检查处理器的可见行为。
+\subsection{CPU 数据通路}
+\codebox{cpu\_top} 将五个流水级依次连接。图 \ref{fig:cpu} 中的 IF/ID、ID/EX、EX/MEM 和 MEM/WB 四组段间寄存器保存当前指令进入下一级所需的数据和控制信号。每组寄存器还带有一个有效位，清零时表示该级是气泡。
 
+\subsubsection{取指级（IF）与动态分支预测}
+\subhead{同步取指与 PC 对齐}
+指令存储器在时钟上升沿采样地址，沿后才输出机器码。我们把同一个 \id{pc_next} 同时送到存储器地址端和 PC 寄存器，使返回的指令与其 PC 保持对应。取指暂停时，两者一起保持。复位后的第一次请求使用复位地址，执行级发出的重定向请求优先于普通停顿。
 \begin{codesample}
-\src{取指响应进入 IF/ID}{rtl/core/cpu_top.v}
-\begin{lstlisting}[firstnumber=100]
-if_id_reg u_if_id (
-    .clk(clk), .rst_n(rst_n), .stall_id(stall_id), .flush_id(flush_id),
-    .in_valid(if_valid), .in_pc(if_pc), .in_pc_plus4(if_pc_plus4), .in_inst(imem_rdata),
-    .in_pred_next_pc(if_pred_next_pc),
-
-    .if_id_valid(id_valid), .if_id_pc(id_pc), .if_id_pc_plus4(id_pc_plus4), .if_id_inst(id_inst),
-    .if_id_pred_next_pc(id_pred_next_pc)
-);
-\end{lstlisting}
-\end{codesample}
-取指模块产生 PC 和预测的下一地址，指令内容来自同步存储器的读输出。三者必须在同一个时钟沿被接收。如果停顿时只保持 PC 而继续读下一条指令，寄存器内的 PC 和机器码就会错位。
-
-\begin{codesample}
-\src{IF/ID 的更新优先级}{rtl/core/pipe_regs.v}
-\begin{lstlisting}[firstnumber=25]
-always @(posedge clk) begin
-    if (!rst_n || flush_id) begin
-        if_id_valid             <= 1'b0;
-        if_id_pc                <= 32'b0;
-        if_id_pc_plus4          <= 32'b0;
-        if_id_inst              <= `INST_NOP;
-        if_id_pred_next_pc      <= 32'b0;
-    end else if (!stall_id) begin
-        if_id_valid             <= in_valid;
-        if_id_pc                <= in_pc;
-        if_id_pc_plus4          <= in_pc_plus4;
-        if_id_inst              <= in_inst;
-        if_id_pred_next_pc      <= in_pred_next_pc;
-    end
-end
-\end{lstlisting}
-\end{codesample}
-复位或冲刷先清有效位，并用空操作覆盖指令。没有冲刷且没有停顿时才接收新数据，其余情况保持原值。若停顿与冲刷同拍到来，保留错误路径会让它在停顿解除后重新生效，因此冲刷必须优先。
-
-\subhead{四组寄存器的职责}
-IF/ID 保存取指结果，ID/EX 增加源操作数和译码控制，EX/MEM 保存运算结果、存储数据和停机标记，MEM/WB 则将加载值等写回候选量与目的寄存器对齐。无效槽位不应写寄存器、存储器或 CSR。
-\source{对应测试为 \id{tb_pipe_regs} 和 \id{tb_top}。本章行号对应仓库版本 \id{6ee166d}，节选省略部分注释。}
-
-\subsection{同步取指与分支预测}
-\subsubsection{地址请求与指令对齐}
-在同步指令存储器中，地址和使能在上升沿采样，读值在沿后出现。取指单元把本次请求地址锁存为返回指令的 PC。复位后首条指令尚未有效，即便外部有停顿，也必须先发出首次读请求。
-\begin{codesample}
-\src{取指请求的选择}{rtl/if_stage/pc_bpu.v}
+\src{取指使能和地址选择}{rtl/if_stage/pc_bpu.v}
 \begin{lstlisting}[firstnumber=39]
 assign imem_en = rst_n && !stop_fetch &&
                  (ex_redirect_en || !fetch_valid || !stall_if);
@@ -333,13 +300,12 @@ assign pc_next = !imem_en ? pc_reg :
                  !fetch_valid ? pc_reg : if_pred_next_pc;
 \end{lstlisting}
 \end{codesample}
-停止取指时关闭存储器使能。重定向优先于普通停顿，首次请求使用复位地址，其后使用预测地址。保持期间，指令存储器与 PC 寄存器同步保持。
+\subhead{分支目标与跳转方向}
+取指级需要为下一拍提供地址，但分支的比较结果要到 EX 级才确定。为使取指继续进行，我们用分支目标缓冲表（BTB）记录跳转目的地址，用分支历史表（BHT）预测本次是否跳转。
 
-\Needspace{0.36\textheight}
-\subsubsection{目标与方向分开预测}
-静态模式一律取 PC 加 4。动态模式用 PC 的第 7 至 2 位索引 64 项分支目标缓冲表（BTB），用第 31 至 8 位作为标签。只有标签命中且方向表（BHT）预测跳转时，才使用表中的目标地址。
+两张表各有 64 项。指令按 4 字节对齐，PC 的最低两位恒为零，因此用 \id{PC[7:2]} 选表项，用 \id{PC[31:8]} 作为标签。不同地址可能映射到同一项，读取目标前必须同时检查有效位和标签。只有 BTB 命中且 BHT 预测跳转时，才选择表中目标，其余情况均取顺序地址 $PC+4$。
 \begin{codesample}
-\src{BTB 命中与 BHT 方向选择}{rtl/if_stage/pc_bpu.v}
+\src{目标表命中判断与预测地址选择}{rtl/if_stage/pc_bpu.v}
 \begin{lstlisting}[firstnumber=78]
 wire hit = btb_valid[fetch_index] &&
            btb_tag[fetch_index] == fetch_tag;
@@ -354,11 +320,87 @@ assign if_pred_next_pc = (hit && predicted_taken) ?
                          btb_target[fetch_index] : pc_plus4;
 \end{lstlisting}
 \end{codesample}
-1 位模式记住上次方向，2 位模式用饱和计数器的高位决定方向。首次分配时，实际跳转将计数器置为 10，实际不跳置为 00。命中后随实际方向加减并在两端饱和。这样一次偶然的反向结果不会立即翻转强预测。
+默认配置下，BHT 用两位计数器的最高位判断方向。IF 用当前 PC 查表的同时，EX 可以用先前分支的 PC 更新预测器。预测的下一地址与指令一同进入 IF/ID，供 EX 核对。
 
-\subsubsection{在 EX 结算并纠正预测}
+\Needspace{0.72\textheight}
+\subhead{两位饱和计数器的训练}
+BHT 用两位饱和计数器记录方向。\id{00}、\id{01} 预测不跳转，\id{10}、\id{11} 预测跳转。分支跳转时加一，不跳转时减一，升至 \id{11} 后不再增加，降至 \id{00} 后不再减少。
+
+复位后 BTB 全部无效。首次分配或标签冲突时，从弱不跳转状态 \id{01} 按实际方向更新到 \id{10} 或 \id{00}，避免继承其他分支的历史。
 \begin{codesample}
-\src{比较完整下一地址并发出重定向}{rtl/ex_stage/branch_resolve.v}
+\src{新表项初始化与命中后的饱和更新}{rtl/if_stage/pc_bpu.v}
+\begin{lstlisting}[firstnumber=105]
+if (BPU_MODE == 1) begin
+    bht[update_index] <= {1'b0, ex_actual_taken};
+end else if (!btb_valid[update_index] ||
+             btb_tag[update_index] != update_tag) begin
+
+    bht[update_index] <= ex_actual_taken ? 2'b10 : 2'b00;
+end else if (ex_actual_taken) begin
+
+    if (bht[update_index] != 2'b11)
+        bht[update_index] <= bht[update_index] + 2'b01;
+end else begin
+
+    if (bht[update_index] != 2'b00)
+        bht[update_index] <= bht[update_index] - 2'b01;
+end
+\end{lstlisting}
+\end{codesample}
+图 \ref{fig:w4} 中，位于 \id{0x2C} 的 BNE 三次跳回 \id{0x28}，第四次退出循环。
+\begin{table}[H]
+\centering\small\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.18}
+\begin{tabularx}{\linewidth}{@{}lYYYY@{}}\toprule
+执行次序 & 预测地址 & 实际地址 & 计数器更新 & 预测结果 \\\midrule
+第 1 次 & \id{0x30} & \id{0x28} & \id{01} $\to$ \id{10} & 首次未命中 \\
+第 2 次 & \id{0x28} & \id{0x28} & \id{10} $\to$ \id{11} & 正确 \\
+第 3 次 & \id{0x28} & \id{0x28} & \id{11} $\to$ \id{11} & 正确 \\
+第 4 次 & \id{0x28} & \id{0x30} & \id{11} $\to$ \id{10} & 退出时误判 \\\bottomrule
+\end{tabularx}
+\end{table}
+退出时，计数器从强跳转退到弱跳转。若表项保留到下次循环，两位预测器仍预测跳转，一位预测器则沿用上次退出的结果，预测不跳转。性能对比见第 \ref{sec:bpu} 节。
+
+\subsubsection{译码级（ID）的操作数准备}
+寄存器堆用两个读口并行读取 \id{rs1} 和 \id{rs2}，读取 \id{x0} 始终返回零。若 WB 同拍写入待读的非零寄存器，读口直接返回写回总线上的新值。
+\begin{codesample}
+\src{寄存器堆的同拍读写旁路}{rtl/id_stage/regfile.v}
+\begin{lstlisting}[firstnumber=31]
+assign rdata1 = (raddr1 == 5'd0) ? 32'b0 :
+                (we && waddr == raddr1) ? wdata : regs[raddr1];
+assign rdata2 = (raddr2 == 5'd0) ? 32'b0 :
+                (we && waddr == raddr2) ? wdata : regs[raddr2];
+\end{lstlisting}
+\end{codesample}
+立即数生成器与寄存器堆并行工作。I 型和 S 型产生带符号的 12 位偏移，B 型和 J 型按编码重新拼接并在最低位补零。U 型保留高 20 位，低 12 位补零。CSR 立即数则从 \id{inst[19:15]} 取出并零扩展。ID/EX 将这些候选操作数、PC 和控制信号一起锁存。
+
+\Needspace{0.72\textheight}
+\subsubsection{执行级（EX）的运算与分支判断}
+\subhead{操作数选择与地址计算}
+执行级先在 ID/EX 的寄存器值、MEM 的运算结果和 WB 的写回值之间选择最新数据。分支比较器、乘除法单元和存储写数据通路共用这两路结果。ALU 再按指令类型选取 PC 或第一源操作数、立即数或第二源操作数。
+\begin{codesample}
+\src{前递后的操作数与 ALU 输入}{rtl/ex_stage/ex_stage.v}
+\begin{lstlisting}[firstnumber=65]
+wire [31:0] rs1_fwd = (fwd_a_sel == `FWD_EXMEM) ? mem_forward_data :
+                      (fwd_a_sel == `FWD_MEMWB) ? wb_data : ex_rdata1;
+wire [31:0] rs2_fwd = (fwd_b_sel == `FWD_EXMEM) ? mem_forward_data :
+                      (fwd_b_sel == `FWD_MEMWB) ? wb_data : ex_rdata2;
+
+wire [31:0] alu_result;
+alu u_alu (
+    .src_a(ex_alu_src_a ? ex_pc : rs1_fwd),
+    .src_b(ex_alu_src_b ? ex_imm : rs2_fwd),
+    .alu_op(ex_alu_op), .alu_result(alu_result)
+);
+\end{lstlisting}
+\end{codesample}
+加减法、逻辑运算、比较和移位共用 ALU。比较和右移需要区分有符号数与无符号数。例如，\id{0xFFFFFFFF} 与 1 比较时，SLT 将前者视为 $-1$，结果为 1，SLTU 将前者视为 $2^{32}-1$，结果为 0。算术右移复制符号位，逻辑右移在高位补零。
+
+加载和存储另用专用加法器计算基址与偏移之和。这样，数据存储器的地址输入可以直接取加法结果，无需等待通用 ALU 的运算类型选择。
+
+\subhead{实际下一地址与预测纠正}
+条件分支用前递后的两个源操作数比较。分支和 JAL 的目标为当前 PC 加立即数，JALR 使用第一源操作数加立即数，再清除最低位。由于指令均为 32 位，实际跳转的目标还需满足 4 字节对齐。JAL 和 JALR 将 $PC+4$ 作为返回地址写入目的寄存器。
+\begin{codesample}
+\src{比较下一地址，区分预测器更新与重定向}{rtl/ex_stage/branch_resolve.v}
 \begin{lstlisting}[firstnumber=69]
 wire [31:0] actual_next_pc = ex_actual_taken ? ex_actual_target : ex_pc_plus4;
 wire        pred_mismatch  = (actual_next_pc != ex_pred_next_pc);
@@ -371,116 +413,19 @@ assign ex_redirect_en = ex_fire && (pred_mismatch || ex_is_ecall || ex_is_mret);
 assign ex_redirect_pc = actual_next_pc;
 \end{lstlisting}
 \end{codesample}
-比较完整地址能发现方向正确但目标错误的情况。ECALL 和 MRET 独立触发重定向，不训练普通分支预测表。图 \ref{fig:w4} 展示同一条 BNE 在循环入口、循环体和出口的不同表现。
-\source{对应测试为 \id{tb_if}、\id{tb_branch_resolve} 和 \id{tb_top}。}
+执行级比较的是完整的下一地址。即使正确预测了 JALR 会跳转，只要基址寄存器改变导致实际目标与 BTB 记录不符，就需要重新取指。控制器清除 IF/ID 和 ID/EX 中的错误路径指令，将正确地址送回 IF。
 
-\Needspace{0.45\textheight}
-\subsection{译码、立即数与寄存器堆}
-\subsubsection{用有效源寄存器描述真实依赖}
-译码器用 opcode 分类，再由 funct3 和 funct7 确定操作。Load 只读基址 rs1，若把立即数当作寄存器编号，就会产生多余的停顿。
+条件分支、JAL 和 JALR 在有效执行时更新预测器。条件分支即使未跳转，也会写入其潜在目标。ECALL 和 MRET 直接使用 CSR 给出的地址，不参与分支预测器训练。
+\source{相关测试为 \id{tb_if}、\id{tb_regfile}、\id{tb_alu} 和 \id{tb_branch_resolve}。}
+
+\Needspace{0.72\textheight}
+\subsubsection{执行级的流水乘法器}
+\subhead{四种乘法共用一个 $33\times 33$ 位乘法器}
+MUL 只取乘积的低 32 位。同一个 32 位数按有符号和无符号解释时，相差 0 或 $2^{32}$，乘积之差必为 $2^{32}$ 的整数倍。因此符号解释只影响高 32 位。
+
+我们将两个源操作数各扩展到 33 位，共用一个有符号乘法器。MULH 对两数都复制符号位，MULHU 对两数都补零，MULHSU 对第一个数复制符号位、对第二个数补零。这样，无符号数即使第 31 位为 1，扩展后仍为正数。
 \begin{codesample}
-\src{加载指令的控制信号与合法宽度}{rtl/id_stage/decoder.v}
-\begin{lstlisting}[firstnumber=130,aboveskip=2pt,belowskip=2pt]
-7'b0000011: begin
-
-
-    uses_rs1 = 1'b1;
-    alu_src_b = 1'b1;
-    mem_read = 1'b1;
-    reg_write = 1'b1;
-    wb_sel = `WB_MEM;
-    case (funct3)
-        3'b000, 3'b001, 3'b010, 3'b100, 3'b101: ;
-        default: illegal_inst = 1'b1;
-    endcase
-end
-\end{lstlisting}
-\end{codesample}
-funct3 的合法取值对应 LB、LH、LW、LBU 和 LHU。遇到非法编码时，译码器置位 \codebox{illegal\_inst}，保留停机原因并撤销写回、访存与跳转使能。
-
-\subsubsection{拼接并扩展立即数}
-\begin{codesample}
-\src{按指令格式组合立即数}{rtl/id_stage/imm_gen.v}
-\begin{lstlisting}[firstnumber=14]
-case (imm_type)
-    `IMM_I: imm = {{20{inst[31]}}, inst[31:20]};
-    `IMM_S: imm = {{20{inst[31]}}, inst[31:25], inst[11:7]};
-    `IMM_B: imm = {{19{inst[31]}}, inst[31], inst[7],
-                   inst[30:25], inst[11:8], 1'b0};
-    `IMM_U: imm = {inst[31:12], 12'b0};
-    `IMM_J: imm = {{11{inst[31]}}, inst[31], inst[19:12],
-                   inst[20], inst[30:21], 1'b0};
-    `IMM_Z: imm = {27'b0, inst[19:15]};
-    default: imm = 32'b0;
-endcase
-\end{lstlisting}
-\end{codesample}
-硬件将 B、J 型偏移的最低位补零，以当前 PC 为基址。CSR 指令的 rs1 字段可表示寄存器编号或零扩展立即数 zimm，后者无需前递。
-
-\subsubsection{写回与译码同拍访问}
-\begin{codesample}
-\src{双读口的零寄存器与同拍旁路}{rtl/id_stage/regfile.v}
-\begin{lstlisting}[firstnumber=31]
-assign rdata1 = (raddr1 == 5'd0) ? 32'b0 :
-                (we && waddr == raddr1) ? wdata : regs[raddr1];
-assign rdata2 = (raddr2 == 5'd0) ? 32'b0 :
-                (we && waddr == raddr2) ? wdata : regs[raddr2];
-\end{lstlisting}
-\end{codesample}
-x0 始终返回零。WB 和 ID 同拍读写同一非零寄存器时，读口直接返回新值。跨级依赖由第 \ref{sec:hazard} 节的前递单元处理。
-\source{对应测试为 \id{tb_decoder}、\id{tb_regfile} 和包含立即数指令的整核程序。}
-
-\Needspace{0.42\textheight}
-\subsection{执行级、分支运算与乘除法}
-\subsubsection{运算与符号解释}
-执行级先根据前递选择器取得最新源操作数，再按控制位选择 PC、寄存器值或立即数。常规计算由 ALU 完成，分支比较和加载地址计算各自使用独立逻辑，使比较结果与访存请求可以并行形成。
-\begin{codesample}
-\src{算术、逻辑、比较与移位}{rtl/ex_stage/alu.v}
-\begin{lstlisting}[firstnumber=18]
-always @* begin
-    case (alu_op)
-        `ALU_ADD:   alu_result = src_a + src_b;
-        `ALU_SUB:   alu_result = src_a - src_b;
-        `ALU_SLL:   alu_result = src_a << shamt;
-        `ALU_SLT:   alu_result = ($signed(src_a) < $signed(src_b)) ? 32'd1 : 32'd0;
-        `ALU_SLTU:  alu_result = (src_a < src_b) ? 32'd1 : 32'd0;
-        `ALU_XOR:   alu_result = src_a ^ src_b;
-        `ALU_SRL:   alu_result = src_a >> shamt;
-        `ALU_SRA:   alu_result = $signed(src_a) >>> shamt;
-        `ALU_OR:    alu_result = src_a | src_b;
-        `ALU_AND:   alu_result = src_a & src_b;
-        `ALU_COPYB: alu_result = src_b;
-        default:    alu_result = 32'd0;
-    endcase
-end
-\end{lstlisting}
-\end{codesample}
-例如输入 \id{0xFFFFFFFF} 和 1 时，SLT 将前者解释为 $-1$，输出 1，SLTU 则输出 0。算术右移需先将左操作数转为有符号量，才能向高位复制符号位。移位量只取第二操作数的低 5 位。
-
-\subsubsection{独立比较和跳转目标计算}
-\begin{codesample}
-\src{六种条件分支的比较条件}{rtl/ex_stage/branch_resolve.v}
-\begin{lstlisting}[firstnumber=41]
-always @* begin
-    case (ex_branch_op)
-        3'b000:  branch_cond = (ex_rs1_fwd == ex_rs2_fwd);
-        3'b001:  branch_cond = (ex_rs1_fwd != ex_rs2_fwd);
-        3'b100:  branch_cond = ($signed(ex_rs1_fwd) <  $signed(ex_rs2_fwd));
-        3'b101:  branch_cond = ($signed(ex_rs1_fwd) >= $signed(ex_rs2_fwd));
-        3'b110:  branch_cond = (ex_rs1_fwd <  ex_rs2_fwd);
-        3'b111:  branch_cond = (ex_rs1_fwd >= ex_rs2_fwd);
-        default: branch_cond = 1'b0;
-    endcase
-end
-\end{lstlisting}
-\end{codesample}
-条件分支和 JAL 的目标来自当前 PC 加立即数。JALR 则先求前递后的 rs1 与立即数之和，再清零最低位。由于系统没有压缩指令扩展，实际采用的目标还必须满足 4 字节对齐。整核用例将基址设为 53，验证目标为 52、链接地址为 48。另用非对齐跳转验证停机路径。
-\source{对应测试为 \id{tb_alu}、\id{tb_branch_resolve} 和 \id{tb_top}。}
-
-\subsubsection{乘法的发射、计算与写回}
-四条乘法指令共用一个 $33\times33$ 位有符号乘法器。MUL 只取积的低 32 位，符号扩展不改变这部分位型。MULH、MULHSU、MULHU 均取积的第 63 至 32 位，依次把两源解释为有符号与有符号、有符号与无符号、无符号与无符号。
-\begin{codesample}
-\src{在 EX 末锁存扩展后的操作数，在 MEM 计算乘积}{rtl/ex_stage/mul_div.v}
+\src{乘法操作数寄存与乘积位段选择}{rtl/ex_stage/mul_div.v}
 \begin{lstlisting}[firstnumber=31]
 reg signed [32:0] mul_a, mul_b;
 reg mul_high;
@@ -502,45 +447,29 @@ wire signed [65:0] product = mul_a * mul_b;
 assign mul_result = mul_high ? product[63:32] : product[31:0];
 \end{lstlisting}
 \end{codesample}
-\codebox{mul\_valid} 和普通指令的有效位同步推进。乘积随原指令的 PC、目的寄存器和写使能进入 MEM/WB，沿用原有写口。这样，即使相邻两拍都发射乘法，结果也能依次写回。
-\begin{codesample}
-\src{乘积进入写回路径，屏蔽当拍的 MEM 前递}{rtl/mem_stage/mem_stage.v}
-\begin{lstlisting}[firstnumber=56]
-wire [31:0] wb_result_in = mem_mul_valid ? mem_mul_result : mem_alu_result;
-assign mem_forward_valid = mem_valid && mem_reg_write && !mem_load && !mem_mul_valid;
-assign mem_forward_data = (mem_wb_sel == `WB_PC4) ? mem_pc_plus4 :
-                          (mem_wb_sel == `WB_CSR) ? mem_csr_rdata : mem_alu_result;
-\end{lstlisting}
-\end{codesample}
+两个 33 位输入产生 66 位乘积。高位乘法取其中的 \id{[63:32]}，最上方的两位扩展位不参与写回。以两个输入均为 \id{0xFFFFFFFF} 为例，MULH 计算 $(-1)(-1)$，高字为零。MULHU 计算 $(2^{32}-1)^2$，高字为 \id{0xFFFFFFFE}。
 
-\subhead{连续乘法指令的数据相关}
-\tabstart{开启前递时，第二条乘法是否读取第一条的结果}
+\subhead{连续发射与结果前递}
+乘法器在 EX 末锁存操作数，下一拍在 MEM 计算乘积，同时 EX 可接收下一条独立乘法。乘积随目的寄存器编号和写使能进入 MEM/WB。下表后两行分别对应两条乘法相互独立和第二条依赖第一条结果的情况。
+\tabstart{连续两条乘法指令的执行过程}
 \begin{tabularx}{\linewidth}{@{}lYYYY@{}}\toprule
 指令 & $T$ & $T+1$ & $T+2$ & $T+3$ \\\midrule
 第一条，写 x5 & EX 发射 & MEM 计算 & WB 写 x5 & 已完成 \\
 第二条，独立 & ID & EX 发射 & MEM 计算 & WB 写回 \\
 第二条，读 x5 & ID & ID 保持 & EX 取 WB 值 & MEM 计算 \\\bottomrule
 \end{tabularx}\tabend
-独立指令每拍可发射一条。若下一条在 EX 就需要乘积，控制器插入一个气泡，再从 WB 取值。这样不用把乘法器、前递选择和后续 ALU 串在同一条组合路径上。只依赖写入数据的 Store 可在 MEM 再前递，详见第 \ref{sec:hazard} 节。
-\source{\id{tb_mul_pipeline} 分别检查 100 条独立乘法和 100 条连续依赖乘法，并核对退休顺序。}
+若直接从 MEM 前递乘积，乘法器、前递选择器和后续 ALU 就会串在同一条组合路径上。因此，紧接着在 EX 使用乘积的指令需等待一拍，再从 WB 取值。独立乘法仍可每拍发射一条。
 
-\subsubsection{除法与取余的迭代控制}
-DIV、DIVU、REM 和 REMU 共用阻塞式基 4 除法器。启动时锁存前递后的操作数，取被除数幅值 $N$、除数幅值 $D$，预先算出 $3D$。等待时保持 IF、ID 和 EX，向 MEM 注入气泡。较老指令可以继续写回。
+\Needspace{0.72\textheight}
+\subsubsection{执行级的基 4 除法器}
+\subhead{每拍确定两位商}
+DIV、DIVU、REM 和 REMU 共用迭代除法器。启动时先取被除数和除数的幅值 $N$、$D$。对需要迭代的情况，设当前余数为 $R$，满足 $0\le R<D$。从被除数的高位开始，每拍移入两位 $b\in\{0,1,2,3\}$，得到
+\[
+  T=4R+b\le 4(D-1)+3=4D-1.
+\]
+因此本轮商只可能是 0、1、2 或 3，正好用两位表示。硬件并行计算 $T-D$、$T-2D$ 和 $T-3D$，选取不发生借位的最大倍数 $q$。若三路都借位，取 $q=0$。新余数 $R'=T-qD$ 仍小于 $D$，下一拍可继续使用相同电路。
 \begin{codesample}
-\src{区分乘法发射和除法启动，完成拍解除等待}{rtl/ex_stage/ex_stage.v}
-\begin{lstlisting}[firstnumber=82]
-assign ex_is_mul = ex_is_md && !ex_md_op[2];
-wire ex_is_div = ex_is_md && ex_md_op[2];
-wire [31:0] div_result;
-wire div_busy, div_done;
-wire mul_issue = ex_fire && ex_is_mul && !flush_mem;
-wire div_start = rst_n && ex_valid && ex_is_div && !stop_pending && !div_busy && !div_done;
-assign ex_md_wait = ex_valid && ex_is_div && !div_done;
-\end{lstlisting}
-\end{codesample}
-在需要迭代时，部分余数 $R$ 满足 $0\le R<D$。每拍移入被除数的两位 $b$，得到 $T=4R+b<4D$。硬件并行试减 $D$、$2D$、$3D$，选择不发生借位的最大倍数作为两位商，其差成为新余数。若三路都借位，商的这两位取 0，余数取 $T$。
-\begin{codesample}
-\src{并行试减和两位商的选择}{rtl/ex_stage/mul_div.v}
+\src{并行试减、两位商的选择与余数更新}{rtl/ex_stage/mul_div.v}
 \begin{lstlisting}[firstnumber=67]
 wire [33:0] trial = {rem, quo[31:30]};
 wire [34:0] sub1 = {1'b0, trial} - {3'b0, divisor};
@@ -554,6 +483,10 @@ wire [31:0] rem_next = !sub3[34] ? sub3[31:0] :
                        !sub1[34] ? sub1[31:0] : trial[31:0];
 \end{lstlisting}
 \end{codesample}
+$2D$ 由移位得到，$3D$ 在启动时预先算好。试减数用 34 位表示，再扩一位判断借位。三路试减可以同时完成，将 32 位除法的迭代次数从最多 32 次减至 16 次。每轮将两位商移入 \id{quo} 低端，尚未处理的被除数保留在高端。
+
+\subhead{迭代次数与执行级占用}
+被除数幅值的前导零字节不影响商和余数。每略去一个零字节，就少做四轮迭代。图 \ref{fig:w5} 中，$42/6$ 只需处理低字节 \id{00101010}。依次移入 \id{00}、\id{10}、\id{10}、\id{10}，四次 $T$ 分别为 0、2、10、18，得到商位 \id{00}、\id{00}、\id{01}、\id{11}，拼接后为 7，余数为 0。
 \tabstart{除法器的提前返回与迭代拍数，按表中顺序匹配}
 \begin{tabularx}{\linewidth}{@{}Yrrr@{}}\toprule
 幅值条件 & 迭代拍数 & EX 占用 & \id{stall_md} \\\midrule
@@ -561,14 +494,16 @@ $D=0$、$D=1$ 或 $N<D$ & 0 & 2 & 1 \\
 $N$ 只需 1 或 2 个有效字节 & 4 / 8 & 6 / 10 & 5 / 9 \\
 $N$ 需要 3 或 4 个有效字节 & 12 / 16 & 14 / 18 & 13 / 17 \\\bottomrule
 \end{tabularx}\tabend
-EX 占用含启动和交付各一拍，交付时不再停顿。除零返回全 1 商和原被除数。有符号除法向零截断，余数符号随被除数。$-2^{31}/(-1)$ 按 32 位回绕为 \id{0x80000000}，余数为 0。图 \ref{fig:w5} 中的 $42/6$ 只需四拍迭代。
-\source{\id{tb_mul_div} 检查八种操作、随机输入、忙时重复请求、完成脉冲和复位。}
+加上启动和交付各一拍，$42/6$ 共占用 EX 六拍。前五拍保持 IF、ID 和 EX，向 MEM 插入气泡。第六拍解除停顿，结果进入 EX/MEM。
 
-\subsection{访存、字节对齐与写回}
-\subsubsection{单端口数据存储器}
-Load 在 EX 末申请读，MEM 取回数据。Store 经 EX/MEM 寄存后在 MEM 写入。端口冲突时 Store 优先，控制器须提前暂停 Load，以免丢失读请求。
+有符号除法用两输入符号位的异或值修正商的符号，商向零截断，余数与被除数同号。除零时商为全 1，余数为原被除数。$-2^{31}/(-1)$ 的商为 \id{0x80000000}，余数为零。
+
+\Needspace{0.72\textheight}
+\subsubsection{访存级（MEM）}
+\subhead{单端口数据存储器的读写时序}
+数据 RAM 采用同步读。为使加载结果能在 MEM 级返回，Load 在 EX 末就把有效地址送入存储器。Store 则先把地址和写入值存入 EX/MEM，到 MEM 级再写入。两条通路共用一个端口，写入优先，读写冲突由第 \ref{sec:hazard} 节的控制逻辑提前处理。
 \begin{codesample}
-\src{数据端口的读写选择}{rtl/mem_stage/mem_stage.v}
+\src{存储地址的选择和读请求使能}{rtl/mem_stage/mem_stage.v}
 \begin{lstlisting}[firstnumber=41]
 wire store_en = rst_n && mem_valid && mem_store;
 assign dmem_addr = store_en ? mem_alu_result : ex_load_addr;
@@ -576,10 +511,12 @@ assign dmem_re = ex_load_en && !store_en;
 assign dmem_en = dmem_re || store_en;
 \end{lstlisting}
 \end{codesample}
-\subsubsection{字节通道与扩展}
-地址低两位决定字内偏移。SB 的写掩码从 0001 左移，SH 从 0011 左移，SW 使用 1111。写数据同步左移相应字节数。读取时先将选中通道移到低位，再按指令种类决定是否复制符号位。
+\subhead{字节选择与数据扩展}
+一个存储字包含四个字节。地址低两位给出字内偏移 $k$。写入时，SB、SH 和 SW 的初始掩码分别为 \id{0001}、\id{0011} 和 \id{1111}。对齐检查通过后，掩码左移 $k$ 位，写入值左移 $8k$ 位，只有被选中的字节会改变。
+
+读取时先将返回字右移 $8k$ 位，再取出所需字节或半字。LB 和 LH 复制选中数据的符号位，LBU 和 LHU 则在高位补零。
 \begin{codesample}
-\src{各宽度加载值的构造}{rtl/mem_stage/lsu_align.v}
+\src{按访问宽度和符号扩展方式选择加载结果}{rtl/mem_stage/lsu_align.v}
 \begin{lstlisting}[firstnumber=82]
 always @* begin
     case (mem_width)
@@ -593,34 +530,48 @@ always @* begin
 end
 \end{lstlisting}
 \end{codesample}
-例如向地址 17 写入字节 \id{FF} 后，LB 读出 \id{0xFFFFFFFF}，LBU 读出 \id{0x000000FF}。两者相加得到 254。整核用例进一步执行半字存储，核对地址 16 对应的整字为 \id{0x00FEFF10}，从而检查相邻字节是否被误写。
-
-\subsubsection{退休与寄存器写入}
+\subsubsection{写回级（WB）}
+写回选择器从运算结果、加载数据、$PC+4$ 和 CSR 旧值中选出一路。乘积已在 MEM 末并入运算结果通路，因此乘法和普通整数指令共用寄存器堆写口。
 \begin{codesample}
-\src{写回来源及写使能}{rtl/wb_stage/wb_stage.v}
-\begin{lstlisting}[firstnumber=18]
-always @* begin
-    case (wb_sel)
-        `WB_ALU: wb_data = wb_alu_result;
-        `WB_MEM: wb_data = wb_load_data;
-        `WB_PC4: wb_data = wb_pc_plus4;
-        `WB_CSR: wb_data = wb_csr_rdata;
-        default: wb_data = 32'd0;
-    endcase
-end
-
+\src{指令退休与寄存器写使能}{rtl/wb_stage/wb_stage.v}
+\begin{lstlisting}[firstnumber=28]
 assign wb_inst_retire = rst_n && wb_valid && !halt && (wb_stop_reason == `STOP_NONE);
 assign wb_we = wb_inst_retire && wb_reg_write && (wb_rd != 5'd0);
 \end{lstlisting}
 \end{codesample}
-正常完成的 Store 和条件分支可以退休，但不写通用寄存器。停机标记没有退休事件，目的寄存器为 x0 的指令也不能改变寄存器堆。性能统计因而使用退休信号，不能直接数寄存器写脉冲。
-\source{对应测试为 \id{tb_lsu_align}、\id{tb_wb_stage} 和 \id{tb_top}。}
+退休表示一条指令正常完成。Store 和条件分支可以退休，却不写通用寄存器。目的寄存器为 \id{x0} 时也要屏蔽写入。因此退休指令计数器使用 \id{wb_inst_retire}，寄存器堆则使用限制更严格的 \id{wb_we}。
+\source{相关测试为 \id{tb_mul_pipeline}、\id{tb_mul_div}、\id{tb_lsu_align} 和 \id{tb_wb_stage}。}
 
-\subsection{冒险检测与前递控制}\label{sec:hazard}
-\subsubsection{先选最近的写入者}
-若 MEM 和 WB 都要写 EX 需要的同一个寄存器，MEM 的指令在程序顺序中更晚。若它是尚未写回的 Load 或乘法，错误地回退到 WB 会读到旧值。控制器要先判断是否存在更近的写入者，再判断该值是否可用。
+\Needspace{0.72\textheight}
+\subsection{指令译码与流水线控制}
+\subsubsection{译码器与控制信号}
+指令到达 ID 级后，译码器先用 \id{opcode} 区分指令类别，再用 \id{funct3} 和 \id{funct7} 确定具体操作。译码结果随指令逐级传递。EX 用它选择运算和操作数，MEM 根据访问宽度生成字节使能，WB 根据写回来源和目的寄存器决定是否写入。
+
+译码器还要指出两个源寄存器字段是否真的参与运算。以 Load 为例，地址由基址寄存器与立即数相加得到，因此只读 \id{rs1}。指令中对应 \id{rs2} 的位属于立即数，若把它当成寄存器编号，后面的冒险检测就可能产生无谓的停顿。
 \begin{codesample}
-\src{第一操作数的前递优先级}{rtl/control/forwarding_unit.v}
+\src{加载指令的源寄存器、访存与写回控制}{rtl/id_stage/decoder.v}
+\begin{lstlisting}[firstnumber=130]
+7'b0000011: begin
+
+
+    uses_rs1 = 1'b1;
+    alu_src_b = 1'b1;
+    mem_read = 1'b1;
+    reg_write = 1'b1;
+    wb_sel = `WB_MEM;
+    case (funct3)
+        3'b000, 3'b001, 3'b010, 3'b100, 3'b101: ;
+        default: illegal_inst = 1'b1;
+    endcase
+end
+\end{lstlisting}
+\end{codesample}
+Store 虽然也用立即数计算地址，却还需要 \id{rs2} 提供写入数据，因此两个源寄存器都要标记为有效。CSR 立即数指令则把 \id{rs1} 字段解释为 \id{zimm}，无需读取该寄存器。非法编码则撤销寄存器写回、访存、跳转和系统操作请求，只将非法标记传给 EX 生成停机原因。
+
+\subsubsection{数据相关与前递优先级}
+前递单元对 EX 的两个源操作数分别判断。若 MEM 和 WB 中的指令都要写同一个源寄存器，MEM 中的指令在程序顺序上更靠后，它的值应当优先。为此，硬件先判断目的寄存器是否匹配，再判断匹配的结果是否已经就绪。
+\begin{codesample}
+\src{第一个源操作数的前递选择}{rtl/control/forwarding_unit.v}
 \begin{lstlisting}[firstnumber=49]
 assign fwd_a_sel = (ENABLE_FORWARDING != 0) && ex_valid && ex_uses_rs1
                  ? (mem_matches_rs1
@@ -629,28 +580,33 @@ assign fwd_a_sel = (ENABLE_FORWARDING != 0) && ex_valid && ex_uses_rs1
                  : `FWD_NONE;
 \end{lstlisting}
 \end{codesample}
-第二操作数使用对称逻辑。Store 另有从 WB 到 MEM 的写数据前递通路，允许仅依赖加载值或乘积作为写入数据的 Store 直接跟进。
+若 MEM 中的 Load 或乘法指令命中了源寄存器，此时结果尚未就绪，改选 WB 却会读到旧值。因此前递单元屏蔽这一路 WB 数据。对于在 EX 就要用到新值的指令，冒险检测单元会提前让它在 ID 等一拍，使它进入 EX 时能从 WB 取得新值。
 
-\subsubsection{区分数据相关与端口冲突}
+\Needspace{0.72\textheight}
+\subsubsection{停顿、气泡与冲刷}\label{sec:hazard}
+\subhead{按使用时间判断停顿}
+加载值和乘积都要到 WB 才能前递。判断后继指令是否需要等待时，关键在于它在哪一级使用这个值。Store 的基址在 EX 就要参与计算，写入数据到 MEM 才需要。若仅写入数据相关，可以通过 WB 到 MEM 的通路补齐，流水线无需停顿。
 \begin{codesample}
-\src{加载或乘法结果尚未就绪时的相关判定}{rtl/control/hazard_unit.v}
+\src{排除只依赖存储写入数据的情形}{rtl/control/hazard_unit.v}
 \begin{lstlisting}[firstnumber=50]
 wire late_use_hazard = id_valid && ex_valid && (ex_mem_read || ex_is_mul) &&
                        (ex_rd != 5'd0) &&
                        (ex_rs1_match || (ex_rs2_match && !id_mem_write));
 \end{lstlisting}
 \end{codesample}
+例如，前一条指令刚把数据加载到 \id{x3}。若下一条是 \id{sw x3,4(x0)}，只需在 MEM 取得 \id{x3} 的新值。若换成 \id{sw x1,0(x3)}，则 EX 计算地址时就要用到 \id{x3}，必须等待一拍。
+
+单端口存储器还会产生结构冒险。当 EX 为 Store、ID 为 Load 时，若两者同时推进，下一拍前者在 MEM 写入，后者在 EX 发起读请求。控制器提前让 Load 等待一拍，即使两个地址不同也要如此。
 \begin{codesample}
-\src{预测下一拍的数据端口竞争}{rtl/control/hazard_unit.v}
+\src{提前一拍判断单端口冲突}{rtl/control/hazard_unit.v}
 \begin{lstlisting}[firstnumber=63]
 wire structural_hazard = id_valid && id_mem_read && ex_valid && ex_mem_write;
 \end{lstlisting}
 \end{codesample}
-例如 \id{lw x3,0(x0)} 后接 \id{sw x3,4(x0)} 时，x3 只是写入值，到 MEM 才使用。若改成 \id{sw x1,0(x3)}，x3 参与 EX 的地址计算，就必须等一拍。关闭前递后，ID 还要等待 EX 和 MEM 中未写回的相关寄存器。
-
-\subsubsection{并发事件的处理顺序}
+\subhead{多种控制请求的优先级}
+停顿要求段间寄存器保留原值，冲刷则清除有效位，形成一个气泡。遇到分支预测错误时，即使译码级同时请求停顿，错误路径的指令也必须被清除。控制器按以下优先级产生六个控制信号。
 \begin{codesample}
-\src{六个停顿与冲刷信号的统一生成}{rtl/control/hazard_unit.v}
+\src{停顿与冲刷信号的统一选择}{rtl/control/hazard_unit.v}
 \begin{lstlisting}[firstnumber=74]
 assign {stall_if, stall_id, stall_ex, flush_id, flush_ex, flush_mem} =
     stop_pending   ? 6'b100111 :
@@ -661,12 +617,16 @@ assign {stall_if, stall_id, stall_ex, flush_id, flush_ex, flush_mem} =
                      6'b000000;
 \end{lstlisting}
 \end{codesample}
-按输出顺序读控制字，110010 表示保持 PC 与 IF/ID、向 ID/EX 插入气泡。执行级等待除法时使用 111001，保留当前 EX 指令并阻止未完成结果流向 MEM。重定向优先于上述两种等待，以清除错误路径。
-\source{\id{tb_hazard_fwd} 检查前递优先级和控制组合。图 \ref{fig:w1} 至图 \ref{fig:w4} 给出整核时序。}
+\begin{enumerate}
+\item \textbf{停机与重定向。} 发现停机事件时阻止后续指令进入流水线，让停机标记向 WB 传递。重定向时清空 IF/ID 和 ID/EX，允许 IF 立即请求正确地址。
+\item \textbf{除法等待。} 控制字 \id{111001} 保持 PC、IF/ID 和 ID/EX，清空 EX/MEM。当前除法留在 EX，前面的指令仍可完成。
+\item \textbf{其他等待。} 控制字 \id{110010} 保持 PC 和 IF/ID，在 ID/EX 插入气泡，让产生所需数据或占用端口的指令继续向后推进。
+\end{enumerate}
+\source{相应波形见图 \ref{fig:w1} 至图 \ref{fig:w4}，控制组合由 \id{tb_hazard_fwd} 检查。}
 
-\subsection{CSR、系统调用与停机控制}
-系统指令进入 EX 之前先等较老指令排空，在它离开流水线之前也不让年轻指令进入 EX。这样读取计数器和改变控制状态时，前序指令的效果已确定。串行化会增加系统操作的开销，但简化了状态更新的先后关系。
-
+\Needspace{0.72\textheight}
+\subsubsection{CSR 访问与系统调用}
+为保证 CSR 读写和陷入返回的先后顺序，CSR 指令、ECALL 和 MRET 在前序指令全部离开流水线后才进入 EX。在这些系统指令完成前，后续指令也不能进入 EX。
 \tabstart{教学机器模式实现的九个 CSR}
 \begin{tabularx}{\linewidth}{@{}lY@{}}\toprule
 寄存器 & 用途与限制 \\\midrule
@@ -676,9 +636,9 @@ assign {stall_if, stall_id, stall_ex, flush_id, flush_ex, flush_mem} =
 \id{minstret}、\id{minstreth} & 普通退休指令数的低、高 32 位，软件写入优先。\\
 \id{mhartid} & 单核编号只读为 0，非法写入触发 CSR 故障。\\\bottomrule
 \end{tabularx}\tabend
-CSRRS 和 CSRRC 在源寄存器编号为零时抑制写操作。即使某个非零编号的寄存器恰好存放零，使用该寄存器仍表示尝试写入。立即数版本则检查 zimm 是否为零。
+CSRRS 和 CSRRC 在源寄存器编号为零时不写 CSR。即使某个非零编号的寄存器恰好存放零，使用它仍算一次写请求。立即数形式则检查 \id{zimm} 是否为零。CSRRW 在目的寄存器为 \id{x0} 时跳过读取，仍执行写入。
 \begin{codesample}
-\src{ECALL 记录故障点和原因码}{rtl/system/csr_file.v}
+\src{保存 ECALL 的 PC 与机器模式调用原因}{rtl/system/csr_file.v}
 \begin{lstlisting}[firstnumber=139]
 wire [31:0] mepc_nxt  = (ex_fire && is_ecall)
                         ? {ex_pc[31:2], 2'b00} :
@@ -688,10 +648,12 @@ wire [31:0] mcause_nxt = (ex_fire && is_ecall) ? 32'd11 :
                          (csr_write && (csr_addr == CSR_MCAUSE)) ? csr_new : mcause;
 \end{lstlisting}
 \end{codesample}
-ECALL 将自身 PC 保存到 \codebox{mepc}，随后跳到 \codebox{mtvec}。软件需要将保存的地址加 4 才能从下一条指令继续执行。MRET 恢复状态并使用更新后的 \codebox{mepc}，过程见图 \ref{fig:w6}。
+ECALL 将自身 PC 写入 \id{mepc}，将原因码 11 写入 \id{mcause}，并跳到 \id{mtvec}。此时控制器清空 EX/MEM，ECALL 不计入退休指令数。内核将返回地址加 4，使 MRET 从 ECALL 的下一条指令恢复执行。MRET 正常退休，波形见图 \ref{fig:w6}。
 
+\subsubsection{故障与停机}
+EX 遇到 EBREAK、非法编码、非对齐访存、未对齐的跳转目标或非法 CSR 操作时，发出停机请求并取消当前指令的正常执行。
 \begin{codesample}
-\src{有效执行与停机请求互斥}{rtl/control/stop_control.v}
+\src{正常执行与停机请求互斥}{rtl/control/stop_control.v}
 \begin{lstlisting}[firstnumber=19]
 wire ready = rst_n && ex_valid && !ex_md_wait && !stop_pending;
 assign ex_fire = ready && (ex_stop_reason == `STOP_NONE);
@@ -699,15 +661,18 @@ assign ex_stop = ready && (ex_stop_reason != `STOP_NONE);
 assign stop_fetch = stop_pending || ex_stop;
 \end{lstlisting}
 \end{codesample}
-EBREAK、非法编码、加载或存储未对齐、跳转目标未对齐、非法 CSR 操作分别产生可区分的停机原因。EX 停止取指并清除年轻指令，较老指令继续完成。标记到达 WB 后锁存 \codebox{halt\_pc} 和 \codebox{halt\_reason}。测试台在故障后紧放一条 Store，检查没有额外写入。
-\source{对应测试为 \id{tb_csr_file}、\id{tb_top}。}
+停机标记随 PC 和原因传至 WB，由 \id{halt_pc} 和 \id{halt_reason} 锁存。此前的指令仍可完成，当前和后续指令均不再写寄存器或存储器。
+\source{对应测试为 \id{tb_csr_file}、\id{tb_pipe_regs} 和 \id{tb_top}。}
 
-\Needspace{0.38\textheight}
-\subsection{SoC 集成与外设模块}
-\subsubsection{同步读响应与独立写译码}
-读 RAM 后紧接着读外设时，若用当前地址选择上一拍的数据就会读错。SoC 在请求有效时锁存命中信号，待数据到达后再选择。
+\Needspace{0.72\textheight}
+\subsection{SoC 存储器接口与外设}
+\subsubsection{地址译码与同步读响应}
+\codebox{soc\_top} 在 CPU 的指令端口和数据端口分别进行地址译码。取指端按 PC 选择引导 ROM、内核指令 RAM 或应用指令 RAM。数据端用同一组读写信号访问数据 RAM 和外设，地址范围见第 2.3 节。
+
+\subhead{读请求与返回值对齐}
+若连续两拍先读 RAM 再读外设，外设地址出现时，RAM 才返回上一拍的数据。因此，SoC 在读请求有效时锁存命中信号，下一拍用它选择返回值。
 \begin{codesample}
-\src{锁存读响应来源}{rtl/soc/soc_top.v}
+\src{与读请求同步锁存的响应来源}{rtl/soc/soc_top.v}
 \begin{lstlisting}[firstnumber=188]
 reg ram_read_q, io_read_q;
 always @(posedge clk) begin
@@ -723,21 +688,15 @@ end
 assign dmem_rdata = io_read_q ? io_data : ram_read_q ? ram_data : uart_data;
 \end{lstlisting}
 \end{codesample}
-数据 RAM 的写使能由寄存后的 Store 地址译码。这样可将 EX 的加载地址加法器从 Store 写使能路径中移走，也能避免 MMIO 更新时同时改写 RAM。
-\begin{codesample}
-\src{按地址命中屏蔽四个字节写使能}{rtl/soc/soc_top.v}
-\begin{lstlisting}[firstnumber=175]
-bram_sp #(.ADDR_W(ADDR_W), .INIT_FILE(DMEM_FILE)) u_dmem (
-    .clk(clk), .en(dmem_en), .we(dmem_we & {4{ram_hit_st}}),
-    .addr(dmem_addr), .wdata(dmem_wdata), .rdata(ram_data)
-);
-\end{lstlisting}
-\end{codesample}
+\subhead{写使能与地址范围}
+Store 的地址来自 EX/MEM 寄存器，只有地址命中可写 RAM，四位字节使能才会送到 RAM 写端口。因此，写外设不会改动 RAM，数据区最低 4 KiB 内的引导程序常量也受到保护。
 
-\subsubsection{从总线写入到板上显示}
-拨码经两级寄存器同步，按键另做消抖。LED 和数码管分别锁存写入值。数码管依次扫描四个半字节，段选与位选均为低电平有效。
+引导程序和 TinyOS 还可以通过数据端口写入指令 RAM。内核写入窗口在启动交接后关闭，应用写入窗口只在装载期间开放。两个窗口的访问条件见第 \ref{sec:osmap} 节。
+
+\subsubsection{拨码、按键与显示}
+拨码信号经两级寄存器同步，按键信号还需消抖。LED 和数码管各由一个 32 位寄存器的低 16 位驱动。写入时只更新字节使能选中的部分。
 \begin{codesample}
-\src{按字节更新 LED 寄存器}{rtl/soc/mmio.v}
+\src{按字节使能更新 LED 寄存器}{rtl/soc/mmio.v}
 \begin{lstlisting}[firstnumber=84]
 if (dmem_we[0])     led_q[7:0]   <= dmem_wdata[7:0];
 if (dmem_we[1])     led_q[15:8]  <= dmem_wdata[15:8];
@@ -745,7 +704,10 @@ if (dmem_we[2])     led_q[23:16] <= dmem_wdata[23:16];
 if (dmem_we[3])     led_q[31:24] <= dmem_wdata[31:24];
 \end{lstlisting}
 \end{codesample}
-\subsubsection{串口数据通路}
+数码管控制器轮流选通四个数位，将对应的 4 位数据译为十六进制段码。位选和段选均为低电平有效，扫描电路自动刷新，CPU 只需在显示内容变化时写入新值。
+
+\Needspace{0.72\textheight}
+\subsubsection{串口收发与软复位}
 \begin{codesample}
 \src{接收出队与发送入队}{rtl/soc/uart_mmio.v}
 \begin{lstlisting}[firstnumber=29]
