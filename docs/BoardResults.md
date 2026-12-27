@@ -1,5 +1,20 @@
 # Basys3 串口系统实测与复现
 
+<a id="live-v15"></a>
+
+## TinyOS Live v1.5 分区加载与回收 · 2026-12-27
+
+[串口日志](evidence/tinyos-v15-load.txt)记录了 Basys3 上的 RV32IM + Zicsr 系统，50 MHz，UART 115200 8N1，RV02 系统帧 CRC32 为 `083EEA79`。硬件配置与时序见[布局布线结果](Timing.md#uart-final)。
+
+| 操作 | 观察结果 |
+| --- | --- |
+| 依次手动载入 `fib`、`wait`、`state`，再装入 `sum` | 三个分区均被保留，第四次装载返回 `ENOSPC` |
+| 运行 `wait` 并尝试卸载或整块覆盖 | 返回 `EBUSY`，运行中的镜像得到保护 |
+| 停止并卸载 `wait`，再装入 `sum` | 分区 1 可复用，`fib` 和 `state` 保留并可执行 |
+| 卸载整块镜像后重新装入预编译的 `fib` | `slots` 返回 `SLOTS 7`，`fib 30` 输出 `832040` |
+
+[系统验证](SystemValidation.md)另列主机测试和 UART 引脚仿真。下文的矩阵计时来自 v1.2，引用时请保留固件版本和计时区间。
+
 <a id="live-v12"></a>
 
 ## TinyOS Live v1.2 实板复测 · 2026-12-26

@@ -1,6 +1,6 @@
 # Backend — 成员 B 模块实现与验证（Interface v2.3）
 
-> 当前实现包含流水乘法、Radix-4 除法和 Zicsr。端口和时序见 [Interface.md](Interface.md) 第 2.3 节与第 4 节。此前的 Vivado 报告对应旧版 RTL。
+> 当前实现包含流水乘法、Radix-4 除法和 Zicsr。端口和时序见 [Interface.md](Interface.md) 第 2.3 节与第 4 节。当前串口版的实现数据见[时序与资源](Timing.md#uart-final)。
 
 ## 1. 交付清单
 

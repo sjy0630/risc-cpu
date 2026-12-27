@@ -32,6 +32,10 @@ Thumbs.db
 
 __pycache__/
 
+# Local editor files
+.vscode/*
+!.vscode/settings.json
+
 # Private course materials
 /lab-report/
 *实验报告*.pdf

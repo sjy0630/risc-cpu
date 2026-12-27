@@ -1,6 +1,6 @@
 # 串口引导与协作式多任务系统
 
-**Live 版增加运行时装载。** 电脑将独立 C 文件编译为应用包。TinyOS 保留系统指令区，利用第二个写窗接收程序，再把应用作为一个协作式任务调度。系统共四槽，典型组合为 Shell、blink、swsort 和一个外部 app。[完整操作与限制](LiveC.md)及[TinyOS Live v1.2 实测](BoardResults.md#live-v12)单独列出。
+**Live 版增加运行时装载。** 电脑将独立 C 文件编译为应用包。TinyOS 保留系统指令区，利用第二个写窗接收程序，再把应用作为一个协作式任务调度。系统共四槽，典型组合为 Shell、blink、swsort 和一个外部 app。[完整操作与限制](LiveC.md)及[TinyOS Live v1.5 实测](BoardResults.md#live-v15)单独列出。
 
 **[TinyOS Live v1.5](Shell.md)** 保留四个任务槽和协作式调度。串口位流启用 RV32M 和 2 位动态分支预测。从关闭 M 扩展的旧版升级时，先[重建并配置位流](LiveC.md#deploy)，再下载 TinyOS。
 

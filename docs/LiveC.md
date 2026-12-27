@@ -2,7 +2,7 @@
 
 TinyOS Live v1.5 运行于 Basys3（XC7A35T），CPU 50 MHz，UART 115200 8N1。电脑保存源文件、交叉编译并发送程序包，FPGA 上的单核 CPU 执行原生 RV32IM 代码。四个任务槽中一个常驻 Shell，另三个可同时调度不同的程序。
 
-首次上板请看[部署步骤](#deploy)。本页列出 v1.5 的操作预期。[v1.2 实板记录](BoardResults.md#live-v12)和[早期 Live 记录](#results)对应以前的配置。
+首次上板请看[部署步骤](#deploy)。本版实测见 [v1.5 分区装载与回收](BoardResults.md#live-v15)。[v1.2 实板记录](BoardResults.md#live-v12)和[早期 Live 记录](#results)对应以前的配置。
 
 ## 按名称运行电脑上的程序
 

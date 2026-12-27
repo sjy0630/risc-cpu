@@ -53,7 +53,7 @@ python3 scripts/run_isa.py --suite local --wave
 python3 scripts/run_isa.py --suite random --sim verilator
 ```
 
-默认使用 Icarus Verilog。最后一条只需要 Python、Verilator 5、make 和 C++ 编译器。Windows 下没有 Icarus/Verilator 时也可用 Vivado XSim：`python3 scripts/run_isa.py --sim xsim --suite all --bpu 2`（`expected`/`smoke`/`check_io`/`trace_wb`/`wave` 会自动改用同名 flag 文件）。首次使用上游套件会在 build/isa 下拉取 [riscv-tests 61d7d48](https://github.com/riscv-software-src/riscv-tests/tree/61d7d4863db26c864aeeb84c8381b614b762085e/isa)。离线可用 `--upstream /path/to/riscv-tests` 指向已有仓库根目录，指定副本的版本由使用者负责。上游源码和 scalar 宏保持原样，[适配头](../tests/isa/riscv_test.h) 提供复位入口和停机约定。静态预测、开启前递、关闭 CSR，仅 rv32um 打开 M。
+默认使用 Icarus Verilog。最后一条只需要 Python、Verilator 5、make 和 C++ 编译器。Windows 下没有 Icarus/Verilator 时也可用 Vivado XSim：`python3 scripts/run_isa.py --sim xsim --suite all --bpu 2`（`expected`/`smoke`/`check_io`/`trace_wb`/`wave` 会自动改用同名 flag 文件）。首次使用上游套件会在 build/isa 下拉取 [riscv-tests 61d7d48](https://github.com/riscv-software-src/riscv-tests/tree/61d7d4863db26c864aeeb84c8381b614b762085e/isa)。离线可用 `--upstream /path/to/riscv-tests` 指向已有仓库根目录，指定副本的版本由使用者负责。上游源码和 scalar 宏保持原样，[适配头](../tests/isa/riscv_test.h) 提供复位入口和停机约定。默认使用静态预测，上述 XSim 命令通过 `--bpu 2` 启用 2 位动态预测。回归开启前递、关闭 CSR，仅 `rv32um` 打开 M。
 
 [自动回归记录](https://github.com/sjy0630/risc-cpu/actions/runs/49749595522) 使用 Ubuntu 24.04、RISC-V GCC 13.2 和 Icarus Verilog。
 
@@ -101,12 +101,14 @@ python3 scripts/run_isa.py --suite random --sim verilator
 
 ### TinyOS Live v1.5 的独立应用
 
-在增强终端输入 `ls` 查看程序名，`ls -l` 查看来源、状态和 PID。[程序目录](../software/programs)中的 11 个 C 示例都可以按文件名去掉 `.c` 直接运行，无需重建固件。每份源文件提供 `int main(int argc, char **argv)` 或 `int main(void)`。使用 [tinyos.h](../software/include/tinyos.h) 的输出函数，系统会通过 Shell 统一写串口。程序退出码与输出内容分开。长循环需主动让出。按名启动的程序修改后可直接再次输入程序名，手动保留的程序须先 `unload NAME`。终端按预处理后的源代码、工具链、构建脚本、链接脚本和分区检查缓存。
+在增强终端输入 `ls` 查看程序名，`ls -l` 查看来源、状态和 PID。[程序目录](../software/programs)中的 13 个 C 示例都可以按文件名去掉 `.c` 直接运行，无需重建固件。每份源文件提供 `int main(int argc, char **argv)` 或 `int main(void)`。使用 [tinyos.h](../software/include/tinyos.h) 的输出函数，系统会通过 Shell 统一写串口。程序退出码与输出内容分开。长循环需主动让出。按名启动的程序修改后可直接再次输入程序名，手动保留的程序须先 `unload NAME`。终端按预处理后的源代码、工具链、构建脚本、链接脚本和分区检查缓存。
 
 以下计算程序均可只输入名称，按提示录入参数。表中给出可直接执行的单行命令。交互输入方法见[用户手册第 3 章](UserManual.md#guide-03)。
 
 | 示例 | 结果 | 参数与调度 |
 | --- | --- | --- |
+| `hello` | `Hello, TinyOS!` | 无参数的串口输出示例 |
+| `demo 10` | `55` | 从 1 累加到 n，长循环中主动让出 CPU |
 | `sum 10` | `55` | 求 1 到 n 的和，0 ≤ n ≤ 10000 |
 | `state` | 每次都返回 42 | 验证全局变量的初值和清零 |
 | `arithmetic 17 4` | 依次显示 68、4、1、73 | 乘积、商、余数及三者之和。a 取 0 至 65535，b 取 1 至 32767 |

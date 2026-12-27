@@ -5,7 +5,7 @@
 ## 1. 统一开发环境
 
 - 板卡：Digilent Basys3，器件 `xc7a35tcpg236-1`，板载输入时钟 100 MHz。
-- Vivado：建议先统一为 2019.1（现有使用版本；三人确认后可共同调整）。安装时选择 Artix-7 器件支持。不要求安装额外的 board files。
+- Vivado 使用 2019.1。安装时选择 Artix-7 器件支持。不要求安装额外的 board files。
 - 在仓库内维护 RTL、测试台和约束。脚本默认复制一份可移交的工程，修改工程副本不会回写仓库。需要实时引用源码时见第 3 节。
 - Vivado 的工程文件与中间产物放在本地 `build/vivado/`，由 Git 忽略；不提交 .xpr、缓存及日常 bitstream。
 - 默认演示镜像、测试源程序和生成脚本进入版本控制。自定义程序的 ELF 和镜像由脚本生成到 `build/program/`，不提交中间产物。
@@ -128,7 +128,7 @@ git merge origin/main
 
 <a id="submission"></a>
 
-## 5. 生成和验收提交工程
+## 5. 生成独立工程与复现课程包
 
 在仓库根目录执行以下命令。第一步生成 Boot 和 TinyOS。第二步创建 50 MHz UART 工程，设计顶层为 `basys3_top`，仿真顶层为 `tb_top`。脚本只建工程，不执行综合、生成位流或连接板卡。
 
@@ -159,7 +159,18 @@ unset project_output_dir
 
 脚本将十六进制镜像原样复制为 Vivado 识别的 `.mem` 文件，注册到设计源。设计和仿真都定义 `PROJECT_MEM`，由 Vivado 将文件提供给综合和 XSim，`$readmemh` 只使用文件名。脚本还会检查文件和包含目录是否都在工程内。
 
-1. 关闭工程，把 `risc_cpu.xpr` 和整个 `risc_cpu.srcs/` 放在提交包的 `工程/` 内。无需携带 `.runs`、`.cache`、`.sim`、日志或以前备份的工程。
+1. 关闭工程，把 `risc_cpu.xpr` 和整个 `risc_cpu.srcs/` 放在同一个 `risc_cpu/` 目录内。无需携带 `.runs`、`.cache`、`.sim`、日志或以前备份的工程。
 2. 在仓库以外的短路径打开副本，依次把 `tb_bram`、`tb_soc`、`tb_top` 设为仿真顶层并 Run All，核对 `TB PASS`。最后保留 `tb_top`。从该副本生成位流，检查综合日志中两份 Boot 文件均读取成功，并核对布线后时序。
-3. UART 位流内只固化 Boot。要演示 TinyOS，在 `工程/demo/` 下按仓库相对路径放入 `build/system/tinyos.elf`、`uart.cmd`、`scripts/` 和 `software/`。可另附第 2 步生成的 `basys3_top.bit`。在 Hardware Manager 中选择这份位流，然后在 `demo/` 执行 `.\uart.cmd COM12 download`（替换端口）。`program_uart.tcl` 固定读取 `build/vivado` 的位流。只更换兼容的系统 ELF 或在线应用时无需重建硬件。
-4. 按[课程目录规范](Development.md)整理工程和最终报告。记录所用提交与配置，解压复核后再提交。
+3. UART 位流内只固化 Boot。要演示 TinyOS，在 `risc_cpu/demo/` 下按仓库相对路径放入 `build/system/tinyos.elf`、`uart.cmd`、`scripts/` 和 `software/`。可另附第 2 步生成的 `basys3_top.bit`。在 Hardware Manager 中选择这份位流，然后在 `demo/` 执行 `.\uart.cmd COM12 download`（替换端口）。`program_uart.tcl` 固定读取 `build/vivado` 的位流。只更换兼容的系统 ELF 或在线应用时无需重建硬件。
+4. 课程包将手册放在 `risc_cpu/` 内，位流放在 `risc_cpu/demo/basys3_top.bit`。从仓库构建时，工程脚本只生成工程文件，不会自动组装课程包。
+
+### 两种目录下的操作入口
+
+| 操作 | GitHub 工作副本 | 已解压的课程包 |
+| --- | --- | --- |
+| Vivado 打开独立工程 | 生成后打开 `build/submit/risc_cpu.xpr` | `risc_cpu/risc_cpu.xpr` |
+| 运行串口与仿真脚本 | 仓库根目录 | `risc_cpu/demo/` |
+| 修改硬件设计 | 改 `rtl/` 和 `tb/` 后重建副本 | Vivado 直接读取 `risc_cpu/risc_cpu.srcs/`，脚本读取 `demo/rtl/` 和 `demo/tb/` |
+| 查阅手册 | [TinyOS Live 用户手册](UserManual.md) | `risc_cpu/TinyOS-Live-v1.5-RV32IM-使用手册.pdf` |
+
+课程包的 `demo/` 同时保留了 `fpga/`、`tests/` 和 `docs/LiveC.md`。命令行与 Vivado 工程使用的源码副本不会自动同步。

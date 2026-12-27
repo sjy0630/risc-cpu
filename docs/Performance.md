@@ -4,8 +4,8 @@
 RTL 未改动；新增/修改的是 `tests/isa/isa_soc.v` 的统计计数器、`scripts/run_isa.py --bpu/--sim xsim`、
 `scripts/run_perf.py` 与四个基准程序。功能回归仍以 [Programs.md](Programs.md) 为准。
 
-正式报告：[RV32IM_性能验证报告_2026-12-23.docx](RV32IM_性能验证报告_2026-12-23.docx) /
-[RV32IM_性能验证报告_2026-12-23.pdf](RV32IM_性能验证报告_2026-12-23.pdf)；本页是方法与数据的可复现说明。
+2026-12-23 专项报告见 [RV32IM_性能验证报告_2026-12-23.docx](evidence/perf-2026-12-23/RV32IM_性能验证报告_2026-12-23.docx) /
+[RV32IM_性能验证报告_2026-12-23.pdf](evidence/perf-2026-12-23/RV32IM_性能验证报告_2026-12-23.pdf)。
 
 ## 1. 实验矩阵
 
@@ -110,8 +110,8 @@ python3 scripts/run_isa.py --sim xsim --suite local --bpu 2 --wave
 - BTB + 2-bit BHT 学到循环/分支目标后，CPI 降到约 1.00–1.09，重定向减少 63%–99%；
 - `bench_branch` 的 2-bit 预测仍受数据相关分支影响，准确率 82%，是四个程序中最需要进一步分析的。
 
-原始结果文件：[perf_results_2026-12-23.csv](perf_results_2026-12-23.csv)、
-[perf_results_2026-12-23.json](perf_results_2026-12-23.json)（由 `build/perf/results.*` 复制）。
+原始结果文件：[perf_results_2026-12-23.csv](evidence/perf-2026-12-23/perf_results_2026-12-23.csv)、
+[perf_results_2026-12-23.json](evidence/perf-2026-12-23/perf_results_2026-12-23.json)（由 `build/perf/results.*` 复制）。
 
 这些数字与编译器版本、优化选项、程序镜像有关；重跑时请保留 `results.csv` 中的镜像哈希和 GCC 版本。
 结果不代表整机任务性能，只是微架构级对比。
@@ -172,5 +172,5 @@ python3 scripts/run_isa.py --sim xsim --suite all --bpu 2 \
 
 结果：**60 PASS / 2 SKIP**——`rv32ui` 41/2、`rv32um` 8/0、本地（smoke/data/hazards）3/0、
 随机 8/0。两条跳过项与 Programs.md 一致（`fence_i`、`ma_data`）。
-原始结果：[perf_isa_bpu2_xsim.json](perf_isa_bpu2_xsim.json)、
-[perf_isa_bpu2_xsim.txt](perf_isa_bpu2_xsim.txt)。
+原始结果：[perf_isa_bpu2_xsim.json](evidence/perf-2026-12-23/perf_isa_bpu2_xsim.json)、
+[perf_isa_bpu2_xsim.txt](evidence/perf-2026-12-23/perf_isa_bpu2_xsim.txt)。

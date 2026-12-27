@@ -1,6 +1,20 @@
 # Timing — 时序收敛记录与 50 MHz 时钟方案
 
-> 流水乘法和 Radix-4 除法尚未完成 Vivado 布局布线和 Basys3 复测。下列时序数据均来自改动前的位流。TinyOS Live v1.2 的 RV32IM 位流见[第 11 节](#timing-v12)。[第 10 节](#live-timing)保留早期 Live 位流数据。
+<a id="uart-final"></a>
+
+## 串口启动配置的最终结果
+
+本次实现包含流水乘法器和 Radix-4 除法器。Basys3 的 100 MHz 板载时钟经 MMCM 产生 50 MHz 核心时钟，顶层为 `basys3_top`，启用完整前递、2 位分支预测、M 扩展和 CSR。
+
+| LUT | FF | BRAM | DSP | WNS | WHS | TNS / THS |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5,420 | 6,218 | 10 | 4 | +1.559 ns | +0.035 ns | 0 / 0 ns |
+
+建立和保持检查各覆盖 18,615 个端点，均无违例。最差建立路径从 ID/EX 的源寄存器编号到 Boot ROM 的使能端，数据延迟 17.919 ns。时序结论限于已约束的内部路径。22 个输入和 28 个输出未设置外部延迟，DRC 中的 `DPOP-1` 和 `DPOP-2` 各有 4 条警告。
+
+复现步骤见[串口版构建](LiveC.md#deploy)。[v1.5 实板记录](BoardResults.md#live-v15)覆盖装载和分区复用。下文按时间保留旧版本实现结果，其中[第 11 节](#timing-v12)对应 v1.2。
+
+---
 
 > 本文记录 [eb2abef](https://github.com/sjy0630/risc-cpu/commit/eb2abefdb1b890de7c24fd88a62b261cc15d5b63) 的 100 MHz 实现结果：默认配置达到 WNS **+0.406 ns**。
 > **2026-12-20 更新**　接入双镜像排序程序后，100 MHz 直连 `soc_top` 不收敛（WNS **−3.867 ns**）。改用 50 MHz `basys3_top` 后 WNS 为 **+4.038 ns**，已生成位流，详见[第 8 节](#sort-timing)。串口系统的独立验收见[第 9 节](#system-timing)。
@@ -321,7 +335,7 @@ u_cpu/u_mem/u_mem_wb/mem_wb_rd_reg[3]/C  →  u_imem/rdata_reg_0/ADDRARDADDR[9]
 
 即 WB 阶段寄存器 → 写回旁路 / 前递 → 分支比较与重定向 → 取指地址（`u_imem` ROM 地址）。两次本地实现（12/19 备份工程 `build/vivado_bak_20261209`、`build/vivado_bak_20261219`）结果一致。
 
-> **与 `5.2 的区别**：`5.2 的 WNS **+0.406 ns** 是 `eb2abef` 的默认配置（单镜像 `tests/mem/prog.hex`，`ENABLE_FORWARDING=1, BPU_MODE=0, ENABLE_M=0, ENABLE_CSR=0`）结果，仍作为访存优化本身的记录保留。双镜像 / 自定义程序把 IMEM 换成 `rom_sp` 并改变了网表与布局布线结果，**100 MHz 的 +0.406 ns 结论不能直接沿用到当前双镜像版本**。
+> **与第 5.2 节的区别**　该节的 WNS **+0.406 ns** 是 `eb2abef` 的默认配置（单镜像 `tests/mem/prog.hex`，`ENABLE_FORWARDING=1, BPU_MODE=0, ENABLE_M=0, ENABLE_CSR=0`）结果，仍作为访存优化本身的记录保留。双镜像 / 自定义程序把 IMEM 换成 `rom_sp` 并改变了网表与布局布线结果，**100 MHz 的 +0.406 ns 结论不能直接沿用到当前双镜像版本**。
 
 ### 8.2 计划：后续统一采用 50 MHz（`basys3_top`）
 
@@ -368,7 +382,7 @@ WNS 余量下降约 2.4 ns。详细统计、方法与完整指令回归（XSim�
 - 记录提交号、Vivado 版本、器件、[建工程选项](Workflow.md#system-project)、两份 Boot 初始化文件和位流标识。在布线后设计中用 `report_clocks` 核对 100 MHz 输入和 50 MHz 系统时钟，检查生成时钟约束与 MMCM 锁定后的复位释放。
 - 用 `check_timing`、`report_cdc` 和 XDC 检查时钟覆盖及异步输入同步链。RX 首级同步器的异步路径单独核对，后级同步器以及计数、FIFO、MMIO 逻辑仍须进行同步时序分析。UART 位周期用时钟使能生成。
 - 归档 `report_timing_summary`、`report_utilization` 和 `report_drc`。通过条件为 WNS、WHS 均非负，TNS、THS 均为零，无未解释的未约束路径或 DRC 违例。记录最差路径起终点、逻辑与布线延迟，重点检查取指选择、数据读复用和 CSR 重定向。
-- 在[报告模板](SystemValidation.md)填入 LUT、FF、BRAM、DSP、时序及实板日志。若比较资源增量，需使用相同器件、工具版本和实现设置。时序通过与串口持续收包通过分别验收。
+- 按[验证方法](SystemValidation.md)记录 LUT、FF、BRAM、DSP、时序及实板日志。若比较资源增量，需使用相同器件、工具版本和实现设置。时序通过与串口持续收包通过分别验收。
 
 <a id="live-timing"></a>
 
