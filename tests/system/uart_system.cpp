@@ -304,7 +304,7 @@ struct Board {
         std::cout << done << std::flush;
         check(done.find("[PID 2] prime: 168\r\n") != std::string::npos,
               "missing asynchronous prime result");
-        wait_for("[PID 2] prime = 0\r\n");
+        wait_for("[PID 2] prime exit 0\r\n");
         wait_for("tinyos > ");
         cmd("kill 2", "ESRCH");
         ps({"shell", "rider"});
@@ -413,7 +413,7 @@ struct Board {
         cmd("run " + (alias ? "app" : name), "PID 2");
         auto done = wait_for("tinyos > ", 5000000);
         std::cout << done << std::flush;
-        check(live_reads > before && done.find("[PID 2] " + name + " = " +
+        check(live_reads > before && done.find("[PID 2] " + name + " exit " +
               std::to_string(value) + "\r\n") != std::string::npos,
               "wrong live result or missing asynchronous notice");
         cmd("kill 2", "ESRCH");

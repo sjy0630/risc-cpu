@@ -27,7 +27,7 @@ ps
 
 1. 在已运行 v1.5 的板上用 `.\uart.cmd COM12` 连接，按回车看到 `tinyos >`。按实际端口替换 `COM12`，串口只开一个窗口。
 2. 输入 `ps`。若只有 Shell，依次输入 `run blink` 和 `run swsort`。若两者都已启动，直接继续。`run sort` 仍可作为拨码排序任务的旧别名，`sort 9 3 7 1` 则在前台处理四个数字。
-3. 输入 `load software/programs/sum.c`，路径可用 Tab 补全。收到 `APP OK` 后输入 `appinfo` 核对名称和大小，再执行 `run app`。先看到 PID，再看到类似 `[PID 3] sum = 55` 的通知。PID 取决于空闲槽。
+3. 输入 `load software/programs/sum.c`，路径可用 Tab 补全。收到 `APP OK` 后输入 `appinfo` 核对名称和大小，再执行 `run app`。先看到 PID，再看到类似 `[PID 3] sum exit 55` 的通知。PID 取决于空闲槽。
 4. 拨上 SW3、SW1，其余开关拨下。`sw` 应显示 `0x000A`。执行 `load software/programs/triangular.c`，再执行 `run app`，应得到 55。拨下 SW3，保留 SW1，再运行同一程序，应得到 3。
 5. 输入 `load software/programs/wait.c` 并执行 `run app`。输入两次 `ps`，观察四个任务及 `wait` 的 `YIELDS` 增长。运行中重复启动或尝试覆盖会返回 `EBUSY`。用 `restart wait` 重启，再用 `kill wait` 停止。`blink` 和 `swsort` 可继续运行。
 

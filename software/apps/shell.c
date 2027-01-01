@@ -210,7 +210,7 @@ static void print_event(const Event *e, int foreground)
         return;
     }
     text("[PID "); number(e->pid); text("] "); text(e->name);
-    text(e->type == EVENT_EXIT ? " = " : ": ");
+    text(e->type == EVENT_EXIT ? " exit " : ": ");
     unsigned val = (unsigned)e->value;
     if (e->value < 0) { put('-'); val = 0u - val; }
     number(val); newline();

@@ -227,9 +227,9 @@ def run(port, frame, demo):
     notice = expect(PROMPT + b"fi", timeout=10)
     if banked:
         require(b"fi\r\n[PID 2] prime: 3245\r\n" in notice, "result or redraw")
-        require(b"[PID 2] prime = 0\r\n" in expect(PROMPT + b"fi"), "completion or redraw")
+        require(b"[PID 2] prime exit 0\r\n" in expect(PROMPT + b"fi"), "completion or redraw")
     else:
-        require(b"fi\r\n[PID 2] prime 30000 = 3245\r\n" in notice, "completion or redraw")
+        require(b"fi\r\n[PID 2] prime 30000 exit 3245\r\n" in notice, "completion or redraw")
     command(b"b 30", b"832040\r\n")
     command(b"kill 2", b"ESRCH")
     command(b"kill 1", b"\r\nOK\r\n")

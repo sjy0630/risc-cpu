@@ -67,7 +67,7 @@ class PromptTests(unittest.TestCase):
 
         def keyboard():
             yield from "sum\r\n\x03arithmetic\r\n1"
-            wire.extend(b"\r\n[PID 2] prime = 0\r\n" + st.PROMPT)
+            wire.extend(b"\r\n[PID 2] prime exit 0\r\n" + st.PROMPT)
             yield from "7\r\n0\r\n4\r\ntime fib\r\n30\r\nprime &\r\n1000\r\nexit\r\n"
 
         port.read.side_effect = read
@@ -78,7 +78,7 @@ class PromptTests(unittest.TestCase):
             st.interact(term, keys, send)
         self.assertEqual(prepare.call_count, 3)
         self.assertEqual(sent, [b"arithmetic 17 4\r", b"time fib 30\r", b"prime 1000 &\r"])
-        self.assertIn(b"[PID 2] prime = 0", screen)
+        self.assertIn(b"[PID 2] prime exit 0", screen)
         self.assertIn(b"Enter an integer from 1 to 32767", screen)
 
 

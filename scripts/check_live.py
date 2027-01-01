@@ -61,7 +61,7 @@ def run(port, firmware):
 
     def result(value, *, alias=False):
         command("run " + ("app" if alias else loaded), b"PID 3\r\n")
-        require(f"[PID 3] {loaded} = {value}\r\n".encode() in expect(), "wrong result")
+        require(f"[PID 3] {loaded} exit {value}\r\n".encode() in expect(), "wrong result")
 
     def reject(frame):
         # Bypass host-side validation to exercise the loader's failure paths.
@@ -202,7 +202,7 @@ def run(port, firmware):
             command("kill wait", b"OK")
             command("unload wait", b"OK")
             command("fib 10", b"55")
-            command("sum", b"= 55")
+            command("sum", b"exit 55")
             command("unload fib", b"OK")
             command("unload sum", b"OK")
             command("slots", b"SLOTS 7")

@@ -73,7 +73,7 @@ class ProgramTests(unittest.TestCase):
     def test_background_redraw_during_echo_and_compilation(self):
         notices = []
         event = b"[PID 1] other: hello\r\n"
-        done = b"[PID 1] other = 0\r\n"
+        done = b"[PID 1] other exit 0\r\n"
         port = FakePort(b"slo\r\n" + event + dl.PROMPT + b"slots prime\r\nBANKS 7 7 0 0\r\n" + dl.PROMPT +
                         b"\r\n" + done + dl.PROMPT + b"load 2 prime\r\n" +
                         dl.APP_READY + dl.APP_OK + dl.PROMPT)

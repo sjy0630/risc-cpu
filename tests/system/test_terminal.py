@@ -349,10 +349,10 @@ class TranscriptTests(unittest.TestCase):
         self.type("fi 30")
         for _ in range(3):
             self.t.key("\x1b[D")
-        self.receive(b"\r\n[PID 3] prime 100000 = 9592\r\ntinyos > ")
+        self.receive(b"\r\n[PID 3] prime 100000 exit 9592\r\ntinyos > ")
         self.assertTrue(self.screen.endswith(b"tinyos > fi 30\x1b[3D"))
         self.type("b")
-        self.receive(b"\r\n[PID 1] app = -42\r\ntinyos > ")
+        self.receive(b"\r\n[PID 1] app exit -42\r\ntinyos > ")
         self.assertTrue(self.screen.endswith(b"tinyos > fib 30\x1b[3D"))
         self.assertFalse(self.tx)
         self.type("\n")
@@ -365,7 +365,7 @@ class TranscriptTests(unittest.TestCase):
     def test_async_notification_inside_wire_echo_and_lookalike_payload(self):
         self.receive(st.PROMPT)
         self.type("echo tinyos > \n")
-        self.receive(b"ech\r\n[PID 2] app = 3\r\ntinyos > echo tinyos > \r\ntinyos > ")
+        self.receive(b"ech\r\n[PID 2] app exit 3\r\ntinyos > echo tinyos > \r\ntinyos > ")
         self.assertIsNotNone(self.t.pending)
         self.receive(b"\r\ntinyos > ")
         self.assertIsNone(self.t.pending)
@@ -378,9 +378,9 @@ class TranscriptTests(unittest.TestCase):
         self.type("run app\rps\rhelp uptime\ruptime\r")
         self.assertEqual(self.tx, [b"run app\r"])
         self.screen.clear()
-        self.t.receive(b"run app\r\nPID 3\r\ntinyos > \r\n[PID 3] app = 55\r\ntinyos > ")
+        self.t.receive(b"run app\r\nPID 3\r\ntinyos > \r\n[PID 3] app exit 55\r\ntinyos > ")
         self.assertNotIn(b"tinyos > \r\n", self.screen)
-        self.assertIn(b"[PID 3] app = 55", self.screen)
+        self.assertIn(b"[PID 3] app exit 55", self.screen)
         self.assertEqual(self.tx, [b"run app\r", b"ps\r"])
         self.receive(b"ps\r\n1/4 used\r\ntinyos > ")
         self.assertEqual(self.tx[-1], b"help uptime\r")
@@ -400,8 +400,8 @@ class TranscriptTests(unittest.TestCase):
         self.t.tick(1.1)
         self.assertEqual(self.tx, [b"ps\r"])
         self.receive(b"ps\r\nPID NAME STATE RUNS YIELDS\r\n1/4 used\r\ntinyos > ")
-        self.receive(b"\r\n[PID 2] app = 3\r\ntinyos > ")
-        self.assertIn(b"[PID 2] app = 3", self.screen)
+        self.receive(b"\r\n[PID 2] app exit 3\r\ntinyos > ")
+        self.assertIn(b"[PID 2] app exit 3", self.screen)
         self.t.tick(.9)
         self.assertEqual(len(self.tx), 1)
         self.t.tick(1.2)
@@ -418,9 +418,9 @@ class TranscriptTests(unittest.TestCase):
         self.type("top\n")
         self.t.tick(0)
         self.t.receive(b"ps\r\n1/4 used\r\ntinyos > \r\n[PID 2] prime: 78498\r\ntinyos > "
-                       b"\r\n[PID 2] prime = 0\r\ntinyos > ")
+                       b"\r\n[PID 2] prime exit 0\r\ntinyos > ")
         self.assertIn(b"[PID 2] prime: 78498", self.screen)
-        self.assertIn(b"[PID 2] prime = 0", self.screen)
+        self.assertIn(b"[PID 2] prime exit 0", self.screen)
 
     def test_detailed_host_help_and_legacy_sort_alias(self):
         self.receive(st.PROMPT)
@@ -439,13 +439,13 @@ class TranscriptTests(unittest.TestCase):
         self.type("ls\rps\r")
         self.assertEqual(self.tx, [b"apps\r"])
         self.screen.clear()
-        self.receive(b"ap\r\n[PID 3] sum = 55\r\ntinyos > apps\r\n"
+        self.receive(b"ap\r\n[PID 3] sum exit 55\r\ntinyos > apps\r\n"
                      b"blink (PID 1)\r\nswsort stopped\r\nrider stopped\r\n"
                      b"bank 0 app code=600 data=0 CRC32=0xABCDEF12 ready name=fib\r\n"
                      b"bank 1 app code=80 data=0 CRC32=0x12345678 ready name=extra\r\ntinyos > ")
         self.assertEqual(self.tx, [b"apps\r", b"ps\r"])
-        self.assertIn(b"[PID 3] sum = 55", self.screen)
-        names = self.screen.split(b"= 55\r\n")[1].split(b"\r\x1b[K")[0].decode().split()
+        self.assertIn(b"[PID 3] sum exit 55", self.screen)
+        names = self.screen.split(b"exit 55\r\n")[1].split(b"\r\x1b[K")[0].decode().split()
         self.assertEqual(names, sorted(st.programs().keys() | set(st.BUILTINS) | {"bench", "extra"}))
         self.assertEqual(self.t.editor.resident, {"extra", "fib"})
         self.assertNotIn(b"CRC32", self.screen)
@@ -711,8 +711,8 @@ class SessionTest(unittest.TestCase):
                    b"run sum \r": b"run sum \r\nPID 1\r\ntinyos > "}
         sent, screen = self._paste_while_busy(
             "load --full demo.app\rrun su\t\rexit\r", replies, frame=frame,
-            during_compile=b"\r\n[PID 1] prime 10 = 4\r\ntinyos > ")
-        self.assertIn(b"[PID 1] prime 10 = 4", screen)
+            during_compile=b"\r\n[PID 1] prime 10 exit 4\r\ntinyos > ")
+        self.assertIn(b"[PID 1] prime 10 exit 4", screen)
         self.assertEqual(sent, [b"fib 10\r", b"load\r", frame, b"run sum \r"])
 
     def test_rejected_upload_never_starts_old_program_and_recovers_at_prompt(self):
